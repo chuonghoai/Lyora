@@ -4,6 +4,7 @@ import {
   PostAppealStatus,
   PostModerationStatus,
   PostReactionType,
+  PostShareMode,
   PostVisibility,
 } from '../enums/post.enums';
 
@@ -44,7 +45,18 @@ type ReactionTypeAlias = PostReactionType;
 export interface PostShareUserResponse {
   id: string;
   user: PostAuthorResponse;
+  shareMode?: PostShareMode;
   createdAt: string;
+}
+
+export interface SharedPostPreviewResponse {
+  id: string;
+  isUnavailable: boolean;
+  author?: PostAuthorResponse;
+  content?: string;
+  visibility?: PostVisibility;
+  media?: PostMediaItem[];
+  createdAt?: string;
 }
 
 export interface PostAppealSummaryResponse {
@@ -71,6 +83,8 @@ export interface PostResponse {
   media: PostMediaItem[];
   taggedUserIds: string[];
   taggedUsers?: PostTaggedUserResponse[];
+  sharedPostId?: string | null;
+  sharedPost?: SharedPostPreviewResponse | null;
   moderationStatus: PostModerationStatus;
   moderationReason?: string | null;
   moderatedAt?: string | null;

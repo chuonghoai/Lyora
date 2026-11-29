@@ -29,7 +29,8 @@ export interface CreatePostInteractionNoticeParams {
     | NotificationType.POST_REACTED
     | NotificationType.POST_COMMENTED
     | NotificationType.COMMENT_REPLIED
-    | NotificationType.COMMENT_REACTED;
+    | NotificationType.COMMENT_REACTED
+    | NotificationType.POST_SHARED;
   title: string;
   description: string;
   targetPath?: string | null;

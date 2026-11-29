@@ -23,6 +23,7 @@ import {
   PostMediaType,
   PostModerationStatus,
   PostReactionType,
+  PostShareMode,
   PostVisibility,
 } from './enums/post.enums';
 import { PostsService } from './posts.service';
@@ -1493,5 +1494,212 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     expect(listRes.items[0]?.reactionType).toBe(PostReactionType.HAHA);
     expect(listRes.items[0]?.user.email).toBeUndefined();
     expect(listRes.meta.totalItems).toBe(1);
+  });
+
+  it('sharePost hỗ trợ chế độ LINK, chế độ FEED (tạo bài đăng chia sẻ lại + thông báo POST_SHARED) và chặn bài PRIVATE', async () => {
+    const postId = 'aaaa1111-1111-4111-8111-111111111111';
+    const repostId = 'bbbb2222-2222-4222-8222-222222222222';
+    const authorId = 'cccc3333-3333-4333-8333-333333333333';
+
+    const originalPost = {
+      id: postId,
+      authorId,
+      author: {
+        id: authorId,
+        fullName: 'Tác Giả Bài Gốc',
+        email: 'author@lyora.vn',
+        avatarUrl: null,
+      },
+      content: 'Chia sẻ kiến thức TypeORM',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: null,
+      sharedPostId: null,
+      moderationStatus: PostModerationStatus.ACTIVE,
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: new Date('2026-11-29T08:00:00.000Z'),
+      updatedAt: new Date('2026-11-29T08:00:00.000Z'),
+    } as unknown as Post;
+
+    const createPostInteractionNotice = jest.fn().mockResolvedValue(undefined);
+    const notificationsMock = {
+      createPostInteractionNotice,
+    } as unknown as NotificationsService;
+
+    const shareRepoMock = {
+      create: jest.fn((data: unknown) => data),
+      save: jest.fn().mockResolvedValue({ id: 'share-1' }),
+      count: jest.fn().mockResolvedValue(1),
+      findAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+
+    const createdRepost = {
+      id: repostId,
+      authorId: currentUser.id,
+      content: 'Rất đáng đọc!',
+      visibility: PostVisibility.FRIENDS,
+      media: [],
+      sharedPostId: postId,
+      createdAt: new Date('2026-11-29T09:00:00.000Z'),
+      updatedAt: new Date('2026-11-29T09:00:00.000Z'),
+    } as unknown as Post;
+
+    postRepo.create = jest.fn((data: unknown) => data as Post);
+    postRepo.save = jest.fn().mockResolvedValue(createdRepost);
+    postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
+    postRepo.find = jest.fn().mockResolvedValue([originalPost]);
+    userRepo.findOne = jest.fn().mockResolvedValue({
+      id: currentUser.id,
+      fullName: 'Người Chia Sẻ',
+    });
+
+    const serviceWithShare = new PostsService(
+      postRepo as Repository<Post>,
+      reactionRepo as Repository<PostReaction>,
+      commentRepo as Repository<PostComment>,
+      userRepo as Repository<User>,
+      friendshipRepo as Repository<Friendship>,
+      shareRepoMock as unknown as Repository<PostShare>,
+      undefined,
+      notificationsMock,
+    );
+
+    // 1. FEED mode trên bài PUBLIC
+    (postRepo.findOne as jest.Mock)
+      .mockResolvedValueOnce(originalPost)
+      .mockResolvedValueOnce({ ...originalPost, sharesCount: 1 });
+
+    const feedRes = await serviceWithShare.sharePost(currentUser, postId, {
+      mode: PostShareMode.FEED,
+      content: '  Rất đáng đọc!  ',
+      visibility: PostVisibility.FRIENDS,
+    });
+
+    expect(postRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authorId: currentUser.id,
+        content: 'Rất đáng đọc!',
+        visibility: PostVisibility.FRIENDS,
+        sharedPostId: postId,
+      }),
+    );
+    expect(shareRepoMock.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        postId,
+        userId: currentUser.id,
+        shareMode: PostShareMode.FEED,
+        sharedPostCopyId: repostId,
+      }),
+    );
+    expect(feedRes.shareCount).toBe(1);
+    expect(createPostInteractionNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: authorId,
+        actorId: currentUser.id,
+        type: NotificationType.POST_SHARED,
+        targetPath: `/post/${repostId}`,
+      }),
+    );
+
+    // 2. LINK mode không tạo bài viết mới và không gửi thông báo
+    shareRepoMock.count.mockResolvedValueOnce(2);
+    (postRepo.findOne as jest.Mock)
+      .mockResolvedValueOnce({ ...originalPost, sharesCount: 1 })
+      .mockResolvedValueOnce({ ...originalPost, sharesCount: 2 });
+
+    const linkRes = await serviceWithShare.sharePost(currentUser, postId, {
+      mode: PostShareMode.LINK,
+    });
+    expect(linkRes.shareCount).toBe(2);
+    expect(createPostInteractionNotice).toHaveBeenCalledTimes(1);
+
+    // 3. Chặn chia sẻ bài PRIVATE lên bảng tin
+    (postRepo.findOne as jest.Mock).mockResolvedValueOnce({
+      ...originalPost,
+      authorId: currentUser.id,
+      visibility: PostVisibility.PRIVATE,
+    });
+    await expect(
+      serviceWithShare.sharePost(currentUser, postId, {
+        mode: PostShareMode.FEED,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // 4. Trả về bài đăng chia sẻ kèm sharedPost được nhúng
+    (postRepo.findOne as jest.Mock).mockResolvedValueOnce({
+      ...createdRepost,
+      author: {
+        id: currentUser.id,
+        fullName: 'Người Chia Sẻ',
+        avatarUrl: null,
+      },
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+    });
+    const detailRepost = await serviceWithShare.findOne(currentUser, repostId);
+    expect(detailRepost.sharedPostId).toBe(postId);
+    expect(detailRepost.sharedPost).toMatchObject({
+      id: postId,
+      isUnavailable: false,
+      content: 'Chia sẻ kiến thức TypeORM',
+    });
+  });
+
+  it('update cho phép cập nhật quyền riêng tư của bài chia sẻ (repost) ngay cả khi để trống nội dung và media', async () => {
+    const repostId = 'dddd4444-4444-4444-8444-444444444444';
+    const originalPostId = 'eeee5555-5555-4555-8555-555555555555';
+
+    const existingRepost = {
+      id: repostId,
+      authorId: currentUser.id,
+      author: {
+        id: currentUser.id,
+        fullName: 'Người Dùng',
+        avatarUrl: null,
+      },
+      content: '',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: null,
+      sharedPostId: originalPostId,
+      moderationStatus: PostModerationStatus.ACTIVE,
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: new Date('2026-11-29T10:00:00.000Z'),
+      updatedAt: new Date('2026-11-29T10:00:00.000Z'),
+    } as unknown as Post;
+
+    const savedRepost: Post = {
+      ...existingRepost,
+      visibility: PostVisibility.FRIENDS,
+      updatedAt: new Date('2026-11-29T10:05:00.000Z'),
+    };
+
+    postRepo.save = jest.fn().mockResolvedValue(savedRepost);
+    postRepo.find = jest.fn().mockResolvedValue([]);
+    (postRepo.findOne as jest.Mock)
+      .mockResolvedValueOnce(existingRepost)
+      .mockResolvedValueOnce(savedRepost);
+
+    const updated = await service.update(currentUser, repostId, {
+      content: '   ',
+      visibility: PostVisibility.FRIENDS,
+      media: [],
+    });
+
+    expect(postRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: repostId,
+        content: '',
+        visibility: PostVisibility.FRIENDS,
+        sharedPostId: originalPostId,
+      }),
+    );
+    expect(updated.visibility).toBe(PostVisibility.FRIENDS);
+    expect(updated.sharedPostId).toBe(originalPostId);
   });
 });

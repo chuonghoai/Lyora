@@ -177,5 +177,15 @@ describe('NotificationsService', () => {
       targetPath: '/post/post-1',
     });
     expect(commentReactionNotice.type).toBe(NotificationType.COMMENT_REACTED);
+
+    const shareNotice = await service.createPostInteractionNotice({
+      recipientId: 'author-1',
+      actorId: 'client-4',
+      type: NotificationType.POST_SHARED,
+      title: 'Thu Hà đã chia sẻ bài viết của bạn lên bảng tin',
+      description: 'Nội dung: "Bài viết rất hữu ích"',
+      targetPath: '/post/repost-1',
+    });
+    expect(shareNotice.type).toBe(NotificationType.POST_SHARED);
   });
 });

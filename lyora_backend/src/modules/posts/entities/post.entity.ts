@@ -32,6 +32,10 @@ export class Post extends AbstractBaseEntity {
   @Column({ type: 'jsonb', nullable: true })
   taggedUserIds?: string[] | null;
 
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  sharedPostId?: string | null;
+
   @Column({ type: 'int', default: 0 })
   reactionsCount: number;
 

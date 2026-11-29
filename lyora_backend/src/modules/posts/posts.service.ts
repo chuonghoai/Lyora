@@ -35,6 +35,7 @@ import {
 } from './dto/post-interactions-query.dto';
 import { PostQueryDto } from './dto/post-query.dto';
 import { ReactPostDto } from './dto/react-post.dto';
+import { SharePostDto } from './dto/share-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PostAppeal } from './entities/post-appeal.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
@@ -47,6 +48,7 @@ import {
   PostMediaType,
   PostModerationStatus,
   PostReactionType,
+  PostShareMode,
   PostVisibility,
 } from './enums/post.enums';
 import {
@@ -56,6 +58,7 @@ import {
   PostResponse,
   PostShareUserResponse,
   PostTaggedUserResponse,
+  SharedPostPreviewResponse,
 } from './interfaces/post-response.interface';
 
 export interface PaginatedPosts {
@@ -199,7 +202,11 @@ export class PostsService {
       dto.content !== undefined ? dto.content.trim() : post.content;
     const nextMedia = dto.media !== undefined ? dto.media : (post.media ?? []);
 
-    if (nextContent.length === 0 && nextMedia.length === 0) {
+    if (
+      nextContent.length === 0 &&
+      nextMedia.length === 0 &&
+      !post.sharedPostId
+    ) {
       throw new BadRequestException(
         'Vui lòng nhập nội dung hoặc đính kèm ít nhất một ảnh, video, bản ghi âm',
       );
@@ -859,10 +866,113 @@ export class PostsService {
   async sharePost(
     currentUser: AuthenticatedUser,
     postId: string,
+    dto?: SharePostDto,
   ): Promise<PostResponse> {
     const post = await this.assertCanViewPost(currentUser, postId);
     if (post.moderationStatus === PostModerationStatus.HIDDEN) {
       throw new BadRequestException('Không thể chia sẻ bài viết đang bị ẩn');
+    }
+
+    const mode = dto?.mode ?? PostShareMode.LINK;
+
+    if (mode === PostShareMode.FEED) {
+      let targetPost = post;
+      if (post.sharedPostId) {
+        try {
+          targetPost = await this.assertCanViewPost(
+            currentUser,
+            post.sharedPostId,
+          );
+        } catch (err) {
+          if (err instanceof NotFoundException) {
+            throw new BadRequestException(
+              'Bài viết gốc hiện không khả dụng để chia sẻ lại',
+            );
+          }
+          throw err;
+        }
+        if (targetPost.moderationStatus === PostModerationStatus.HIDDEN) {
+          throw new BadRequestException(
+            'Bài viết gốc hiện không khả dụng để chia sẻ lại',
+          );
+        }
+      }
+
+      if (targetPost.visibility === PostVisibility.PRIVATE) {
+        throw new BadRequestException(
+          'Không thể chia sẻ bài viết ở chế độ Chỉ mình tôi lên bảng tin',
+        );
+      }
+
+      const repostContent = dto?.content?.trim() ?? '';
+      const repostVisibility =
+        currentUser.role === UserRole.ADMIN
+          ? PostVisibility.PUBLIC
+          : (dto?.visibility ?? PostVisibility.PUBLIC);
+
+      const createdRepost = await this.runInTransaction(async (manager) => {
+        const postRepo = manager
+          ? manager.getRepository(Post)
+          : this.postRepository;
+        const shareRepo = manager
+          ? manager.getRepository(PostShare)
+          : this.postShareRepository;
+
+        const savedRepost = await postRepo.save(
+          postRepo.create({
+            authorId: currentUser.id,
+            content: repostContent,
+            visibility: repostVisibility,
+            media: [],
+            sharedPostId: targetPost.id,
+          }),
+        );
+
+        if (shareRepo) {
+          await shareRepo.save(
+            shareRepo.create({
+              postId: targetPost.id,
+              userId: currentUser.id,
+              shareMode: PostShareMode.FEED,
+              sharedPostCopyId: savedRepost.id,
+            }),
+          );
+          const sharesCount = await shareRepo.count({
+            where: { postId: targetPost.id },
+          });
+          await postRepo.update(targetPost.id, { sharesCount });
+        } else {
+          await postRepo.update(targetPost.id, {
+            sharesCount: targetPost.sharesCount + 1,
+          });
+        }
+
+        return savedRepost;
+      });
+
+      if (this.notificationsService && targetPost.authorId !== currentUser.id) {
+        const actor = await this.userRepository.findOne({
+          select: { id: true, fullName: true },
+          where: { id: currentUser.id },
+        });
+        const actorName = actor?.fullName?.trim() || 'Người dùng Lyora';
+        const excerpt = repostContent
+          ? summarizeAppealPostExcerpt(repostContent)
+          : summarizeAppealPostExcerpt(targetPost.content);
+
+        await this.notificationsService.createPostInteractionNotice({
+          recipientId: targetPost.authorId,
+          actorId: currentUser.id,
+          type: NotificationType.POST_SHARED,
+          title: `${actorName} đã chia sẻ bài viết của bạn lên bảng tin`,
+          description: `Nội dung: ${excerpt}`,
+          targetPath: `/post/${createdRepost.id}`,
+        });
+      }
+
+      const refreshedTarget = await this.getPostOrThrow(targetPost.id);
+      const [response] = await this.toResponses([refreshedTarget], currentUser);
+      return response;
     }
 
     await this.runInTransaction(async (manager) => {
@@ -878,6 +988,7 @@ export class PostsService {
           shareRepo.create({
             postId: post.id,
             userId: currentUser.id,
+            shareMode: PostShareMode.LINK,
           }),
         );
         const sharesCount = await shareRepo.count({
@@ -981,6 +1092,7 @@ export class PostsService {
           : {}),
         avatarUrl: row.user?.avatarUrl ?? null,
       },
+      shareMode: row.shareMode ?? PostShareMode.LINK,
       createdAt: row.createdAt.toISOString(),
     }));
 
@@ -1111,29 +1223,94 @@ export class PostsService {
     const allTaggedUserIds = [
       ...new Set(posts.flatMap((post) => post.taggedUserIds ?? [])),
     ];
+    const sharedPostIds = [
+      ...new Set(
+        posts
+          .map((post) => post.sharedPostId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
 
-    const [reactions, comments, appeals, taggedUsers] = await Promise.all([
-      this.postReactionRepository.find({
-        where: { postId: In(postIds) },
-      }),
-      this.postCommentRepository.find({
-        where: { postId: In(postIds) },
-        order: { createdAt: 'ASC' },
-      }),
-      this.postAppealRepository && moderationPostIds.length > 0
-        ? this.postAppealRepository.find({
-            where: { postId: In(moderationPostIds) },
-            relations: { resolvedBy: true },
-            order: { createdAt: 'DESC' },
-          })
-        : Promise.resolve([]),
-      allTaggedUserIds.length > 0
-        ? this.userRepository.find({
-            select: { id: true, fullName: true },
-            where: { id: In(allTaggedUserIds) },
-          })
-        : Promise.resolve([]),
-    ]);
+    const [reactions, comments, appeals, taggedUsers, loadedSharedPosts] =
+      await Promise.all([
+        this.postReactionRepository.find({
+          where: { postId: In(postIds) },
+        }),
+        this.postCommentRepository.find({
+          where: { postId: In(postIds) },
+          order: { createdAt: 'ASC' },
+        }),
+        this.postAppealRepository && moderationPostIds.length > 0
+          ? this.postAppealRepository.find({
+              where: { postId: In(moderationPostIds) },
+              relations: { resolvedBy: true },
+              order: { createdAt: 'DESC' },
+            })
+          : Promise.resolve([]),
+        allTaggedUserIds.length > 0
+          ? this.userRepository.find({
+              select: { id: true, fullName: true },
+              where: { id: In(allTaggedUserIds) },
+            })
+          : Promise.resolve([]),
+        sharedPostIds.length > 0
+          ? this.postRepository.find({
+              where: { id: In(sharedPostIds) },
+            })
+          : Promise.resolve([]),
+      ]);
+
+    const needFriendLookup =
+      !isAdmin &&
+      loadedSharedPosts.some(
+        (orig) =>
+          orig.visibility === PostVisibility.FRIENDS &&
+          orig.authorId !== currentUserId,
+      );
+    const acceptedFriendIdSet = needFriendLookup
+      ? new Set(await this.getAcceptedFriendIds(currentUserId))
+      : new Set<string>();
+
+    const sharedPostMap = new Map<string, SharedPostPreviewResponse>();
+    for (const orig of loadedSharedPosts) {
+      const isHiddenOrig =
+        (orig.moderationStatus ?? PostModerationStatus.ACTIVE) ===
+        PostModerationStatus.HIDDEN;
+      const canSeeHiddenOrig =
+        !isHiddenOrig || orig.authorId === currentUserId || isAdmin;
+      const canSeeVisibilityOrig =
+        orig.visibility === PostVisibility.PUBLIC ||
+        orig.authorId === currentUserId ||
+        isAdmin ||
+        (orig.visibility === PostVisibility.FRIENDS &&
+          acceptedFriendIdSet.has(orig.authorId));
+
+      if (!canSeeHiddenOrig || !canSeeVisibilityOrig) {
+        sharedPostMap.set(orig.id, {
+          id: orig.id,
+          isUnavailable: true,
+        });
+        continue;
+      }
+
+      sharedPostMap.set(orig.id, {
+        id: orig.id,
+        isUnavailable: false,
+        author: {
+          id: orig.author?.id ?? orig.authorId,
+          fullName: orig.author?.fullName ?? 'Người dùng Lyora',
+          ...(orig.authorId === currentUserId || isAdmin
+            ? { email: orig.author?.email }
+            : {}),
+          avatarUrl: orig.author?.avatarUrl ?? null,
+          avatarViolation: buildAvatarViolation(orig.author),
+        },
+        content: orig.content,
+        visibility: orig.visibility,
+        media: orig.media ?? [],
+        createdAt: orig.createdAt.toISOString(),
+      });
+    }
 
     const taggedUserMap = new Map<string, PostTaggedUserResponse>();
     for (const user of taggedUsers) {
@@ -1253,6 +1430,13 @@ export class PostsService {
         taggedUsers: (post.taggedUserIds ?? [])
           .map((taggedId) => taggedUserMap.get(taggedId))
           .filter((item): item is PostTaggedUserResponse => Boolean(item)),
+        sharedPostId: post.sharedPostId ?? null,
+        sharedPost: post.sharedPostId
+          ? (sharedPostMap.get(post.sharedPostId) ?? {
+              id: post.sharedPostId,
+              isUnavailable: true,
+            })
+          : null,
         moderationStatus,
         violationFlag:
           post.isViolationFlagged && post.violationReason

@@ -17,6 +17,7 @@ export enum NotificationType {
   POST_COMMENTED = 'POST_COMMENTED',
   COMMENT_REPLIED = 'COMMENT_REPLIED',
   COMMENT_REACTED = 'COMMENT_REACTED',
+  POST_SHARED = 'POST_SHARED',
 }
 
 @Entity('notifications')

@@ -29,6 +29,7 @@ import {
 } from './dto/post-interactions-query.dto';
 import { PostQueryDto } from './dto/post-query.dto';
 import { ReactPostDto } from './dto/react-post.dto';
+import { SharePostDto } from './dto/share-post.dto';
 import { SuggestPostContentDto } from './dto/suggest-post-content.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PostsService } from './posts.service';
@@ -183,8 +184,9 @@ export class PostsController {
   async sharePost(
     @CurrentUser() currentUser: AuthenticatedUser,
     @Param('id') id: string,
+    @Body() dto?: SharePostDto,
   ) {
-    return this.postsService.sharePost(currentUser, id);
+    return this.postsService.sharePost(currentUser, id, dto);
   }
 
   @Get(':id/reactions')
