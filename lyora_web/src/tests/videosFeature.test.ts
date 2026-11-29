@@ -1,12 +1,25 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Post } from '@/features/posts';
 import { isClientProfilePathname, ROUTES } from '@/routes/paths';
 import {
+  consumePendingPipResume,
+  peekPendingPipResume,
+  registerVideoPipSession,
+  setPendingPipResumeForTest,
+  shouldReturnFromPipLeave,
+  subscribeVideoPipReturn,
+} from '@/ui/client/videos/video-pip-session';
+import {
+  DEFAULT_VIDEO_MUTED,
+  DEFAULT_VIDEO_PLAYBACK_RATE,
   extractPostAuxiliaryMedia,
   extractPostVideos,
   formatVideoDuration,
   getNextClipIndex,
   mergeFocusedVideoPost,
+  resolveVideoEndedAction,
+  shouldIgnoreVideoStageWheel,
+  VIDEO_PLAYBACK_RATES,
 } from '@/ui/client/videos/videos.controller';
 
 function makePost(overrides: Partial<Post> = {}): Post {
@@ -40,11 +53,24 @@ function makePost(overrides: Partial<Post> = {}): Post {
   };
 }
 
+afterEach(() => {
+  setPendingPipResumeForTest(null);
+  vi.useRealTimers();
+});
+
 describe('Videos Feature Helpers & Routing', () => {
   it('đăng ký route /videos là đường dẫn dành riêng và không bị nhận nhầm là trang hồ sơ', () => {
     expect(ROUTES.CLIENT.VIDEOS).toBe('/videos');
     expect(isClientProfilePathname('/videos')).toBe(false);
     expect(isClientProfilePathname('/user-123')).toBe(true);
+  });
+
+  it('mặc định bật Có tiếng (isMuted = false) và tốc độ phát tiêu chuẩn 1x khi mở trang Video', () => {
+    expect(DEFAULT_VIDEO_MUTED).toBe(false);
+    expect(DEFAULT_VIDEO_PLAYBACK_RATE).toBe(1);
+    expect(VIDEO_PLAYBACK_RATES).toContain(1);
+    expect(VIDEO_PLAYBACK_RATES).toContain(1.5);
+    expect(VIDEO_PLAYBACK_RATES).toContain(2);
   });
 
   it('tách chính xác danh sách video và phương tiện đi kèm (ảnh, ghi âm) trong bài viết hỗn hợp', () => {
@@ -90,12 +116,217 @@ describe('Videos Feature Helpers & Routing', () => {
       'post-2',
       'post-1',
     ]);
-    // Không trùng lặp nếu deep-link đã nằm trong feed
     expect(mergeFocusedVideoPost([p1, p2], p2).map((p) => p.id)).toEqual([
       'post-1',
       'post-2',
     ]);
-    // Bỏ qua deep-link không có video
     expect(mergeFocusedVideoPost([p1], textOnly).map((p) => p.id)).toEqual(['post-1']);
+  });
+});
+
+describe('Videos AutoPlay OnEnded Behavior', () => {
+  it('tự động chuyển sang bài đăng video tiếp theo khi bật Tự phát và chạy hết bài 1 video', () => {
+    expect(
+      resolveVideoEndedAction({
+        isActivePost: true,
+        isAutoPlayEnabled: true,
+        activeClipIndex: 0,
+        totalClips: 1,
+      }),
+    ).toBe('next-post');
+  });
+
+  it('chuyển sang clip tiếp theo trước rồi mới chuyển sang bài tiếp theo khi bài có nhiều video', () => {
+    expect(
+      resolveVideoEndedAction({
+        isActivePost: true,
+        isAutoPlayEnabled: true,
+        activeClipIndex: 0,
+        totalClips: 3,
+      }),
+    ).toBe('next-clip');
+
+    expect(
+      resolveVideoEndedAction({
+        isActivePost: true,
+        isAutoPlayEnabled: true,
+        activeClipIndex: 2,
+        totalClips: 3,
+      }),
+    ).toBe('next-post');
+  });
+
+  it('dừng tại chỗ khi nút Tự phát đang tắt hoặc bài viết không ở trạng thái active', () => {
+    expect(
+      resolveVideoEndedAction({
+        isActivePost: true,
+        isAutoPlayEnabled: false,
+        activeClipIndex: 0,
+        totalClips: 2,
+      }),
+    ).toBe('stop');
+
+    expect(
+      resolveVideoEndedAction({
+        isActivePost: false,
+        isAutoPlayEnabled: true,
+        activeClipIndex: 0,
+        totalClips: 1,
+      }),
+    ).toBe('stop');
+  });
+});
+
+describe('Videos Wheel Navigation Guard', () => {
+  const baseWheelInput = {
+    deltaX: 0,
+    deltaY: 120,
+    ctrlKey: false,
+    metaKey: false,
+    hasOpenModal: false,
+    isInsideWheelIgnoreRegion: false,
+    isInsideScrollableRegion: false,
+    videoPointerOffset: { distanceFromBottom: 320, distanceFromRight: 420 },
+  };
+
+  it('cho phép cuộn chuột chuyển video khi cuộn dọc rõ ràng trên vùng khung phát chính', () => {
+    expect(shouldIgnoreVideoStageWheel(baseWheelInput)).toBe(false);
+  });
+
+  it('chặn cuộn nhảy video khi thao tác trên menu tốc độ phát, vùng điều khiển đáy hoặc góc menu trình duyệt', () => {
+    expect(
+      shouldIgnoreVideoStageWheel({ ...baseWheelInput, isInsideWheelIgnoreRegion: true }),
+    ).toBe(true);
+
+    // Dải thanh điều khiển dưới đáy thẻ video (seek/volume/controls)
+    expect(
+      shouldIgnoreVideoStageWheel({
+        ...baseWheelInput,
+        videoPointerOffset: { distanceFromBottom: 42, distanceFromRight: 500 },
+      }),
+    ).toBe(true);
+
+    // Góc dưới phải nơi popup menu ⋮ (tốc độ phát native) bung lên
+    expect(
+      shouldIgnoreVideoStageWheel({
+        ...baseWheelInput,
+        videoPointerOffset: { distanceFromBottom: 180, distanceFromRight: 110 },
+      }),
+    ).toBe(true);
+  });
+
+  it('chặn cuộn nhảy video khi đang cuộn danh sách bình luận, cuộn ngang, zoom hoặc biên độ quá nhỏ', () => {
+    expect(
+      shouldIgnoreVideoStageWheel({ ...baseWheelInput, isInsideScrollableRegion: true }),
+    ).toBe(true);
+    expect(
+      shouldIgnoreVideoStageWheel({ ...baseWheelInput, deltaX: 160, deltaY: 60 }),
+    ).toBe(true);
+    expect(shouldIgnoreVideoStageWheel({ ...baseWheelInput, ctrlKey: true })).toBe(true);
+    expect(shouldIgnoreVideoStageWheel({ ...baseWheelInput, deltaY: 18 })).toBe(true);
+    expect(shouldIgnoreVideoStageWheel({ ...baseWheelInput, hasOpenModal: true })).toBe(true);
+  });
+});
+
+describe('Videos Picture-in-Picture Return Session', () => {
+  it('phân biệt chính xác nút Quay lại tab với nút Đóng (×) khi thoát PiP', () => {
+    // Đang phát và bấm "Quay lại tab": video không bị pause -> điều hướng về /videos
+    expect(
+      shouldReturnFromPipLeave({
+        wasPlayingBeforeLeave: true,
+        isPausedAfterLeave: false,
+        pauseDeltaMs: Number.POSITIVE_INFINITY,
+        isDocumentHidden: false,
+      }),
+    ).toBe(true);
+
+    // Đang phát và bấm "×": trình duyệt tự pause ngay sát lúc rời PiP -> không chiếm quyền điều hướng
+    expect(
+      shouldReturnFromPipLeave({
+        wasPlayingBeforeLeave: true,
+        isPausedAfterLeave: true,
+        pauseDeltaMs: 45,
+        isDocumentHidden: false,
+      }),
+    ).toBe(false);
+
+    // Đang tạm dừng từ trước (>300ms) và bấm "Quay lại tab" -> vẫn điều hướng về /videos
+    expect(
+      shouldReturnFromPipLeave({
+        wasPlayingBeforeLeave: true,
+        isPausedAfterLeave: true,
+        pauseDeltaMs: 1200,
+        isDocumentHidden: false,
+      }),
+    ).toBe(true);
+
+    // Đang ở tab trình duyệt khác và đóng PiP bằng nút "×" -> tab vẫn ẩn -> không điều hướng
+    expect(
+      shouldReturnFromPipLeave({
+        wasPlayingBeforeLeave: false,
+        isPausedAfterLeave: true,
+        pauseDeltaMs: Number.POSITIVE_INFINITY,
+        isDocumentHidden: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('phát tín hiệu quay lại /videos và lưu mốc thời gian khôi phục khi rời PiP từ phần tử đã bị unmount', () => {
+    vi.useFakeTimers();
+
+    const listeners = new Map<string, Set<EventListener>>();
+    const pauseSpy = vi.fn();
+    const mockVideo = {
+      paused: false,
+      currentTime: 24.5,
+      isConnected: false,
+      pause: () => {
+        mockVideo.paused = true;
+        pauseSpy();
+      },
+      addEventListener: (event: string, fn: EventListener) => {
+        const set = listeners.get(event) ?? new Set<EventListener>();
+        set.add(fn);
+        listeners.set(event, set);
+      },
+      removeEventListener: (event: string, fn: EventListener) => {
+        listeners.get(event)?.delete(fn);
+      },
+    };
+    const fakeVideo = mockVideo as unknown as HTMLVideoElement;
+
+    const returnSpy = vi.fn();
+    const unsubscribe = subscribeVideoPipReturn(returnSpy);
+
+    registerVideoPipSession(fakeVideo, { postId: 'post-pip-1', clipIndex: 1 });
+
+    // Giả lập người dùng bấm "Quay lại tab" (video vẫn đang phát, chưa pause)
+    listeners.get('leavepictureinpicture')?.forEach((fn) => fn(new Event('leavepictureinpicture')));
+    vi.advanceTimersByTime(60);
+
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(returnSpy).toHaveBeenCalledWith({
+      postId: 'post-pip-1',
+      clipIndex: 1,
+      currentTime: 24.5,
+      shouldResumePlay: true,
+    });
+
+    // Kiểm tra hàng đợi khôi phục thời điểm phát và chỉ tiêu thụ 1 lần
+    expect(peekPendingPipResume()).toEqual({
+      postId: 'post-pip-1',
+      clipIndex: 1,
+      currentTime: 24.5,
+      shouldResumePlay: true,
+    });
+    expect(consumePendingPipResume('post-pip-1', 1)).toEqual({
+      postId: 'post-pip-1',
+      clipIndex: 1,
+      currentTime: 24.5,
+      shouldResumePlay: true,
+    });
+    expect(consumePendingPipResume('post-pip-1', 1)).toBeNull();
+
+    unsubscribe();
   });
 });
