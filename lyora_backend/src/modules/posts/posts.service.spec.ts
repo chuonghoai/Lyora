@@ -1116,35 +1116,6 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     expect(shared.shareCount).toBe(1);
   });
 
-  it('reactToPost gửi thông báo POST_REACTED khi tạo cảm xúc mới và bỏ qua khi tự thích hoặc toggle gỡ', async () => {
-    const postId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-    const authorId = '77777777-7777-4777-8777-777777777777';
-    const postEntity = {
-      id: postId,
-      authorId,
-      author: {
-        id: authorId,
-        fullName: 'Tác Giả',
-        email: 'author@lyora.vn',
-        avatarUrl: null,
-      },
-      content: 'Chiều cuối tuần nhẹ nhàng',
-      visibility: PostVisibility.PUBLIC,
-      moderationStatus: PostModerationStatus.ACTIVE,
-      media: [],
-      reactionsCount: 0,
-      commentsCount: 0,
-      sharesCount: 0,
-      createdAt: new Date('2026-11-28T10:00:00.000Z'),
-      updatedAt: new Date('2026-11-28T10:00:00.000Z'),
-    } as unknown as Post;
-
-    const createPostInteractionNotice = jest.fn().mockResolvedValue({});
-    const notificationsMock = {
-      createPostInteractionNotice,
-    } as unknown as NotificationsService;
-
-    const serviceWithNotices = new PostsService(
   it('lọc bài viết theo danh sách bạn bè khi filter=friends và trả rỗng nếu chưa có bạn', async () => {
     (friendshipRepo.find as jest.Mock).mockResolvedValueOnce([]);
     const emptyResult = await service.findAllPaginated(currentUser, {
@@ -1194,14 +1165,36 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     );
   });
 
-  it('hỗ trợ mode=set, phục hồi race condition 23505 và gửi thông báo realtime khi react bài viết người khác', async () => {
-    const createPostInteractionNoticeMock = jest.fn().mockResolvedValue({});
+  it('reactToPost gửi thông báo POST_REACTED khi tạo cảm xúc mới và bỏ qua khi tự thích hoặc toggle gỡ', async () => {
+    const postId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const authorId = '77777777-7777-4777-8777-777777777777';
+    const postEntity = {
+      id: postId,
+      authorId,
+      author: {
+        id: authorId,
+        fullName: 'Tác Giả',
+        email: 'author@lyora.vn',
+        avatarUrl: null,
+      },
+      content: 'Chiều cuối tuần nhẹ nhàng',
+      visibility: PostVisibility.PUBLIC,
+      moderationStatus: PostModerationStatus.ACTIVE,
+      media: [],
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: new Date('2026-11-28T10:00:00.000Z'),
+      updatedAt: new Date('2026-11-28T10:00:00.000Z'),
+    } as unknown as Post;
+
+    const createPostInteractionNotice = jest.fn().mockResolvedValue({});
     const notificationsMock = {
-      createPostInteractionNotice: createPostInteractionNoticeMock,
+      createPostInteractionNotice,
       createModerationNotice: jest.fn().mockResolvedValue({}),
     } as unknown as NotificationsService;
 
-    const serviceWithNotice = new PostsService(
+    const serviceWithNotices = new PostsService(
       postRepo as Repository<Post>,
       reactionRepo as Repository<PostReaction>,
       commentRepo as Repository<PostComment>,
@@ -1244,6 +1237,47 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     );
 
     // 2. Toggle gỡ cảm xúc -> không gửi thông báo mới
+    reactionRepo.findOne = jest.fn().mockResolvedValueOnce({
+      id: 'react-new',
+      postId,
+      userId: currentUser.id,
+      type: PostReactionType.LOVE,
+    });
+    reactionRepo.count = jest.fn().mockResolvedValueOnce(0);
+    (reactionRepo.find as jest.Mock).mockResolvedValueOnce([]);
+    await serviceWithNotices.reactToPost(currentUser, postId, {
+      reactionType: PostReactionType.LOVE,
+    });
+    expect(createPostInteractionNotice).toHaveBeenCalledTimes(1);
+
+    // 3. Tự bày tỏ cảm xúc vào bài viết của chính mình -> không tự gửi thông báo
+    const ownPost = { ...postEntity, authorId: currentUser.id };
+    (postRepo.findOne as jest.Mock).mockResolvedValue(ownPost);
+    reactionRepo.findOne = jest.fn().mockResolvedValueOnce(null);
+    await serviceWithNotices.reactToPost(currentUser, postId, {
+      reactionType: PostReactionType.LIKE,
+    });
+    expect(createPostInteractionNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('hỗ trợ mode=set, phục hồi race condition 23505 và gửi thông báo realtime khi react bài viết người khác', async () => {
+    const createPostInteractionNoticeMock = jest.fn().mockResolvedValue({});
+    const notificationsMock = {
+      createPostInteractionNotice: createPostInteractionNoticeMock,
+      createModerationNotice: jest.fn().mockResolvedValue({}),
+    } as unknown as NotificationsService;
+
+    const serviceWithNotice = new PostsService(
+      postRepo as Repository<Post>,
+      reactionRepo as Repository<PostReaction>,
+      commentRepo as Repository<PostComment>,
+      userRepo as Repository<User>,
+      friendshipRepo as Repository<Friendship>,
+      postShareRepo as Repository<PostShare>,
+      undefined,
+      notificationsMock,
+    );
+
     const otherAuthorId = '88888888-8888-4888-8888-888888888888';
     const postId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     const postEntity = {
@@ -1338,38 +1372,6 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     });
     reactionRepo.count = jest.fn().mockResolvedValueOnce(0);
     (reactionRepo.find as jest.Mock).mockResolvedValueOnce([]);
-    await serviceWithNotices.reactToPost(currentUser, postId, {
-      reactionType: PostReactionType.LOVE,
-    });
-    expect(createPostInteractionNotice).toHaveBeenCalledTimes(1);
-
-    // 3. Tự bày tỏ cảm xúc vào bài viết của chính mình -> không tự gửi thông báo
-    const ownPost = { ...postEntity, authorId: currentUser.id };
-    (postRepo.findOne as jest.Mock).mockResolvedValue(ownPost);
-    reactionRepo.findOne = jest.fn().mockResolvedValueOnce(null);
-    await serviceWithNotices.reactToPost(currentUser, postId, {
-      reactionType: PostReactionType.LIKE,
-    });
-    expect(createPostInteractionNotice).toHaveBeenCalledTimes(1);
-  });
-
-  it('addComment chuẩn hóa reply lồng cấp 2 về bình luận gốc và gửi thông báo không trùng lặp', async () => {
-    const postId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-    const postAuthorId = '77777777-7777-4777-8777-777777777777';
-    const rootAuthorId = '88888888-8888-4888-8888-888888888888';
-    const rootCommentId = '11111111-2222-4333-8444-555555555555';
-    const childReplyId = '22222222-3333-4444-8555-666666666666';
-
-    const postEntity = {
-      id: postId,
-      authorId: postAuthorId,
-      author: {
-        id: postAuthorId,
-        fullName: 'Chủ Bài Viết',
-        email: 'postauthor@lyora.vn',
-        avatarUrl: null,
-      },
-      content: 'Ảnh hoàng hôn',
     const cleared = await serviceWithNotice.reactToPost(currentUser, postId, {
       reactionType: null,
       mode: 'set',
@@ -1381,7 +1383,7 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     );
   });
 
-  it('addComment từ chối AUDIO, từ chối reply cấp 3, trả về avatarViolation và gửi thông báo POST_COMMENTED', async () => {
+  it('addComment từ chối AUDIO, trả về avatarViolation và gửi thông báo POST_COMMENTED', async () => {
     const createPostInteractionNoticeMock = jest.fn().mockResolvedValue({});
     const notificationsMock = {
       createPostInteractionNotice: createPostInteractionNoticeMock,
@@ -1411,6 +1413,95 @@ describe('PostsService (Real DB Data & Empty State)', () => {
         avatarUrl: null,
       },
       content: 'Bài đăng ảnh',
+      visibility: PostVisibility.PUBLIC,
+      moderationStatus: PostModerationStatus.ACTIVE,
+      media: [],
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: new Date('2026-11-29T08:00:00.000Z'),
+      updatedAt: new Date('2026-11-29T08:00:00.000Z'),
+    } as unknown as Post;
+
+    // 1. Từ chối AUDIO trong bình luận
+    await expect(
+      serviceWithNotice.addComment(currentUser, postId, {
+        content: 'Gửi audio',
+        media: {
+          id: 'aud-1',
+          type: PostMediaType.AUDIO,
+          url: 'https://res.cloudinary.com/demo/video/upload/a.webm',
+        },
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // 2. Thành công trả về avatarViolation và gửi thông báo POST_COMMENTED
+    (postRepo.findOne as jest.Mock).mockResolvedValue(postEntity);
+    postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
+    commentRepo.findOne = jest.fn().mockResolvedValueOnce({
+      id: 'root-cmt',
+      postId,
+      authorId: otherAuthorId,
+      parentId: null,
+    });
+    commentRepo.create = jest.fn((p: Partial<PostComment>) => p as PostComment);
+    commentRepo.save = jest.fn().mockResolvedValue({
+      id: 'reply-ok',
+      postId,
+      authorId: currentUser.id,
+      parentId: 'root-cmt',
+      content: 'Bình luận hợp lệ',
+      media: null,
+      createdAt: new Date('2026-11-29T09:00:00.000Z'),
+    });
+    commentRepo.count = jest.fn().mockResolvedValue(1);
+    const flaggedAt = new Date('2026-11-28T07:00:00.000Z');
+    userRepo.findOne = jest.fn().mockResolvedValue({
+      id: currentUser.id,
+      fullName: 'Người Bình Luận',
+      avatarUrl: 'https://cdn.lyora.vn/avatar.jpg',
+      avatarViolationReason: 'Ảnh vi phạm',
+      avatarViolationFlaggedAt: flaggedAt,
+      avatarViolationEvidenceUrl: 'https://cdn.lyora.vn/avatar.jpg',
+    });
+
+    const created = await serviceWithNotice.addComment(currentUser, postId, {
+      content: 'Bình luận hợp lệ',
+      parentId: 'root-cmt',
+    });
+
+    expect(created.author.avatarViolation).toEqual({
+      reason: 'Ảnh vi phạm',
+      flaggedAt: flaggedAt.toISOString(),
+      evidenceUrl: 'https://cdn.lyora.vn/avatar.jpg',
+    });
+    expect(createPostInteractionNoticeMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: otherAuthorId,
+        actorId: currentUser.id,
+        type: NotificationType.COMMENT_REPLIED,
+        targetPath: `/post/${postId}`,
+      }),
+    );
+  });
+
+  it('addComment chuẩn hóa reply lồng cấp 2 về bình luận gốc và gửi thông báo không trùng lặp', async () => {
+    const postId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const postAuthorId = '77777777-7777-4777-8777-777777777777';
+    const rootAuthorId = '88888888-8888-4888-8888-888888888888';
+    const rootCommentId = '11111111-2222-4333-8444-555555555555';
+    const childReplyId = '22222222-3333-4444-8555-666666666666';
+
+    const postEntity = {
+      id: postId,
+      authorId: postAuthorId,
+      author: {
+        id: postAuthorId,
+        fullName: 'Chủ Bài Viết',
+        email: 'postauthor@lyora.vn',
+        avatarUrl: null,
+      },
+      content: 'Ảnh hoàng hôn',
       visibility: PostVisibility.PUBLIC,
       moderationStatus: PostModerationStatus.ACTIVE,
       media: [],
@@ -1560,94 +1651,6 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     } as unknown as NotificationsService;
 
     const serviceWithCommentReactions = new PostsService(
-      commentsCount: 0,
-      sharesCount: 0,
-      createdAt: new Date('2026-11-29T08:00:00.000Z'),
-      updatedAt: new Date('2026-11-29T08:00:00.000Z'),
-    } as unknown as Post;
-
-    // 1. Từ chối AUDIO trong bình luận
-    await expect(
-      serviceWithNotice.addComment(currentUser, postId, {
-        content: 'Gửi audio',
-        media: {
-          id: 'aud-1',
-          type: PostMediaType.AUDIO,
-          url: 'https://res.cloudinary.com/demo/video/upload/a.webm',
-        },
-      }),
-    ).rejects.toThrow(BadRequestException);
-
-    // 2. Từ chối trả lời bình luận cấp 2 (reply sâu quá 2 cấp)
-    (postRepo.findOne as jest.Mock).mockResolvedValue(postEntity);
-    commentRepo.findOne = jest.fn().mockResolvedValueOnce({
-      id: 'reply-cap-2',
-      postId,
-      parentId: 'root-cmt',
-    });
-    await expect(
-      serviceWithNotice.addComment(currentUser, postId, {
-        content: 'Reply cấp 3',
-        parentId: 'reply-cap-2',
-      }),
-    ).rejects.toThrow(BadRequestException);
-
-    // 3. Thành công trả về avatarViolation và gửi thông báo POST_COMMENTED
-    postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
-    commentRepo.findOne = jest.fn().mockResolvedValueOnce({
-      id: 'root-cmt',
-      postId,
-      parentId: null,
-    });
-    commentRepo.create = jest.fn((p: Partial<PostComment>) => p as PostComment);
-    commentRepo.save = jest.fn().mockResolvedValue({
-      id: 'reply-ok',
-      postId,
-      authorId: currentUser.id,
-      parentId: 'root-cmt',
-      content: 'Bình luận hợp lệ',
-      media: null,
-      createdAt: new Date('2026-11-29T09:00:00.000Z'),
-    });
-    commentRepo.count = jest.fn().mockResolvedValue(1);
-    const flaggedAt = new Date('2026-11-28T07:00:00.000Z');
-    userRepo.findOne = jest.fn().mockResolvedValue({
-      id: currentUser.id,
-      fullName: 'Người Bình Luận',
-      avatarUrl: 'https://cdn.lyora.vn/avatar.jpg',
-      avatarViolationReason: 'Ảnh vi phạm',
-      avatarViolationFlaggedAt: flaggedAt,
-      avatarViolationEvidenceUrl: 'https://cdn.lyora.vn/avatar.jpg',
-    });
-
-    const created = await serviceWithNotice.addComment(currentUser, postId, {
-      content: 'Bình luận hợp lệ',
-      parentId: 'root-cmt',
-    });
-
-    expect(created.author.avatarViolation).toEqual({
-      reason: 'Ảnh vi phạm',
-      flaggedAt: flaggedAt.toISOString(),
-      evidenceUrl: 'https://cdn.lyora.vn/avatar.jpg',
-    });
-    expect(createPostInteractionNoticeMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recipientId: otherAuthorId,
-        actorId: currentUser.id,
-        type: NotificationType.POST_COMMENTED,
-        targetPath: `/posts/${postId}`,
-      }),
-    );
-  });
-
-  it('gửi thông báo POST_SHARED khi người khác chia sẻ bài viết', async () => {
-    const createPostInteractionNoticeMock = jest.fn().mockResolvedValue({});
-    const notificationsMock = {
-      createPostInteractionNotice: createPostInteractionNoticeMock,
-      createModerationNotice: jest.fn().mockResolvedValue({}),
-    } as unknown as NotificationsService;
-
-    const serviceWithNotice = new PostsService(
       postRepo as Repository<Post>,
       reactionRepo as Repository<PostReaction>,
       commentRepo as Repository<PostComment>,
@@ -1788,23 +1791,6 @@ describe('PostsService (Real DB Data & Empty State)', () => {
       taggedUserIds: null,
       sharedPostId: null,
       moderationStatus: PostModerationStatus.ACTIVE,
-    );
-
-    const otherAuthorId = '66666666-6666-4666-8666-666666666666';
-    const postId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
-    const postEntity = {
-      id: postId,
-      authorId: otherAuthorId,
-      author: {
-        id: otherAuthorId,
-        fullName: 'Chủ Bài Viết',
-        email: 'owner@lyora.vn',
-        avatarUrl: null,
-      },
-      content: 'Bài viết chia sẻ',
-      visibility: PostVisibility.PUBLIC,
-      moderationStatus: PostModerationStatus.ACTIVE,
-      media: [],
       reactionsCount: 0,
       commentsCount: 0,
       sharesCount: 0,
@@ -1839,11 +1825,6 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     postRepo.save = jest.fn().mockResolvedValue(createdRepost);
     postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
     postRepo.find = jest.fn().mockResolvedValue([originalPost]);
-    (postRepo.findOne as jest.Mock).mockResolvedValue(postEntity);
-    postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
-    postShareRepo.create = jest.fn((p: Partial<PostShare>) => p as PostShare);
-    postShareRepo.save = jest.fn().mockResolvedValue({ id: 'share-1' });
-    postShareRepo.count = jest.fn().mockResolvedValue(1);
     userRepo.findOne = jest.fn().mockResolvedValue({
       id: currentUser.id,
       fullName: 'Người Chia Sẻ',
@@ -1995,14 +1976,5 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     );
     expect(updated.visibility).toBe(PostVisibility.FRIENDS);
     expect(updated.sharedPostId).toBe(originalPostId);
-    await serviceWithNotice.sharePost(currentUser, postId);
-    expect(createPostInteractionNoticeMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recipientId: otherAuthorId,
-        actorId: currentUser.id,
-        type: NotificationType.POST_SHARED,
-        targetPath: `/posts/${postId}`,
-      }),
-    );
   });
 });

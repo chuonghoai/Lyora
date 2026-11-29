@@ -184,9 +184,8 @@ export class PostsController {
   @ResponseMessage('Chia sẻ bài viết thành công')
   async sharePost(
     @CurrentUser() currentUser: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body() dto?: SharePostDto,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto?: SharePostDto,
   ) {
     return this.postsService.sharePost(currentUser, id, dto);
   }
