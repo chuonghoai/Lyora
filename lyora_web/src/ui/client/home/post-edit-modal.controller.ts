@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, toast } from '@/core';
 import {
   updatePostSchema,
+  updateSharedPostSchema,
   useUpdatePostMutation,
   useUploadPostMediaMutation,
   type Post,
@@ -437,7 +438,9 @@ export function usePostEditModalController({
     e.preventDefault();
     if (!post) return;
 
-    const validation = updatePostSchema.safeParse({
+    const isSharedPost = Boolean(post.sharedPostId || post.sharedPost);
+    const schema = isSharedPost ? updateSharedPostSchema : updatePostSchema;
+    const validation = schema.safeParse({
       content,
       visibility,
       media,
@@ -481,6 +484,7 @@ export function usePostEditModalController({
         taggedUserIds: taggedUsers
           .map((user) => user.id)
           .filter((id) => UUID_V4_PATTERN.test(id)),
+        isSharedPost,
       });
 
       revokeLocalResources();

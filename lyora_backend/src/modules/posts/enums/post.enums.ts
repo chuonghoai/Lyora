@@ -29,3 +29,8 @@ export enum PostAppealStatus {
   RESTORED = 'RESTORED',
   REJECTED = 'REJECTED',
 }
+
+export enum PostShareMode {
+  FEED = 'FEED',
+  LINK = 'LINK',
+}

@@ -12,6 +12,8 @@ export type NotificationKind =
   | "COVER_VIOLATION_FLAGGED"
   | "POST_REACTED"
   | "POST_COMMENTED"
+  | "COMMENT_REPLIED"
+  | "COMMENT_REACTED"
   | "POST_SHARED";
 
 export interface AppNotification {

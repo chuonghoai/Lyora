@@ -17,6 +17,7 @@ import {
   PostVisibilityBadge,
 } from './PostCard';
 import { CloseIcon } from './ClientIcons';
+import { SharedPostEmbedCard } from './SharedPostEmbedCard';
 
 export interface PostDetailModalProps {
   controller: PostFeedController;
@@ -165,6 +166,24 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
             </div>
           )}
 
+          {/* Bài viết được chia sẻ lại */}
+          {post.sharedPost && (
+            <div className="px-4 pb-2 sm:px-5">
+              <SharedPostEmbedCard
+                sharedPost={post.sharedPost}
+                onOpenPost={(targetId) => {
+                  controller.handleClosePostDetail();
+                  controller.handleOpenPostDetailPage(targetId);
+                }}
+                onOpenUserProfile={(targetUserId) => {
+                  controller.handleClosePostDetail();
+                  controller.handleOpenUserProfile(targetUserId);
+                }}
+                onOpenLightbox={controller.handleOpenLightbox}
+              />
+            </div>
+          )}
+
           {/* Thống kê tương tác (Hover xem danh sách có pagination) + Thanh 4 nút */}
           <PostInteractionsBlock
             post={post}
@@ -190,7 +209,9 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
               </p>
             ) : (
               <PostCommentsList
+                postId={post.id}
                 comments={post.comments}
+                inputSuffix="modal"
                 controller={controller}
                 onInspectViolation={setViolationModalTarget}
               />

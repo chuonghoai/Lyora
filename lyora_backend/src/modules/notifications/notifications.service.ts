@@ -28,6 +28,8 @@ export interface CreatePostInteractionNoticeParams {
   type:
     | NotificationType.POST_REACTED
     | NotificationType.POST_COMMENTED
+    | NotificationType.COMMENT_REPLIED
+    | NotificationType.COMMENT_REACTED
     | NotificationType.POST_SHARED;
   title: string;
   description: string;
@@ -83,6 +85,9 @@ export class NotificationsService {
     });
   }
 
+  async createPostInteractionNotice(
+    params: CreatePostInteractionNoticeParams,
+  ): Promise<Notification> {
   async createPostInteractionNotice(params: CreatePostInteractionNoticeParams) {
     return this.createAndEmit({
       recipientId: params.recipientId,

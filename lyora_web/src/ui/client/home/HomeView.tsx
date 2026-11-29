@@ -22,6 +22,8 @@ import { PostCard } from './PostCard';
 import { PostDetailModal } from './PostDetailModal';
 import { PostEditModal } from './PostEditModal';
 import { PostReactionsModal } from './PostReactionsModal';
+import { PostSharesModal } from './PostSharesModal';
+import { SharePostModal } from './SharePostModal';
 import { AllFriendsModal } from './AllFriendsModal';
 import { MediaLightboxModal } from './MediaLightboxModal';
 import { PostAppealModal } from '../profile/PostAppealModal';
@@ -577,6 +579,26 @@ export default function HomeView(): React.ReactElement {
         onOpenLightbox={controller.handleOpenLightbox}
       />
       <PostReactionsModal controller={controller} />
+      <SharePostModal
+        post={controller.shareTargetPost}
+        currentUser={controller.currentUser}
+        isSubmitting={controller.isSharingPost}
+        onClose={controller.handleCloseShareModal}
+        onShareToFeed={controller.handleShareToFeed}
+        onCopyLink={controller.handleCopyShareLink}
+      />
+      <PostSharesModal
+        isOpen={Boolean(controller.sharesModalPostId)}
+        shareCount={controller.sharesModalPost?.shareCount ?? 0}
+        sharesData={controller.sharesData}
+        isLoading={controller.isSharesLoading}
+        isError={controller.isSharesError}
+        currentUserId={controller.currentUser?.id}
+        onClose={controller.handleCloseSharesModal}
+        onChangePage={controller.handleChangeSharesPage}
+        onRetry={controller.handleRetryShares}
+        onOpenUserProfile={controller.handleOpenUserProfile}
+      />
       <AllFriendsModal controller={controller} />
       <MediaLightboxModal controller={controller} />
       <PostAppealModal

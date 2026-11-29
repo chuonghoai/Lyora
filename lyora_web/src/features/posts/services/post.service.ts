@@ -6,6 +6,7 @@ import {
   removeModerationReasonSchema,
   suggestPostContentSchema,
   updatePostSchema,
+  updateSharedPostSchema,
 } from '../models/post.model';
 import { postRepository, type IPostRepository } from '../repositories/post.repository';
 import type {
@@ -36,6 +37,7 @@ import type {
   PostSuggestionsResult,
   ReactionBreakdown,
   ReactionType,
+  SharePostPayload,
   ReactionUpdateMode,
   SuggestPostContentPayload,
   UpdatePostPayload,
@@ -63,18 +65,32 @@ export interface IPostService {
     postId: string,
     params: PostReactionsQueryParams,
   ): Promise<PaginatedPostReactionsResult>;
+  reactComment(
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ): Promise<PostComment>;
+  getCommentReactions(
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams,
+  ): Promise<PaginatedPostReactionsResult>;
   getPostShares(
     postId: string,
     params: PostSharesQueryParams,
   ): Promise<PaginatedPostSharesResult>;
   toggleBookmark(postId: string): Promise<Post>;
-  sharePost(postId: string): Promise<Post>;
+  sharePost(
+    postId: string,
+    payload?: Omit<SharePostPayload, 'postId'>,
+  ): Promise<Post>;
   hidePost(postId: string): Promise<{ hidden: boolean }>;
   unhidePost(postId: string): Promise<{ hidden: boolean }>;
   addComment(
     postId: string,
     content: string,
     media?: PostMediaItem | null,
+    parentId?: string | null,
   ): Promise<PostComment>;
   getAdminPostStatistics(): Promise<AdminPostStatistics>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<PaginatedAdminPostsResult>;
@@ -193,7 +209,8 @@ export class PostService implements IPostService {
   }
 
   async updatePost(payload: UpdatePostPayload): Promise<Post> {
-    const parsed = updatePostSchema.safeParse({
+    const schema = payload.isSharedPost ? updateSharedPostSchema : updatePostSchema;
+    const parsed = schema.safeParse({
       content: payload.content,
       visibility: payload.visibility,
       media: payload.media,
@@ -284,6 +301,50 @@ export class PostService implements IPostService {
     };
   }
 
+  async reactComment(
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ): Promise<PostComment> {
+    const response = await this.repository.reactComment(
+      postId,
+      commentId,
+      reactionType,
+    );
+    return response.data;
+  }
+
+  async getCommentReactions(
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams,
+  ): Promise<PaginatedPostReactionsResult> {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 6;
+    const response = await this.repository.getCommentReactions(postId, commentId, {
+      ...params,
+      page,
+      limit,
+    });
+    const items = response.data ?? [];
+    const breakdown = createEmptyBreakdown();
+    for (const item of items) {
+      breakdown[item.reactionType] = (breakdown[item.reactionType] ?? 0) + 1;
+    }
+    return {
+      items,
+      meta: response.meta ?? {
+        page,
+        limit,
+        totalItems: items.length,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPrevPage: page > 1,
+      },
+      breakdown,
+    };
+  }
+
   async getPostShares(
     postId: string,
     params: PostSharesQueryParams,
@@ -314,8 +375,11 @@ export class PostService implements IPostService {
     return response.data;
   }
 
-  async sharePost(postId: string): Promise<Post> {
-    const response = await this.repository.sharePost(postId);
+  async sharePost(
+    postId: string,
+    payload?: Omit<SharePostPayload, 'postId'>,
+  ): Promise<Post> {
+    const response = await this.repository.sharePost(postId, payload);
     return response.data;
   }
 
@@ -333,8 +397,14 @@ export class PostService implements IPostService {
     postId: string,
     content: string,
     media?: PostMediaItem | null,
+    parentId?: string | null,
   ): Promise<PostComment> {
-    const response = await this.repository.addComment(postId, content, media);
+    const response = await this.repository.addComment(
+      postId,
+      content,
+      media,
+      parentId,
+    );
     return response.data;
   }
 

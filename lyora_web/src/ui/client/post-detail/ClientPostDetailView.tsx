@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AppImage,
   Button,
@@ -13,6 +14,7 @@ import {
   REACTION_OPTIONS,
   type PostAppealSummary,
   type PostComment,
+  type ReactionType,
 } from '@/features/posts';
 import {
   ArrowLeftIcon,
@@ -36,7 +38,11 @@ import {
   PostMediaGallery,
   PostVisibilityBadge,
 } from '../home/PostCard';
+import { CommentReactionControl } from '../home/CommentReactionControl';
 import { PostReactionsModal } from '../home/PostReactionsModal';
+import { PostSharesModal } from '../home/PostSharesModal';
+import { SharePostModal } from '../home/SharePostModal';
+import { SharedPostEmbedCard } from '../home/SharedPostEmbedCard';
 import { PostAppealModal } from '../profile/PostAppealModal';
 import {
   AvatarViolationButton,
@@ -72,12 +78,18 @@ const CommentNode: React.FC<{
   comment: PostComment;
   isReply?: boolean;
   onInspectAuthor: (userId: string) => void;
+  onReply?: (comment: PostComment) => void;
+  onReact?: (commentId: string, reactionType: ReactionType) => void;
+  onOpenReactions?: (commentId: string) => void;
   onOpenLightbox: (items: PostComment['media'][], index: number) => void;
   onInspectViolation?: (target: ViolationModalTarget) => void;
 }> = ({
   comment,
   isReply = false,
   onInspectAuthor,
+  onReply,
+  onReact,
+  onOpenReactions,
   onOpenLightbox,
   onInspectViolation,
 }) => (
@@ -158,11 +170,27 @@ const CommentNode: React.FC<{
         )}
       </div>
 
-      <div className="px-2 mt-1 text-[11px] text-muted tabular-nums">
+      <div className="px-2 mt-1 flex flex-wrap items-center gap-2.5 text-[11px] text-muted tabular-nums">
         <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)}>
           {formatRelativeTime(comment.createdAt)}
         </time>
-        {isReply && <span> · Phản hồi</span>}
+        {isReply && <span>· Phản hồi</span>}
+        {onReact && onOpenReactions && (
+          <CommentReactionControl
+            comment={comment}
+            onReact={(reactionType) => onReact(comment.id, reactionType)}
+            onOpenReactions={() => onOpenReactions(comment.id)}
+          />
+        )}
+        {onReply && (
+          <button
+            type="button"
+            onClick={() => onReply(comment)}
+            className="font-semibold text-muted hover:text-primary hover:underline cursor-pointer"
+          >
+            Trả lời
+          </button>
+        )}
       </div>
     </div>
   </div>
@@ -170,10 +198,76 @@ const CommentNode: React.FC<{
 
 export const ClientPostDetailView: React.FC = () => {
   const controller = useClientPostDetailController();
-  const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
+  const [isReactionDockOpen, setIsReactionDockOpen] = useState(false);
+  const [dockPos, setDockPos] = useState<{
+    left: number;
+    bottom?: number;
+    top?: number;
+  } | null>(null);
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const likeTriggerRef = useRef<HTMLDivElement>(null);
+  const dockOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dockCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dockOpenTimerRef.current) clearTimeout(dockOpenTimerRef.current);
+      if (dockCloseTimerRef.current) clearTimeout(dockCloseTimerRef.current);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isReactionDockOpen || !likeTriggerRef.current) {
+      setDockPos(null);
+      return;
+    }
+    const updateDockPosition = () => {
+      if (!likeTriggerRef.current) return;
+      const rect = likeTriggerRef.current.getBoundingClientRect();
+      const dockWidth = 316;
+      const left = Math.max(
+        8,
+        Math.min(rect.left, window.innerWidth - dockWidth - 8),
+      );
+      const openUpward = rect.top >= 72;
+      setDockPos(
+        openUpward
+          ? { left, bottom: window.innerHeight - rect.top + 8 }
+          : { left, top: rect.bottom + 8 },
+      );
+    };
+    updateDockPosition();
+    window.addEventListener('scroll', updateDockPosition, true);
+    window.addEventListener('resize', updateDockPosition);
+    return () => {
+      window.removeEventListener('scroll', updateDockPosition, true);
+      window.removeEventListener('resize', updateDockPosition);
+    };
+  }, [isReactionDockOpen]);
+
+  const handleEnterDockZone = () => {
+    if (dockCloseTimerRef.current) {
+      clearTimeout(dockCloseTimerRef.current);
+      dockCloseTimerRef.current = null;
+    }
+    if (dockOpenTimerRef.current) clearTimeout(dockOpenTimerRef.current);
+    dockOpenTimerRef.current = setTimeout(() => {
+      setIsReactionDockOpen(true);
+    }, 90);
+  };
+
+  const handleLeaveDockZone = () => {
+    if (dockOpenTimerRef.current) {
+      clearTimeout(dockOpenTimerRef.current);
+      dockOpenTimerRef.current = null;
+    }
+    if (dockCloseTimerRef.current) clearTimeout(dockCloseTimerRef.current);
+    dockCloseTimerRef.current = setTimeout(() => {
+      setIsReactionDockOpen(false);
+    }, 180);
+  };
 
   useEffect(() => {
     if (
@@ -409,6 +503,11 @@ export const ClientPostDetailView: React.FC = () => {
                     Bạn
                   </span>
                 )}
+                {post.sharedPost && (
+                  <span className="text-xs text-muted font-normal">
+                    đã chia sẻ một bài viết
+                  </span>
+                )}
                 {post.violationFlag && (
                   <PostViolationBadge
                     onClick={() =>
@@ -564,6 +663,18 @@ export const ClientPostDetailView: React.FC = () => {
           </div>
         )}
 
+        {/* Shared Post Embed */}
+        {post.sharedPost && (
+          <div className={`${post.content || post.media?.length ? 'pb-3' : 'pt-4 pb-3'} px-4 sm:px-6`}>
+            <SharedPostEmbedCard
+              sharedPost={post.sharedPost}
+              onOpenPost={controller.handleOpenPostDetailPage}
+              onOpenUserProfile={controller.handleOpenUserProfile}
+              onOpenLightbox={controller.handleOpenLightbox}
+            />
+          </div>
+        )}
+
         {/* Interaction Stats */}
         <div className="mx-4 sm:mx-6 py-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
           <div className="flex items-center gap-1.5 min-h-5">
@@ -594,31 +705,58 @@ export const ClientPostDetailView: React.FC = () => {
 
           <div className="flex items-center gap-4">
             <span>{post.commentCount.toLocaleString('vi-VN')} bình luận</span>
-            <span>{post.shareCount.toLocaleString('vi-VN')} chia sẻ</span>
+            {post.shareCount > 0 ? (
+              <button
+                type="button"
+                onClick={controller.handleOpenSharesModal}
+                className="hover:underline hover:text-foreground cursor-pointer"
+              >
+                {post.shareCount.toLocaleString('vi-VN')} chia sẻ
+              </button>
+            ) : (
+              <span>0 chia sẻ</span>
+            )}
           </div>
         </div>
 
-        {/* 4 Action Buttons + Quick Reaction Strip */}
-        <div className="mx-4 sm:mx-6 border-t border-border py-1.5 space-y-1.5">
+        {/* 4 Action Buttons + Hover 6-Emote Dock */}
+        <div className="mx-4 sm:mx-6 border-t border-border py-1.5">
           <div className="grid grid-cols-4 gap-1">
-            <button
-              type="button"
-              onClick={() =>
-                setIsReactionPickerOpen((prev) => !prev)
-              }
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
-                currentReactionMeta
-                  ? `${currentReactionMeta.activeBgClass} ${currentReactionMeta.activeTextClass} font-semibold`
-                  : 'text-muted hover:bg-background hover:text-foreground'
-              }`}
+            <div
+              ref={likeTriggerRef}
+              onMouseEnter={handleEnterDockZone}
+              onMouseLeave={handleLeaveDockZone}
+              className="relative"
             >
-              {currentReactionMeta ? (
-                <ReactionIcon type={currentReactionMeta.type} className="w-4 h-4 sm:w-5 sm:h-5" />
-              ) : (
-                <ThumbUpIcon className="w-4 h-4 sm:w-5 sm:h-5" />
-              )}
-              <span>{currentReactionMeta?.label ?? 'Thích'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void controller.handleReactPost(post.userReaction ?? 'LIKE')
+                }
+                aria-pressed={Boolean(currentReactionMeta)}
+                className={`w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium transition-all active:scale-95 cursor-pointer ${
+                  currentReactionMeta
+                    ? `${currentReactionMeta.activeBgClass} ${currentReactionMeta.activeTextClass} font-semibold`
+                    : 'text-muted hover:bg-background hover:text-foreground'
+                }`}
+              >
+                {currentReactionMeta ? (
+                  <>
+                    <ReactionIcon
+                      key={currentReactionMeta.type}
+                      type={currentReactionMeta.type}
+                      className="w-5 h-5 animate-emote-pop"
+                    />
+                    <span className="truncate">{currentReactionMeta.label}</span>
+                  </>
+                ) : (
+                  <>
+                    <ThumbUpIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+                    <span>Thích</span>
+                  </>
+                )}
+              </button>
+            </div>
 
             <button
               type="button"
@@ -632,7 +770,7 @@ export const ClientPostDetailView: React.FC = () => {
             <button
               type="button"
               onClick={() => void controller.handleSharePost()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium text-muted hover:bg-background hover:text-foreground transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium text-muted hover:bg-background hover:text-foreground transition-colors active:scale-95 cursor-pointer"
             >
               <ShareIcon className="w-4 h-4 sm:w-5 sm:h-5" />
               <span>Chia sẻ</span>
@@ -642,7 +780,7 @@ export const ClientPostDetailView: React.FC = () => {
               type="button"
               onClick={() => void controller.handleToggleBookmark()}
               aria-pressed={post.isBookmarked}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium transition-all active:scale-95 cursor-pointer ${
                 post.isBookmarked
                   ? 'bg-secondary/70 text-primary font-semibold'
                   : 'text-muted hover:bg-background hover:text-foreground'
@@ -655,33 +793,6 @@ export const ClientPostDetailView: React.FC = () => {
               <span>{post.isBookmarked ? 'Đã lưu' : 'Lưu'}</span>
             </button>
           </div>
-
-          {isReactionPickerOpen && (
-            <div
-              role="toolbar"
-              aria-label="Chọn cảm xúc"
-              className="flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-border bg-background/60 p-1.5"
-            >
-              {REACTION_OPTIONS.map((option) => (
-                <button
-                  key={option.type}
-                  type="button"
-                  onClick={() => {
-                    setIsReactionPickerOpen(false);
-                    void controller.handleReactPost(option.type);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                    post.userReaction === option.type
-                      ? 'bg-secondary text-primary-active border border-secondary-strong'
-                      : 'hover:bg-card text-foreground'
-                  }`}
-                >
-                  <ReactionIcon type={option.type} className="w-4 h-4" />
-                  <span>{option.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {/* Paginated Comments + Infinite Scroll */}
@@ -706,6 +817,25 @@ export const ClientPostDetailView: React.FC = () => {
               sizeClass="h-8 w-8 text-xs mt-0.5"
             />
             <div className="flex-1 min-w-0 space-y-2">
+              {controller.replyingComment && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-secondary-strong/60 bg-secondary/50 px-3 py-1.5 text-xs text-foreground">
+                  <span className="truncate">
+                    Đang trả lời{' '}
+                    <strong className="font-semibold text-primary-active">
+                      {controller.replyingComment.authorName}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={controller.handleCancelReplyComment}
+                    aria-label="Hủy trả lời bình luận"
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground cursor-pointer transition-colors"
+                  >
+                    <CloseIcon className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
               {controller.commentMedia && (
                 <div className="relative inline-flex items-center gap-2 rounded-xl border border-border bg-card p-1.5 pr-7 shadow-sm">
                   {controller.commentMedia.type === 'IMAGE' ? (
@@ -827,6 +957,11 @@ export const ClientPostDetailView: React.FC = () => {
                     <CommentNode
                       comment={root}
                       onInspectAuthor={controller.handleOpenUserProfile}
+                      onReply={controller.handleStartReplyComment}
+                      onReact={(commentId, reactionType) =>
+                        void controller.handleReactComment(commentId, reactionType)
+                      }
+                      onOpenReactions={controller.handleOpenCommentReactionsModal}
                       onInspectViolation={setViolationModalTarget}
                       onOpenLightbox={(items, idx) =>
                         controller.handleOpenLightbox(
@@ -845,6 +980,16 @@ export const ClientPostDetailView: React.FC = () => {
                             comment={reply}
                             isReply
                             onInspectAuthor={controller.handleOpenUserProfile}
+                            onReply={controller.handleStartReplyComment}
+                            onReact={(commentId, reactionType) =>
+                              void controller.handleReactComment(
+                                commentId,
+                                reactionType,
+                              )
+                            }
+                            onOpenReactions={
+                              controller.handleOpenCommentReactionsModal
+                            }
                             onInspectViolation={setViolationModalTarget}
                             onOpenLightbox={(items, idx) =>
                               controller.handleOpenLightbox(
@@ -898,6 +1043,26 @@ export const ClientPostDetailView: React.FC = () => {
       </article>
 
       <PostReactionsModal controller={controller} />
+      <SharePostModal
+        post={controller.shareTargetPost}
+        currentUser={controller.currentUser}
+        isSubmitting={controller.isSharingPost}
+        onClose={controller.handleCloseShareModal}
+        onShareToFeed={controller.handleShareToFeed}
+        onCopyLink={controller.handleCopyShareLink}
+      />
+      <PostSharesModal
+        isOpen={controller.isSharesModalOpen}
+        shareCount={post.shareCount}
+        sharesData={controller.sharesData}
+        isLoading={controller.isSharesLoading}
+        isError={controller.isSharesError}
+        currentUserId={controller.currentUser?.id}
+        onClose={controller.handleCloseSharesModal}
+        onChangePage={controller.handleChangeSharesPage}
+        onRetry={controller.handleRetryShares}
+        onOpenUserProfile={controller.handleOpenUserProfile}
+      />
       <PostEditModal
         post={controller.editingPost}
         friends={controller.friends}
@@ -916,6 +1081,49 @@ export const ClientPostDetailView: React.FC = () => {
         target={violationModalTarget}
         onClose={() => setViolationModalTarget(null)}
       />
+      {isReactionDockOpen &&
+        dockPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="toolbar"
+            aria-label="Chọn cảm xúc bài viết"
+            onMouseEnter={handleEnterDockZone}
+            onMouseLeave={handleLeaveDockZone}
+            style={{
+              left: `${dockPos.left}px`,
+              ...(dockPos.top !== undefined ? { top: `${dockPos.top}px` } : {}),
+              ...(dockPos.bottom !== undefined
+                ? { bottom: `${dockPos.bottom}px` }
+                : {}),
+            }}
+            className="fixed z-[60] flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-md animate-emote-dock-in"
+          >
+            {REACTION_OPTIONS.map((option) => (
+              <button
+                key={option.type}
+                type="button"
+                title={option.label}
+                aria-label={option.label}
+                onClick={() => {
+                  setIsReactionDockOpen(false);
+                  void controller.handleReactPost(option.type);
+                }}
+                className={`group relative inline-flex h-11 w-11 items-center justify-center rounded-full hover:scale-125 hover:-translate-y-2 focus-visible:scale-125 focus-visible:-translate-y-2 hover:bg-background transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  post.userReaction === option.type
+                    ? 'bg-secondary scale-110'
+                    : ''
+                }`}
+              >
+                <ReactionIcon type={option.type} className="w-9 h-9" />
+                <span className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-foreground px-2 py-0.5 text-[10px] font-medium text-card opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
+                  {option.label}
+                </span>
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

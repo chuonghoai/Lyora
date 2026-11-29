@@ -1,3 +1,4 @@
+import { QueryClient, type InfiniteData } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import {
   formatRelativeTime,
@@ -5,7 +6,11 @@ import {
   type ApiError,
 } from '@/core';
 import {
+  applyOptimisticCommentReactionToCache,
+  applyOptimisticPostReactionToCache,
+  applyOptimisticReaction,
   buildFinalPostAppealPayload,
+  captureReactionCacheSnapshot,
   createCommentSchema,
   createPostAppealFormSchema,
   createPostSchema,
@@ -14,12 +19,18 @@ import {
   postKeys,
   PostService,
   rejectPostAppealSchema,
+  restoreReactionCacheSnapshot,
+  sharePostFeedSchema,
   suggestPostContentSchema,
   updatePostSchema,
+  updateSharedPostSchema,
   type AdminPostDetail,
   type AdminPostStatistics,
   type IPostRepository,
+  type PaginatedPostCommentsResult,
+  type PaginatedPostsResult,
   type Post,
+  type PostComment,
 } from '@/features/posts';
 import { ROUTES } from '@/routes/paths';
 
@@ -57,11 +68,33 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
     expect(postKeys.all).toEqual(['posts']);
     expect(postKeys.lists()).toEqual(['posts', 'list']);
     expect(postKeys.friends()).toEqual(['posts', 'friends']);
+    expect(postKeys.reactionsForPost('post-1')).toEqual([
+      'posts',
+      'reactions',
+      'post-1',
+    ]);
     expect(postKeys.reactions('post-1', { page: 1, limit: 6 })).toEqual([
       'posts',
       'reactions',
       'post-1',
       { page: 1, limit: 6 },
+    ]);
+    expect(
+      postKeys.commentReactionsForComment('post-1', 'cmt-1'),
+    ).toEqual(['posts', 'comment-reactions', 'post-1', 'cmt-1']);
+    expect(
+      postKeys.commentReactions('post-1', 'cmt-1', { page: 1, limit: 6 }),
+    ).toEqual([
+      'posts',
+      'comment-reactions',
+      'post-1',
+      'cmt-1',
+      { page: 1, limit: 6 },
+    ]);
+    expect(postKeys.sharesForPost('post-1')).toEqual([
+      'posts',
+      'shares',
+      'post-1',
     ]);
     expect(postKeys.shares('post-1', { page: 1, limit: 10 })).toEqual([
       'posts',
@@ -135,6 +168,8 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       uploadMedia: vi.fn(),
       reactPost: vi.fn(),
       getPostReactions: vi.fn(),
+      reactComment: vi.fn(),
+      getCommentReactions: vi.fn(),
       getPostShares: vi.fn(),
       toggleBookmark: vi.fn(),
       sharePost: vi.fn(),
@@ -183,6 +218,8 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       uploadMedia: vi.fn(),
       reactPost: vi.fn().mockRejectedValue(notFoundError),
       getPostReactions: vi.fn().mockRejectedValue(notFoundError),
+      reactComment: vi.fn().mockRejectedValue(notFoundError),
+      getCommentReactions: vi.fn().mockRejectedValue(notFoundError),
       getPostShares: vi.fn().mockRejectedValue(notFoundError),
       toggleBookmark: vi.fn().mockRejectedValue(notFoundError),
       sharePost: vi.fn().mockRejectedValue(notFoundError),
@@ -257,6 +294,8 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       uploadMedia: vi.fn(),
       reactPost: vi.fn(),
       getPostReactions: vi.fn(),
+      reactComment: vi.fn(),
+      getCommentReactions: vi.fn(),
       getPostShares: vi.fn(),
       toggleBookmark: vi.fn(),
       sharePost: vi.fn(),
@@ -768,5 +807,369 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
     expect(saved.content).toBe('Nội dung bài viết sau chỉnh sửa');
     expect(saved.visibility).toBe('FRIENDS');
     expect(saved.taggedUsers?.[0]?.fullName).toBe('Trần Thị Bình');
+  });
+
+  it('PostService.addComment forwards optional parentId when replying to a comment', async () => {
+    const mockReply = {
+      id: 'cmt-reply-1',
+      parentId: 'cmt-root-1',
+      author: {
+        id: 'user-1',
+        fullName: 'Nguyễn Minh Anh',
+        avatarUrl: null,
+      },
+      content: 'Phản hồi bình luận',
+      media: null,
+      createdAt: new Date().toISOString(),
+    };
+    const repoMock = {
+      addComment: vi.fn().mockResolvedValue({
+        success: true,
+        data: mockReply,
+      }),
+    } as unknown as IPostRepository;
+
+    const service = new PostService(repoMock);
+    const result = await service.addComment(
+      'post-1',
+      'Phản hồi bình luận',
+      null,
+      'cmt-root-1',
+    );
+
+    expect(repoMock.addComment).toHaveBeenCalledWith(
+      'post-1',
+      'Phản hồi bình luận',
+      null,
+      'cmt-root-1',
+    );
+    expect(result.parentId).toBe('cmt-root-1');
+  });
+
+  it('PostService.reactComment and getCommentReactions call repository and aggregate breakdown', async () => {
+    const updatedComment = {
+      id: 'cmt-1',
+      parentId: null,
+      author: {
+        id: 'user-1',
+        fullName: 'Nguyễn Minh Anh',
+        avatarUrl: null,
+      },
+      content: 'Bình luận hay quá!',
+      media: null,
+      reactionCount: 1,
+      reactionBreakdown: {
+        LIKE: 0,
+        LOVE: 1,
+        HAHA: 0,
+        WOW: 0,
+        SAD: 0,
+        ANGRY: 0,
+      },
+      userReaction: 'LOVE' as const,
+      createdAt: new Date().toISOString(),
+    };
+    const repoMock = {
+      reactComment: vi.fn().mockResolvedValue({
+        success: true,
+        data: updatedComment,
+      }),
+      getCommentReactions: vi.fn().mockResolvedValue({
+        success: true,
+        data: [
+          {
+            id: 'cr-1',
+            user: {
+              id: 'user-2',
+              fullName: 'Trần Thị Bình',
+              avatarUrl: null,
+            },
+            reactionType: 'LOVE' as const,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        meta: {
+          page: 1,
+          limit: 6,
+          totalItems: 1,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      }),
+    } as unknown as IPostRepository;
+
+    const service = new PostService(repoMock);
+    const reacted = await service.reactComment('post-1', 'cmt-1', 'LOVE');
+    expect(repoMock.reactComment).toHaveBeenCalledWith(
+      'post-1',
+      'cmt-1',
+      'LOVE',
+    );
+    expect(reacted.userReaction).toBe('LOVE');
+
+    const reactions = await service.getCommentReactions('post-1', 'cmt-1', {
+      page: 1,
+      limit: 6,
+    });
+    expect(repoMock.getCommentReactions).toHaveBeenCalledWith(
+      'post-1',
+      'cmt-1',
+      { page: 1, limit: 6 },
+    );
+    expect(reactions.items).toHaveLength(1);
+    expect(reactions.breakdown.LOVE).toBe(1);
+  });
+
+  it('applyOptimisticReaction handles add, switch, toggle off, and missing initial comment stats', () => {
+    const added = applyOptimisticReaction({}, 'LIKE');
+    expect(added.userReaction).toBe('LIKE');
+    expect(added.reactionCount).toBe(1);
+    expect(added.reactionBreakdown.LIKE).toBe(1);
+
+    const switched = applyOptimisticReaction(added, 'LOVE');
+    expect(switched.userReaction).toBe('LOVE');
+    expect(switched.reactionCount).toBe(1);
+    expect(switched.reactionBreakdown.LIKE).toBe(0);
+    expect(switched.reactionBreakdown.LOVE).toBe(1);
+
+    const toggledOff = applyOptimisticReaction(switched, 'LOVE');
+    expect(toggledOff.userReaction).toBeNull();
+    expect(toggledOff.reactionCount).toBe(0);
+    expect(toggledOff.reactionBreakdown.LOVE).toBe(0);
+  });
+
+  it('applyOptimisticPostReactionToCache updates lists/detail synchronously and restores on rollback', () => {
+    const queryClient = new QueryClient();
+    const listKey = postKeys.list({ filter: 'all', limit: 5 });
+    const initialPost: Post = {
+      ...MOCK_POST,
+      reactionCount: 3,
+      userReaction: 'LIKE',
+      reactionBreakdown: {
+        LIKE: 2,
+        LOVE: 1,
+        HAHA: 0,
+        WOW: 0,
+        SAD: 0,
+        ANGRY: 0,
+      },
+    };
+    const initialList: InfiniteData<PaginatedPostsResult> = {
+      pages: [
+        {
+          items: [initialPost],
+          meta: {
+            page: 1,
+            limit: 5,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPrevPage: false,
+          },
+        },
+      ],
+      pageParams: [1],
+    };
+
+    queryClient.setQueryData(listKey, initialList);
+    queryClient.setQueryData(postKeys.detail(initialPost.id), initialPost);
+
+    const snapshot = captureReactionCacheSnapshot(queryClient, initialPost.id, false);
+    applyOptimisticPostReactionToCache(queryClient, initialPost.id, 'HAHA');
+
+    const optimisticList = queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(listKey);
+    const optimisticDetail = queryClient.getQueryData<Post>(postKeys.detail(initialPost.id));
+    expect(optimisticList?.pages[0]?.items[0]?.userReaction).toBe('HAHA');
+    expect(optimisticList?.pages[0]?.items[0]?.reactionCount).toBe(3);
+    expect(optimisticList?.pages[0]?.items[0]?.reactionBreakdown.LIKE).toBe(1);
+    expect(optimisticList?.pages[0]?.items[0]?.reactionBreakdown.HAHA).toBe(1);
+    expect(optimisticDetail?.userReaction).toBe('HAHA');
+
+    restoreReactionCacheSnapshot(queryClient, initialPost.id, snapshot);
+
+    const restoredList = queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(listKey);
+    const restoredDetail = queryClient.getQueryData<Post>(postKeys.detail(initialPost.id));
+    expect(restoredList?.pages[0]?.items[0]?.userReaction).toBe('LIKE');
+    expect(restoredList?.pages[0]?.items[0]?.reactionBreakdown.HAHA).toBe(0);
+    expect(restoredDetail?.userReaction).toBe('LIKE');
+  });
+
+  it('applyOptimisticCommentReactionToCache updates root & reply comments across caches and rolls back cleanly', () => {
+    const queryClient = new QueryClient();
+    const listKey = postKeys.list({ filter: 'all', limit: 5 });
+    const rootComment: PostComment = {
+      id: 'cmt-root',
+      parentId: null,
+      author: { id: 'user-2', fullName: 'Trần Bình', avatarUrl: null },
+      content: 'Bình luận gốc',
+      media: null,
+      reactionCount: 0,
+      reactionBreakdown: { LIKE: 0, LOVE: 0, HAHA: 0, WOW: 0, SAD: 0, ANGRY: 0 },
+      userReaction: null,
+      createdAt: new Date().toISOString(),
+    };
+    const replyComment: PostComment = {
+      id: 'cmt-reply',
+      parentId: 'cmt-root',
+      author: { id: 'user-3', fullName: 'Lê Chi', avatarUrl: null },
+      content: 'Phản hồi bình luận',
+      media: null,
+      reactionCount: 1,
+      reactionBreakdown: { LIKE: 1, LOVE: 0, HAHA: 0, WOW: 0, SAD: 0, ANGRY: 0 },
+      userReaction: 'LIKE',
+      createdAt: new Date().toISOString(),
+    };
+    const initialPost: Post = {
+      ...MOCK_POST,
+      commentCount: 2,
+      comments: [rootComment, replyComment],
+    };
+
+    queryClient.setQueryData<InfiniteData<PaginatedPostsResult>>(listKey, {
+      pages: [
+        {
+          items: [initialPost],
+          meta: {
+            page: 1,
+            limit: 5,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPrevPage: false,
+          },
+        },
+      ],
+      pageParams: [1],
+    });
+    queryClient.setQueryData(postKeys.detail(initialPost.id), initialPost);
+    queryClient.setQueryData<InfiniteData<PaginatedPostCommentsResult>>(
+      postKeys.comments(initialPost.id),
+      {
+        pages: [
+          {
+            items: [rootComment, replyComment],
+            meta: {
+              page: 1,
+              limit: 10,
+              totalItems: 2,
+              totalPages: 1,
+              hasNextPage: false,
+              hasPrevPage: false,
+            },
+          },
+        ],
+        pageParams: [1],
+      },
+    );
+
+    const snapshot = captureReactionCacheSnapshot(queryClient, initialPost.id, true);
+    applyOptimisticCommentReactionToCache(queryClient, initialPost.id, 'cmt-root', 'WOW');
+    applyOptimisticCommentReactionToCache(queryClient, initialPost.id, 'cmt-reply', 'LIKE');
+
+    const updatedList = queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(listKey);
+    const updatedDetail = queryClient.getQueryData<Post>(postKeys.detail(initialPost.id));
+    const updatedComments = queryClient.getQueryData<InfiniteData<PaginatedPostCommentsResult>>(
+      postKeys.comments(initialPost.id),
+    );
+
+    expect(updatedList?.pages[0]?.items[0]?.comments[0]?.userReaction).toBe('WOW');
+    expect(updatedList?.pages[0]?.items[0]?.comments[0]?.reactionCount).toBe(1);
+    expect(updatedDetail?.comments[1]?.userReaction).toBeNull();
+    expect(updatedDetail?.comments[1]?.reactionCount).toBe(0);
+    expect(updatedComments?.pages[0]?.items[0]?.userReaction).toBe('WOW');
+    expect(updatedComments?.pages[0]?.items[1]?.userReaction).toBeNull();
+
+    restoreReactionCacheSnapshot(queryClient, initialPost.id, snapshot);
+
+    const restoredComments = queryClient.getQueryData<InfiniteData<PaginatedPostCommentsResult>>(
+      postKeys.comments(initialPost.id),
+    );
+    expect(restoredComments?.pages[0]?.items[0]?.userReaction).toBeNull();
+    expect(restoredComments?.pages[0]?.items[0]?.reactionCount).toBe(0);
+    expect(restoredComments?.pages[0]?.items[1]?.userReaction).toBe('LIKE');
+    expect(restoredComments?.pages[0]?.items[1]?.reactionCount).toBe(1);
+  });
+
+  it('validates sharePostFeedSchema and PostService.sharePost supports FEED and LINK modes', async () => {
+    const validShare = sharePostFeedSchema.safeParse({
+      content: '  Bài này đáng xem  ',
+      visibility: 'FRIENDS',
+    });
+    expect(validShare.success).toBe(true);
+    if (validShare.success) {
+      expect(validShare.data.content).toBe('Bài này đáng xem');
+      expect(validShare.data.visibility).toBe('FRIENDS');
+    }
+
+    const tooLongShare = sharePostFeedSchema.safeParse({
+      content: 'a'.repeat(5001),
+      visibility: 'PUBLIC',
+    });
+    expect(tooLongShare.success).toBe(false);
+
+    const repoMock = {
+      sharePost: vi
+        .fn()
+        .mockResolvedValueOnce({
+          success: true,
+          data: { ...MOCK_POST, shareCount: 2 },
+        })
+        .mockResolvedValueOnce({
+          success: true,
+          data: { ...MOCK_POST, shareCount: 3 },
+        }),
+    } as unknown as IPostRepository;
+
+    const service = new PostService(repoMock);
+    const feedShare = await service.sharePost('post-1', {
+      mode: 'FEED',
+      content: 'Hay quá',
+      visibility: 'PUBLIC',
+    });
+    expect(repoMock.sharePost).toHaveBeenCalledWith('post-1', {
+      mode: 'FEED',
+      content: 'Hay quá',
+      visibility: 'PUBLIC',
+    });
+    expect(feedShare.shareCount).toBe(2);
+
+    const linkShare = await service.sharePost('post-1', { mode: 'LINK' });
+    expect(repoMock.sharePost).toHaveBeenCalledWith('post-1', { mode: 'LINK' });
+    expect(linkShare.shareCount).toBe(3);
+  });
+
+  it('validates updateSharedPostSchema and allows updating repost with empty caption', async () => {
+    const validRepostEdit = updateSharedPostSchema.safeParse({
+      content: '   ',
+      visibility: 'FRIENDS',
+      media: [],
+    });
+    expect(validRepostEdit.success).toBe(true);
+
+    const repoMock = {
+      updatePost: vi.fn().mockResolvedValue({
+        success: true,
+        data: { ...MOCK_POST, content: '', visibility: 'FRIENDS' },
+      }),
+    } as unknown as IPostRepository;
+
+    const service = new PostService(repoMock);
+    const updated = await service.updatePost({
+      postId: 'post-1',
+      content: '   ',
+      visibility: 'FRIENDS',
+      media: [],
+      taggedUserIds: [],
+      isSharedPost: true,
+    });
+
+    expect(repoMock.updatePost).toHaveBeenCalledWith('post-1', {
+      content: '',
+      visibility: 'FRIENDS',
+      media: [],
+      taggedUserIds: [],
+    });
+    expect(updated.visibility).toBe('FRIENDS');
   });
 });

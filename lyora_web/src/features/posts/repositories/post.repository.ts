@@ -23,6 +23,7 @@ import type {
   PostsQueryParams,
   PostSuggestionsResult,
   ReactionType,
+  SharePostPayload,
   ReactionUpdateMode,
   SuggestPostContentPayload,
   UpdatePostPayload,
@@ -57,18 +58,32 @@ export interface IPostRepository {
     postId: string,
     params: PostReactionsQueryParams,
   ): Promise<ApiResponse<PostReactionUser[]>>;
+  reactComment(
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ): Promise<ApiResponse<PostComment>>;
+  getCommentReactions(
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams,
+  ): Promise<ApiResponse<PostReactionUser[]>>;
   getPostShares(
     postId: string,
     params: PostSharesQueryParams,
   ): Promise<ApiResponse<PostShareUser[]>>;
   toggleBookmark(postId: string): Promise<ApiResponse<Post>>;
-  sharePost(postId: string): Promise<ApiResponse<Post>>;
+  sharePost(
+    postId: string,
+    payload?: Omit<SharePostPayload, 'postId'>,
+  ): Promise<ApiResponse<Post>>;
   hidePost(postId: string): Promise<ApiResponse<{ hidden: boolean }>>;
   unhidePost(postId: string): Promise<ApiResponse<{ hidden: boolean }>>;
   addComment(
     postId: string,
     content: string,
     media?: PostMediaItem | null,
+    parentId?: string | null,
   ): Promise<ApiResponse<PostComment>>;
   getAdminPostStatistics(): Promise<ApiResponse<AdminPostStatistics>>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<ApiResponse<AdminPostItem[]>>;
@@ -237,6 +252,28 @@ export class PostRepository implements IPostRepository {
     );
   }
 
+  async reactComment(
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ): Promise<ApiResponse<PostComment>> {
+    return apiClient.post<ApiResponse<PostComment>, ApiResponse<PostComment>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments/${commentId}/reactions`,
+      { reactionType },
+    );
+  }
+
+  async getCommentReactions(
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams,
+  ): Promise<ApiResponse<PostReactionUser[]>> {
+    return apiClient.get<ApiResponse<PostReactionUser[]>, ApiResponse<PostReactionUser[]>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments/${commentId}/reactions`,
+      { params },
+    );
+  }
+
   async getPostShares(
     postId: string,
     params: PostSharesQueryParams,
@@ -253,8 +290,13 @@ export class PostRepository implements IPostRepository {
     );
   }
 
-  async sharePost(postId: string): Promise<ApiResponse<Post>> {
+  async sharePost(
+    postId: string,
+    payload?: Omit<SharePostPayload, 'postId'>,
+  ): Promise<ApiResponse<Post>> {
     return apiClient.post<ApiResponse<Post>, ApiResponse<Post>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/share`,
+      payload ?? { mode: 'LINK' },
       `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/share`,
     );
   }
@@ -275,8 +317,15 @@ export class PostRepository implements IPostRepository {
     postId: string,
     content: string,
     media?: PostMediaItem | null,
+    parentId?: string | null,
   ): Promise<ApiResponse<PostComment>> {
     return apiClient.post<ApiResponse<PostComment>, ApiResponse<PostComment>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments`,
+      {
+        content,
+        ...(media ? { media } : {}),
+        ...(parentId ? { parentId } : {}),
+      },
       `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/comments`,
       { content, ...(media ? { media } : {}) },
     );

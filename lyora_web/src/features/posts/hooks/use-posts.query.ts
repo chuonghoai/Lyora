@@ -5,8 +5,11 @@ import {
   useQueryClient,
   type InfiniteData,
   type Query,
+  type QueryClient,
+  type QueryKey,
   type UseMutationOptions,
 } from '@tanstack/react-query';
+import { applyOptimisticReaction } from '../models/post.model';
 import { postService } from '../services/post.service';
 import type {
   CreateCommentPayload,
@@ -20,7 +23,10 @@ import type {
   PostReactionsQueryParams,
   PostSharesQueryParams,
   PostsQueryParams,
+  ReactCommentPayload,
   ReactPostPayload,
+  ReactionType,
+  SharePostPayload,
   UpdatePostPayload,
 } from '../types/post.types';
 import { postKeys } from './post.keys';
@@ -75,6 +81,26 @@ export function usePostReactionsQuery(
     queryKey: postKeys.reactions(postId ?? '', normalized),
     queryFn: () => postService.getPostReactions(postId!, normalized),
     enabled: Boolean(postId),
+    staleTime: 30 * 1000,
+  });
+}
+
+export function useCommentReactionsQuery(
+  postId: string | null,
+  commentId: string | null,
+  params: PostReactionsQueryParams = {},
+) {
+  const normalized: PostReactionsQueryParams = {
+    page: params.page ?? 1,
+    limit: params.limit ?? 6,
+    reactionType: params.reactionType,
+  };
+
+  return useQuery({
+    queryKey: postKeys.commentReactions(postId ?? '', commentId ?? '', normalized),
+    queryFn: () =>
+      postService.getCommentReactions(postId!, commentId!, normalized),
+    enabled: Boolean(postId && commentId),
     staleTime: 30 * 1000,
   });
 }
@@ -194,11 +220,14 @@ export function useUpdatePostMutation() {
   });
 }
 
-export function updatePostInCachedPages(
-  queryClient: ReturnType<typeof useQueryClient>,
-  updatedPost: Post,
+function patchPostInCachedPages(
+  queryClient: QueryClient,
+  postId: string,
+  updater: (post: Post) => Post,
 ) {
-  queryClient.setQueryData<Post>(postKeys.detail(updatedPost.id), updatedPost);
+  queryClient.setQueryData<Post>(postKeys.detail(postId), (oldPost) =>
+    oldPost ? updater(oldPost) : oldPost,
+  );
   queryClient.setQueriesData<InfiniteData<PaginatedPostsResult>>(
     { queryKey: postKeys.lists() },
     (oldData) => {
@@ -207,13 +236,175 @@ export function updatePostInCachedPages(
         ...oldData,
         pages: oldData.pages.map((page) => ({
           ...page,
-          items: page.items.map((item) => (item.id === updatedPost.id ? updatedPost : item)),
+          items: page.items.map((item) => (item.id === postId ? updater(item) : item)),
         })),
       };
     },
   );
 }
 
+function updatePostInCachedPages(
+export function updatePostInCachedPages(
+  queryClient: ReturnType<typeof useQueryClient>,
+  updatedPost: Post,
+) {
+  patchPostInCachedPages(queryClient, updatedPost.id, () => updatedPost);
+  queryClient.setQueryData<Post>(postKeys.detail(updatedPost.id), updatedPost);
+}
+
+function patchCommentInCachedPages(
+  queryClient: QueryClient,
+  postId: string,
+  commentId: string,
+  updater: (comment: PostComment) => PostComment,
+) {
+  const mapComment = (comment: PostComment): PostComment =>
+    comment.id === commentId ? updater(comment) : comment;
+
+  queryClient.setQueriesData<InfiniteData<PaginatedPostsResult>>(
+    { queryKey: postKeys.lists() },
+    (oldData) => {
+      if (!oldData) return oldData;
+      return {
+        ...oldData,
+        pages: oldData.pages.map((page) => ({
+          ...page,
+          items: page.items.map((post) =>
+            post.id === postId
+              ? {
+                  ...post,
+                  comments: post.comments.map(mapComment),
+                }
+              : post,
+          ),
+        })),
+      };
+    },
+  );
+
+  queryClient.setQueryData<Post>(postKeys.detail(postId), (oldPost) =>
+    oldPost
+      ? {
+          ...oldPost,
+          comments: oldPost.comments.map(mapComment),
+        }
+      : oldPost,
+  );
+
+  queryClient.setQueryData<InfiniteData<PaginatedPostCommentsResult>>(
+    postKeys.comments(postId),
+    (oldData) => {
+      if (!oldData) return oldData;
+      return {
+        ...oldData,
+        pages: oldData.pages.map((page) => ({
+          ...page,
+          items: page.items.map(mapComment),
+        })),
+      };
+    },
+  );
+}
+
+export interface ReactionCacheSnapshot {
+  lists: [QueryKey, InfiniteData<PaginatedPostsResult> | undefined][];
+  detail: Post | undefined;
+  comments?: InfiniteData<PaginatedPostCommentsResult> | undefined;
+}
+
+interface ReactionBurstState {
+  seq: number;
+  inFlight: number;
+  hasSucceeded: boolean;
+  baselineSnapshot: ReactionCacheSnapshot;
+}
+
+const postReactionBursts = new Map<string, ReactionBurstState>();
+const postReactionQueues = new Map<string, Promise<unknown>>();
+const commentReactionBursts = new Map<string, ReactionBurstState>();
+const commentReactionQueues = new Map<string, Promise<unknown>>();
+
+function enqueueSerializedTask<T>(
+  queueMap: Map<string, Promise<unknown>>,
+  key: string,
+  task: () => Promise<T>,
+): Promise<T> {
+  const previous = queueMap.get(key) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  const cleanup = next.then(
+    () => {
+      if (queueMap.get(key) === cleanup) {
+        queueMap.delete(key);
+      }
+    },
+    () => {
+      if (queueMap.get(key) === cleanup) {
+        queueMap.delete(key);
+      }
+    },
+  );
+  queueMap.set(key, cleanup);
+  return next;
+}
+
+export function captureReactionCacheSnapshot(
+  queryClient: QueryClient,
+  postId: string,
+  includeComments = false,
+): ReactionCacheSnapshot {
+  return {
+    lists: queryClient.getQueriesData<InfiniteData<PaginatedPostsResult>>({
+      queryKey: postKeys.lists(),
+    }),
+    detail: queryClient.getQueryData<Post>(postKeys.detail(postId)),
+    ...(includeComments
+      ? {
+          comments: queryClient.getQueryData<InfiniteData<PaginatedPostCommentsResult>>(
+            postKeys.comments(postId),
+          ),
+        }
+      : {}),
+  };
+}
+
+export function restoreReactionCacheSnapshot(
+  queryClient: QueryClient,
+  postId: string,
+  snapshot: ReactionCacheSnapshot,
+): void {
+  for (const [queryKey, data] of snapshot.lists) {
+    queryClient.setQueryData(queryKey, data);
+  }
+  queryClient.setQueryData<Post | undefined>(postKeys.detail(postId), snapshot.detail);
+  if ('comments' in snapshot) {
+    queryClient.setQueryData<InfiniteData<PaginatedPostCommentsResult> | undefined>(
+      postKeys.comments(postId),
+      snapshot.comments,
+    );
+  }
+}
+
+export function applyOptimisticPostReactionToCache(
+  queryClient: QueryClient,
+  postId: string,
+  reactionType: ReactionType,
+): void {
+  patchPostInCachedPages(queryClient, postId, (post) => ({
+    ...post,
+    ...applyOptimisticReaction(post, reactionType),
+  }));
+}
+
+export function applyOptimisticCommentReactionToCache(
+  queryClient: QueryClient,
+  postId: string,
+  commentId: string,
+  reactionType: ReactionType,
+): void {
+  patchCommentInCachedPages(queryClient, postId, commentId, (comment) => ({
+    ...comment,
+    ...applyOptimisticReaction(comment, reactionType),
+  }));
 export function patchPostInCachedPages(
   queryClient: ReturnType<typeof useQueryClient>,
   postId: string,
@@ -241,6 +432,142 @@ export function useReactPostMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationFn: ({ postId, reactionType }: ReactPostPayload) =>
+      enqueueSerializedTask(postReactionQueues, postId, () =>
+        postService.reactPost(postId, reactionType),
+      ),
+    onMutate: ({ postId, reactionType }) => {
+      void queryClient.cancelQueries({ queryKey: postKeys.lists() });
+      void queryClient.cancelQueries({ queryKey: postKeys.detail(postId) });
+
+      const existingBurst = postReactionBursts.get(postId);
+      const nextSeq = (existingBurst?.seq ?? 0) + 1;
+      const burst: ReactionBurstState = existingBurst
+        ? {
+            ...existingBurst,
+            seq: nextSeq,
+            inFlight: existingBurst.inFlight + 1,
+          }
+        : {
+            seq: nextSeq,
+            inFlight: 1,
+            hasSucceeded: false,
+            baselineSnapshot: captureReactionCacheSnapshot(queryClient, postId, false),
+          };
+      postReactionBursts.set(postId, burst);
+
+      applyOptimisticPostReactionToCache(queryClient, postId, reactionType);
+      return { seq: nextSeq };
+    },
+    onSuccess: (updatedPost, { postId }, context) => {
+      const burst = postReactionBursts.get(postId);
+      if (burst) {
+        burst.hasSucceeded = true;
+      }
+      if (!burst || !context || burst.seq === context.seq) {
+        updatePostInCachedPages(queryClient, updatedPost);
+        void queryClient.invalidateQueries({
+          queryKey: postKeys.reactionsForPost(updatedPost.id),
+        });
+      }
+    },
+    onError: (_error, { postId }, context) => {
+      const burst = postReactionBursts.get(postId);
+      if (burst && context && burst.seq === context.seq) {
+        restoreReactionCacheSnapshot(queryClient, postId, burst.baselineSnapshot);
+        if (burst.hasSucceeded) {
+          void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+          void queryClient.invalidateQueries({ queryKey: postKeys.detail(postId) });
+        }
+      }
+    },
+    onSettled: (_data, _error, { postId }) => {
+      const burst = postReactionBursts.get(postId);
+      if (!burst) return;
+      burst.inFlight -= 1;
+      if (burst.inFlight <= 0) {
+        postReactionBursts.delete(postId);
+      }
+    },
+  });
+}
+
+function updateCommentInCachedPages(
+  queryClient: ReturnType<typeof useQueryClient>,
+  postId: string,
+  updatedComment: PostComment,
+) {
+  patchCommentInCachedPages(queryClient, postId, updatedComment.id, () => updatedComment);
+}
+
+export function useReactCommentMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ postId, commentId, reactionType }: ReactCommentPayload) => {
+      const key = `${postId}:${commentId}`;
+      return enqueueSerializedTask(commentReactionQueues, key, () =>
+        postService.reactComment(postId, commentId, reactionType),
+      );
+    },
+    onMutate: ({ postId, commentId, reactionType }) => {
+      void queryClient.cancelQueries({ queryKey: postKeys.lists() });
+      void queryClient.cancelQueries({ queryKey: postKeys.detail(postId) });
+      void queryClient.cancelQueries({ queryKey: postKeys.comments(postId) });
+
+      const key = `${postId}:${commentId}`;
+      const existingBurst = commentReactionBursts.get(key);
+      const nextSeq = (existingBurst?.seq ?? 0) + 1;
+      const burst: ReactionBurstState = existingBurst
+        ? {
+            ...existingBurst,
+            seq: nextSeq,
+            inFlight: existingBurst.inFlight + 1,
+          }
+        : {
+            seq: nextSeq,
+            inFlight: 1,
+            hasSucceeded: false,
+            baselineSnapshot: captureReactionCacheSnapshot(queryClient, postId, true),
+          };
+      commentReactionBursts.set(key, burst);
+
+      applyOptimisticCommentReactionToCache(queryClient, postId, commentId, reactionType);
+      return { seq: nextSeq };
+    },
+    onSuccess: (updatedComment, { postId, commentId }, context) => {
+      const key = `${postId}:${commentId}`;
+      const burst = commentReactionBursts.get(key);
+      if (burst) {
+        burst.hasSucceeded = true;
+      }
+      if (!burst || !context || burst.seq === context.seq) {
+        updateCommentInCachedPages(queryClient, postId, updatedComment);
+        void queryClient.invalidateQueries({
+          queryKey: postKeys.commentReactionsForComment(postId, commentId),
+        });
+      }
+    },
+    onError: (_error, { postId, commentId }, context) => {
+      const key = `${postId}:${commentId}`;
+      const burst = commentReactionBursts.get(key);
+      if (burst && context && burst.seq === context.seq) {
+        restoreReactionCacheSnapshot(queryClient, postId, burst.baselineSnapshot);
+        if (burst.hasSucceeded) {
+          void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+          void queryClient.invalidateQueries({ queryKey: postKeys.detail(postId) });
+          void queryClient.invalidateQueries({ queryKey: postKeys.comments(postId) });
+        }
+      }
+    },
+    onSettled: (_data, _error, { postId, commentId }) => {
+      const key = `${postId}:${commentId}`;
+      const burst = commentReactionBursts.get(key);
+      if (!burst) return;
+      burst.inFlight -= 1;
+      if (burst.inFlight <= 0) {
+        commentReactionBursts.delete(key);
+      }
     mutationFn: ({ postId, reactionType, mode }: ReactPostPayload) =>
       postService.reactPost(postId, reactionType, mode),
     onSuccess: (updatedPost) => {
@@ -265,9 +592,23 @@ export function useSharePostMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (postId: string) => postService.sharePost(postId),
-    onSuccess: (updatedPost) => {
+    mutationFn: (input: string | SharePostPayload) => {
+      const payload: SharePostPayload =
+        typeof input === 'string'
+          ? { postId: input, mode: 'LINK' }
+          : input;
+      const { postId, ...rest } = payload;
+      return postService.sharePost(postId, rest);
+    },
+    onSuccess: (updatedPost, input) => {
+      const mode = typeof input === 'string' ? 'LINK' : input.mode;
       updatePostInCachedPages(queryClient, updatedPost);
+      void queryClient.invalidateQueries({
+        queryKey: postKeys.sharesForPost(updatedPost.id),
+      });
+      if (mode === 'FEED') {
+        void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      }
     },
   });
 }
@@ -288,8 +629,8 @@ export function useCreateCommentMutation() {
   const queryClient = useQueryClient();
 
   return useMutation<PostComment, unknown, CreateCommentPayload>({
-    mutationFn: ({ postId, content, media }: CreateCommentPayload) =>
-      postService.addComment(postId, content, media),
+    mutationFn: ({ postId, content, media, parentId }: CreateCommentPayload) =>
+      postService.addComment(postId, content, media, parentId),
     onSuccess: (createdComment, { postId }) => {
       queryClient.setQueriesData<InfiniteData<PaginatedPostsResult>>(
         { queryKey: postKeys.lists() },

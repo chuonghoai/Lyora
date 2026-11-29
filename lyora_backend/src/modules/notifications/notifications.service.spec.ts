@@ -131,4 +131,61 @@ describe('NotificationsService', () => {
       { allRead: true },
     );
   });
+
+  it('lưu DB và phát notification.created qua Socket.IO cho tương tác thích và bình luận bài viết', async () => {
+    const reactNotice = await service.createPostInteractionNotice({
+      recipientId: 'author-1',
+      actorId: 'client-2',
+      type: NotificationType.POST_REACTED,
+      title: 'Minh Anh đã bày tỏ cảm xúc Yêu thích về bài viết của bạn',
+      description: 'Bài viết: "Hôm nay trời đẹp"',
+      targetPath: '/post/post-1',
+    });
+    expect(reactNotice.type).toBe(NotificationType.POST_REACTED);
+    expect(realtimeGateway.emitToUser).toHaveBeenCalledWith(
+      'author-1',
+      'notification.created',
+      reactNotice,
+    );
+
+    const commentNotice = await service.createPostInteractionNotice({
+      recipientId: 'author-1',
+      actorId: 'client-2',
+      type: NotificationType.POST_COMMENTED,
+      title: 'Minh Anh đã bình luận vào bài viết của bạn',
+      description: 'Nội dung: "Ảnh đẹp quá"',
+      targetPath: '/post/post-1',
+    });
+    expect(commentNotice.type).toBe(NotificationType.POST_COMMENTED);
+
+    const replyNotice = await service.createPostInteractionNotice({
+      recipientId: 'commenter-1',
+      actorId: 'client-3',
+      type: NotificationType.COMMENT_REPLIED,
+      title: 'Hoàng Nam đã trả lời bình luận của bạn',
+      description: 'Nội dung: "Đồng ý luôn"',
+      targetPath: '/post/post-1',
+    });
+    expect(replyNotice.type).toBe(NotificationType.COMMENT_REPLIED);
+
+    const commentReactionNotice = await service.createPostInteractionNotice({
+      recipientId: 'commenter-1',
+      actorId: 'client-3',
+      type: NotificationType.COMMENT_REACTED,
+      title: 'Hoàng Nam đã bày tỏ cảm xúc Yêu thích về bình luận của bạn',
+      description: 'Bình luận: "Đồng ý luôn"',
+      targetPath: '/post/post-1',
+    });
+    expect(commentReactionNotice.type).toBe(NotificationType.COMMENT_REACTED);
+
+    const shareNotice = await service.createPostInteractionNotice({
+      recipientId: 'author-1',
+      actorId: 'client-4',
+      type: NotificationType.POST_SHARED,
+      title: 'Thu Hà đã chia sẻ bài viết của bạn lên bảng tin',
+      description: 'Nội dung: "Bài viết rất hữu ích"',
+      targetPath: '/post/repost-1',
+    });
+    expect(shareNotice.type).toBe(NotificationType.POST_SHARED);
+  });
 });

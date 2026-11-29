@@ -6,6 +6,7 @@ import { ConversationMember } from '../src/modules/conversations/entities/conver
 import { Conversation } from '../src/modules/conversations/entities/conversation.entity';
 import { IdempotencyRecord } from '../src/modules/conversations/entities/idempotency-record.entity';
 import { Friendship } from '../src/modules/friends/entities/friendship.entity';
+import { PostCommentReaction } from '../src/modules/posts/entities/post-comment-reaction.entity';
 import { PostComment } from '../src/modules/posts/entities/post-comment.entity';
 import { PostReaction } from '../src/modules/posts/entities/post-reaction.entity';
 import { PostShare } from '../src/modules/posts/entities/post-share.entity';
@@ -25,6 +26,7 @@ export const SEED_ENTITIES = [
   IdempotencyRecord,
   Post,
   PostComment,
+  PostCommentReaction,
   PostReaction,
   PostShare,
 ];

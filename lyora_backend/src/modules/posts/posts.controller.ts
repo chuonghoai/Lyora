@@ -30,6 +30,7 @@ import {
 } from './dto/post-interactions-query.dto';
 import { PostQueryDto } from './dto/post-query.dto';
 import { ReactPostDto } from './dto/react-post.dto';
+import { SharePostDto } from './dto/share-post.dto';
 import { SuggestPostContentDto } from './dto/suggest-post-content.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PostsService } from './posts.service';
@@ -148,15 +149,46 @@ export class PostsController {
     return this.postsService.addComment(currentUser, id, dto);
   }
 
+  @Post(':id/comments/:commentId/reactions')
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Cập nhật cảm xúc bình luận thành công')
+  async reactToComment(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('commentId') commentId: string,
+    @Body() dto: ReactPostDto,
+  ) {
+    return this.postsService.reactToComment(currentUser, id, commentId, dto);
+  }
+
+  @Get(':id/comments/:commentId/reactions')
+  @ResponseMessage('Lấy danh sách cảm xúc bình luận thành công')
+  async getCommentReactions(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('commentId') commentId: string,
+    @Query() query: PostReactionsQueryDto,
+  ) {
+    return this.postsService.getCommentReactions(
+      currentUser,
+      id,
+      commentId,
+      query,
+    );
+  }
+
   @Post(':id/share')
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ResponseMessage('Chia sẻ bài viết thành công')
   async sharePost(
     @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto?: SharePostDto,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
-    return this.postsService.sharePost(currentUser, id);
+    return this.postsService.sharePost(currentUser, id, dto);
   }
 
   @Get(':id/reactions')

@@ -5,17 +5,23 @@ import { useAcceptedFriendsQuery } from '@/features/friends';
 import {
   createCommentSchema,
   useBookmarkPostMutation,
+  useCommentReactionsQuery,
   useCreateCommentMutation,
   useCreatePostAppealMutation,
   useDebouncedPostReaction,
   useInfinitePostCommentsQuery,
   usePostDetailQuery,
   usePostReactionsQuery,
+  usePostSharesQuery,
+  useReactCommentMutation,
+  useReactPostMutation,
   useSharePostMutation,
   useUploadPostMediaMutation,
   type Post,
+  type PostComment,
   type PostMediaItem,
   type PostMediaType,
+  type PostVisibility,
   type ReactionType,
 } from '@/features/posts';
 import {
@@ -27,7 +33,9 @@ import type {
   FriendContactItem,
   MediaLightboxState,
   ReactionsPopoverState,
+  ReplyingCommentTarget,
 } from '../home/post-feed.controller';
+import type { ReactionsModalTarget } from '../home/PostReactionsModal';
 
 export function useClientPostDetailController() {
   const { postId } = useParams<{ postId: string }>();
@@ -44,6 +52,8 @@ export function useClientPostDetailController() {
   const commentsQuery = useInfinitePostCommentsQuery(normalizedPostId, 10);
   const friendsQuery = useAcceptedFriendsQuery();
 
+  const reactPostMutation = useReactPostMutation();
+  const reactCommentMutation = useReactCommentMutation();
   const debouncedReaction = useDebouncedPostReaction();
   const bookmarkPostMutation = useBookmarkPostMutation();
   const sharePostMutation = useSharePostMutation();
@@ -54,6 +64,8 @@ export function useClientPostDetailController() {
   const [commentDraft, setCommentDraft] = useState('');
   const [commentMedia, setCommentMedia] = useState<PostMediaItem | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
+  const [replyingComment, setReplyingComment] =
+    useState<ReplyingCommentTarget | null>(null);
   const commentPendingFileRef = useRef<File | null>(null);
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
 
@@ -62,13 +74,38 @@ export function useClientPostDetailController() {
     useState<ReactionsPopoverState | null>(null);
   const [appealTargetPost, setAppealTargetPost] = useState<Post | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [shareTargetPost, setShareTargetPost] = useState<Post | null>(null);
+  const [sharesModalState, setSharesModalState] = useState<{
+    page: number;
+  } | null>(null);
 
-  const reactionsQuery = usePostReactionsQuery(
-    reactionsPopover?.postId ?? null,
+  const postReactionsQuery = usePostReactionsQuery(
+    reactionsPopover && !reactionsPopover.commentId
+      ? reactionsPopover.postId
+      : null,
     {
       page: reactionsPopover?.page ?? 1,
       limit: 8,
       reactionType: reactionsPopover?.reactionType,
+    },
+  );
+  const commentReactionsQuery = useCommentReactionsQuery(
+    reactionsPopover?.commentId ? reactionsPopover.postId : null,
+    reactionsPopover?.commentId ?? null,
+    {
+      page: reactionsPopover?.page ?? 1,
+      limit: 8,
+      reactionType: reactionsPopover?.reactionType,
+    },
+  );
+  const activeReactionsQuery = reactionsPopover?.commentId
+    ? commentReactionsQuery
+    : postReactionsQuery;
+  const postSharesQuery = usePostSharesQuery(
+    sharesModalState && normalizedPostId ? normalizedPostId : null,
+    {
+      page: sharesModalState?.page ?? 1,
+      limit: 10,
     },
   );
 
@@ -85,6 +122,10 @@ export function useClientPostDetailController() {
       if (event.key !== 'Escape') return;
       if (appealTargetPost) {
         if (!createAppealMutation.isPending) setAppealTargetPost(null);
+      } else if (shareTargetPost) {
+        if (!sharePostMutation.isPending) setShareTargetPost(null);
+      } else if (sharesModalState) {
+        setSharesModalState(null);
       } else if (lightbox) {
         setLightbox(null);
       } else if (editingPost) {
@@ -95,7 +136,16 @@ export function useClientPostDetailController() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [appealTargetPost, createAppealMutation.isPending, editingPost, lightbox, reactionsPopover]);
+  }, [
+    appealTargetPost,
+    createAppealMutation.isPending,
+    shareTargetPost,
+    sharePostMutation.isPending,
+    sharesModalState,
+    editingPost,
+    lightbox,
+    reactionsPopover,
+  ]);
 
   const post = postQuery.data ?? null;
   const isPostNotFound = Boolean(
@@ -118,10 +168,15 @@ export function useClientPostDetailController() {
   }, [post?.moderationStatus]);
 
   useEffect(() => {
+    setReplyingComment(null);
+  }, [normalizedPostId]);
+
+  useEffect(() => {
     if (isPostNotFound) {
       setAppealTargetPost(null);
       setReactionsPopover(null);
       setLightbox(null);
+      setReplyingComment(null);
     }
   }, [isPostNotFound]);
 
@@ -141,6 +196,31 @@ export function useClientPostDetailController() {
     [commentsQuery.data],
   );
   const totalRootComments = commentsQuery.data?.pages[0]?.meta.totalItems ?? 0;
+
+  const reactionsModalTarget = useMemo<ReactionsModalTarget | null>(() => {
+    if (!reactionsPopover || !post) return null;
+    if (reactionsPopover.commentId) {
+      const comment = comments.find((c) => c.id === reactionsPopover.commentId);
+      if (!comment) return null;
+      return {
+        kind: 'COMMENT',
+        reactionCount: comment.reactionCount ?? 0,
+        reactionBreakdown: comment.reactionBreakdown ?? {
+          LIKE: 0,
+          LOVE: 0,
+          HAHA: 0,
+          WOW: 0,
+          SAD: 0,
+          ANGRY: 0,
+        },
+      };
+    }
+    return {
+      kind: 'POST',
+      reactionCount: post.reactionCount,
+      reactionBreakdown: post.reactionBreakdown,
+    };
+  }, [reactionsPopover, post, comments]);
 
   const isOwnPost = Boolean(
     post &&
@@ -204,6 +284,26 @@ export function useClientPostDetailController() {
     debouncedReaction.react(post.id, reactionType, post);
   };
 
+  const handleReactComment = async (
+    commentId: string,
+    reactionType: ReactionType,
+  ) => {
+    if (!post) return;
+    try {
+      await reactCommentMutation.mutateAsync({
+        postId: post.id,
+        commentId,
+        reactionType,
+      });
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể bày tỏ cảm xúc với bình luận lúc này.',
+      );
+    }
+  };
+
   const handleToggleBookmark = async () => {
     if (!post) return;
     try {
@@ -220,20 +320,73 @@ export function useClientPostDetailController() {
     }
   };
 
-  const handleSharePost = async () => {
+  const handleSharePost = () => {
+    if (!post) return;
+    setShareTargetPost(post);
+  };
+
+  const handleCloseShareModal = () => {
+    if (!sharePostMutation.isPending) {
+      setShareTargetPost(null);
+    }
+  };
+
+  const handleShareToFeed = async (payload: {
+    content: string;
+    visibility: PostVisibility;
+  }) => {
     if (!post) return;
     try {
-      await sharePostMutation.mutateAsync(post.id);
-      const shareUrl = `${window.location.origin}${getClientPostDetailPath(post.id)}`;
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl).catch(() => undefined);
-      }
-      toast.success('Đã chia sẻ bài viết và sao chép liên kết!');
+      await sharePostMutation.mutateAsync({
+        postId: post.id,
+        mode: 'FEED',
+        content: payload.content,
+        visibility: payload.visibility,
+      });
+      setShareTargetPost(null);
+      toast.success('Đã chia sẻ bài viết lên bảng tin cá nhân!');
     } catch (err) {
       toast.error(
         isApiError(err) ? err.message : 'Không thể chia sẻ bài viết lúc này.',
       );
     }
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!post) return;
+    const shareUrl = `${window.location.origin}${getClientPostDetailPath(post.id)}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+      toast.success('Đã sao chép liên kết bài viết!');
+    } catch {
+      toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+    }
+  };
+
+  const handleOpenSharesModal = () => {
+    if (!post) return;
+    setSharesModalState({ page: 1 });
+  };
+
+  const handleCloseSharesModal = () => {
+    setSharesModalState(null);
+  };
+
+  const handleChangeSharesPage = (page: number) => {
+    setSharesModalState({ page });
+  };
+
+  const handleRetryShares = () => {
+    void postSharesQuery.refetch();
+  };
+
+  const handleOpenPostDetailPage = (targetPostId: string) => {
+    setSharesModalState(null);
+    setShareTargetPost(null);
+    navigate(getClientPostDetailPath(targetPostId));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleCommentDraftChange = (value: string) => {
@@ -312,6 +465,7 @@ export function useClientPostDetailController() {
         postId: post.id,
         content: parsed.data.content,
         media: uploadedMedia,
+        parentId: replyingComment?.rootCommentId ?? null,
       });
 
       if (commentMedia?.url.startsWith('blob:')) {
@@ -321,6 +475,7 @@ export function useClientPostDetailController() {
       commentPendingFileRef.current = null;
       setCommentDraft('');
       setCommentMedia(null);
+      setReplyingComment(null);
       setCommentError(null);
     } catch (err) {
       toast.error(
@@ -332,6 +487,21 @@ export function useClientPostDetailController() {
   const handleFocusCommentInput = () => {
     const el = document.getElementById('client-post-detail-comment-input');
     el?.focus();
+  };
+
+  const handleStartReplyComment = (comment: PostComment) => {
+    setReplyingComment({
+      commentId: comment.id,
+      rootCommentId: comment.parentId ?? comment.id,
+      authorName: comment.author.fullName,
+    });
+    window.setTimeout(() => {
+      document.getElementById('client-post-detail-comment-input')?.focus();
+    }, 0);
+  };
+
+  const handleCancelReplyComment = () => {
+    setReplyingComment(null);
   };
 
   const handleLoadMoreComments = useCallback(() => {
@@ -378,6 +548,16 @@ export function useClientPostDetailController() {
     setReactionsPopover({ postId: post.id, page: 1, reactionType: undefined });
   };
 
+  const handleOpenCommentReactionsModal = (commentId: string) => {
+    if (!post) return;
+    setReactionsPopover({
+      postId: post.id,
+      commentId,
+      page: 1,
+      reactionType: undefined,
+    });
+  };
+
   const handleCloseReactionsModal = () => {
     setReactionsPopover(null);
   };
@@ -393,7 +573,7 @@ export function useClientPostDetailController() {
   };
 
   const handleRetryReactions = () => {
-    void reactionsQuery.refetch();
+    void activeReactionsQuery.refetch();
   };
 
   const handleOpenEditPost = () => {
@@ -448,16 +628,25 @@ export function useClientPostDetailController() {
     commentDraft,
     commentMedia,
     commentError,
+    replyingComment,
     isSubmittingComment:
       createCommentMutation.isPending || uploadMediaMutation.isPending,
     friends,
     reactionsPopover,
     reactionsModalPost: post,
-    reactionsData: reactionsQuery.data ?? null,
-    isReactionsLoading: reactionsQuery.isLoading || reactionsQuery.isFetching,
-    isReactionsError: reactionsQuery.isError,
+    reactionsModalTarget,
+    reactionsData: activeReactionsQuery.data ?? null,
+    isReactionsLoading:
+      activeReactionsQuery.isLoading || activeReactionsQuery.isFetching,
+    isReactionsError: activeReactionsQuery.isError,
     lightbox,
     editingPost,
+    shareTargetPost,
+    isSharingPost: sharePostMutation.isPending,
+    isSharesModalOpen: Boolean(sharesModalState),
+    sharesData: postSharesQuery.data,
+    isSharesLoading: postSharesQuery.isLoading || postSharesQuery.isFetching,
+    isSharesError: postSharesQuery.isError,
     appealTargetPost,
     isSubmittingAppeal: createAppealMutation.isPending,
     handleGoBack,
@@ -471,17 +660,29 @@ export function useClientPostDetailController() {
     handleToggleAppealsExpanded,
     handleCopyPostLink,
     handleReactPost,
+    handleReactComment,
     handleToggleBookmark,
     handleSharePost,
+    handleCloseShareModal,
+    handleShareToFeed,
+    handleCopyShareLink,
+    handleOpenSharesModal,
+    handleCloseSharesModal,
+    handleChangeSharesPage,
+    handleRetryShares,
+    handleOpenPostDetailPage,
     handleCommentDraftChange,
     handlePickCommentMedia,
     handleRemoveCommentMedia,
     handleSubmitComment,
     handleFocusCommentInput,
+    handleStartReplyComment,
+    handleCancelReplyComment,
     handleOpenAppealModal,
     handleCloseAppealModal,
     handleSubmitPostAppeal,
     handleOpenReactionsModal,
+    handleOpenCommentReactionsModal,
     handleCloseReactionsModal,
     handleChangeReactionsFilter,
     handleChangeReactionsPage,

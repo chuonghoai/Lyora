@@ -31,6 +31,16 @@ export type CreatePostFormValues = z.infer<typeof createPostSchema>;
 export const updatePostSchema = createPostSchema;
 export type UpdatePostFormValues = CreatePostFormValues;
 
+export const updateSharedPostSchema = z.object({
+  content: z.string().trim().max(5000, 'Nội dung bài viết tối đa 5.000 ký tự'),
+  visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']),
+  media: z
+    .array(postMediaItemSchema)
+    .max(8, 'Tối đa 8 ảnh, video hoặc bản ghi âm cho mỗi bài viết')
+    .optional()
+    .default([]),
+});
+
 export const createCommentSchema = z
   .object({
     content: z.string().trim().max(1000, 'Bình luận tối đa 1.000 ký tự'),
@@ -42,6 +52,18 @@ export const createCommentSchema = z
   });
 
 export type CreateCommentFormValues = z.infer<typeof createCommentSchema>;
+
+export const sharePostFeedSchema = z.object({
+  content: z
+    .string()
+    .trim()
+    .max(5000, 'Nội dung chia sẻ tối đa 5.000 ký tự')
+    .optional()
+    .default(''),
+  visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']),
+});
+
+export type SharePostFeedFormValues = z.infer<typeof sharePostFeedSchema>;
 
 export interface ReactionMeta {
   type: ReactionType;
@@ -97,6 +119,65 @@ export function getTopReactions(breakdown: ReactionBreakdown, limit: number = 3)
   return REACTION_OPTIONS.filter((item) => (breakdown[item.type] ?? 0) > 0)
     .sort((a, b) => (breakdown[b.type] ?? 0) - (breakdown[a.type] ?? 0))
     .slice(0, limit);
+}
+
+export interface OptimisticReactionState {
+  reactionCount: number;
+  reactionBreakdown: ReactionBreakdown;
+  userReaction: ReactionType | null;
+}
+
+export function createEmptyReactionBreakdown(): ReactionBreakdown {
+  return {
+    LIKE: 0,
+    LOVE: 0,
+    HAHA: 0,
+    WOW: 0,
+    SAD: 0,
+    ANGRY: 0,
+  };
+}
+
+export function applyOptimisticReaction(
+  current: {
+    reactionCount?: number;
+    reactionBreakdown?: ReactionBreakdown;
+    userReaction?: ReactionType | null;
+  },
+  nextReactionType: ReactionType,
+): OptimisticReactionState {
+  const breakdown: ReactionBreakdown = {
+    ...createEmptyReactionBreakdown(),
+    ...(current.reactionBreakdown ?? {}),
+  };
+  const prevReaction = current.userReaction ?? null;
+  const prevCount = current.reactionCount ?? 0;
+
+  if (prevReaction === nextReactionType) {
+    breakdown[nextReactionType] = Math.max(0, (breakdown[nextReactionType] ?? 0) - 1);
+    return {
+      reactionCount: Math.max(0, prevCount - 1),
+      reactionBreakdown: breakdown,
+      userReaction: null,
+    };
+  }
+
+  if (prevReaction !== null) {
+    breakdown[prevReaction] = Math.max(0, (breakdown[prevReaction] ?? 0) - 1);
+    breakdown[nextReactionType] = (breakdown[nextReactionType] ?? 0) + 1;
+    return {
+      reactionCount: Math.max(1, prevCount),
+      reactionBreakdown: breakdown,
+      userReaction: nextReactionType,
+    };
+  }
+
+  breakdown[nextReactionType] = (breakdown[nextReactionType] ?? 0) + 1;
+  return {
+    reactionCount: prevCount + 1,
+    reactionBreakdown: breakdown,
+    userReaction: nextReactionType,
+  };
 }
 
 export interface PostSuggestionToneOption {
