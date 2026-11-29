@@ -24,8 +24,85 @@ import type {
   MediaLightboxState,
   ReactionsPopoverState,
 } from '../home/post-feed.controller';
+import {
+  getActivePipPostId,
+  peekPendingPipResume,
+  subscribeActivePipPostId,
+  subscribeVideoPipReturn,
+} from './video-pip-session';
 
 export type VideoScopeFilter = 'ALL' | 'FRIENDS' | 'MINE';
+
+export const DEFAULT_VIDEO_MUTED = false;
+export const VIDEO_PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+export type VideoPlaybackRate = (typeof VIDEO_PLAYBACK_RATES)[number];
+export const DEFAULT_VIDEO_PLAYBACK_RATE: VideoPlaybackRate = 1;
+
+export type VideoEndedAction = 'next-clip' | 'next-post' | 'stop';
+
+export function resolveVideoEndedAction(params: {
+  isActivePost: boolean;
+  isAutoPlayEnabled: boolean;
+  activeClipIndex: number;
+  totalClips: number;
+}): VideoEndedAction {
+  if (!params.isActivePost || !params.isAutoPlayEnabled) {
+    return 'stop';
+  }
+  if (params.totalClips > 1 && params.activeClipIndex < params.totalClips - 1) {
+    return 'next-clip';
+  }
+  return 'next-post';
+}
+
+export const VIDEO_WHEEL_MIN_DELTA = 36;
+export const VIDEO_NATIVE_CONTROLS_BOTTOM_ZONE_PX = 84;
+export const VIDEO_NATIVE_MENU_RIGHT_ZONE_PX = 240;
+export const VIDEO_NATIVE_MENU_BOTTOM_ZONE_PX = 280;
+
+export interface VideoStageWheelCheckInput {
+  deltaX: number;
+  deltaY: number;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  hasOpenModal: boolean;
+  isInsideWheelIgnoreRegion: boolean;
+  isInsideScrollableRegion: boolean;
+  videoPointerOffset?: {
+    distanceFromBottom: number;
+    distanceFromRight: number;
+  } | null;
+}
+
+export function shouldIgnoreVideoStageWheel(input: VideoStageWheelCheckInput): boolean {
+  if (input.hasOpenModal || input.ctrlKey || input.metaKey) {
+    return true;
+  }
+  if (input.isInsideWheelIgnoreRegion || input.isInsideScrollableRegion) {
+    return true;
+  }
+  if (Math.abs(input.deltaX) > Math.abs(input.deltaY)) {
+    return true;
+  }
+  if (Math.abs(input.deltaY) < VIDEO_WHEEL_MIN_DELTA) {
+    return true;
+  }
+  if (input.videoPointerOffset) {
+    const { distanceFromBottom, distanceFromRight } = input.videoPointerOffset;
+    if (distanceFromBottom >= 0 && distanceFromBottom <= VIDEO_NATIVE_CONTROLS_BOTTOM_ZONE_PX) {
+      return true;
+    }
+    if (
+      distanceFromBottom >= 0 &&
+      distanceFromBottom <= VIDEO_NATIVE_MENU_BOTTOM_ZONE_PX &&
+      distanceFromRight >= 0 &&
+      distanceFromRight <= VIDEO_NATIVE_MENU_RIGHT_ZONE_PX
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function extractPostVideos(post: Post): PostMediaItem[] {
   return (post.media ?? []).filter((item) => item.type === 'VIDEO');
@@ -98,9 +175,14 @@ export function useVideosController() {
 
   const [scopeFilter, setScopeFilter] = useState<VideoScopeFilter>('ALL');
   const [isAutoPlayEnabled, setIsAutoPlayEnabled] = useState(true);
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState<boolean>(DEFAULT_VIDEO_MUTED);
+  const [playbackRate, setPlaybackRate] = useState<VideoPlaybackRate>(DEFAULT_VIDEO_PLAYBACK_RATE);
+  const [pipPostId, setPipPostId] = useState<string | null>(() => getActivePipPostId());
   const [activePostId, setActivePostId] = useState<string | null>(null);
-  const [clipIndexByPost, setClipIndexByPost] = useState<Record<string, number>>({});
+  const [clipIndexByPost, setClipIndexByPost] = useState<Record<string, number>>(() => {
+    const pending = peekPendingPipResume();
+    return pending ? { [pending.postId]: pending.clipIndex } : {};
+  });
 
   // Comment & modal states
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
@@ -257,6 +339,23 @@ export function useVideosController() {
     }
   }, [posts, activePostIndex, isFetchingNextPage, hasNextPage]);
 
+  // Đồng bộ bài đăng đang phát Picture-in-Picture & khôi phục vị trí khi bấm "Quay lại tab"
+  useEffect(() => {
+    return subscribeActivePipPostId((nextPipPostId) => {
+      setPipPostId(nextPipPostId);
+    });
+  }, []);
+
+  useEffect(() => {
+    return subscribeVideoPipReturn((payload) => {
+      setActivePostId(payload.postId);
+      setClipIndexByPost((prev) => ({
+        ...prev,
+        [payload.postId]: payload.clipIndex,
+      }));
+    });
+  }, []);
+
   // Cleanup created blob URLs on unmount
   useEffect(() => {
     const blobUrls = createdBlobUrlsRef.current;
@@ -298,7 +397,9 @@ export function useVideosController() {
   const handleToggleAutoPlay = () => {
     setIsAutoPlayEnabled((prev) => {
       const next = !prev;
-      toast.info(next ? 'Đã bật tự động phát khi cuộn.' : 'Đã tắt tự động phát khi cuộn.');
+      toast.info(
+        next ? 'Đã bật tự phát video tiếp theo.' : 'Đã tắt tự phát video tiếp theo.',
+      );
       return next;
     });
   };
@@ -309,6 +410,10 @@ export function useVideosController() {
 
   const handleSyncMuted = useCallback((muted: boolean) => {
     setIsMuted(muted);
+  }, []);
+
+  const handleSelectPlaybackRate = useCallback((rate: VideoPlaybackRate) => {
+    setPlaybackRate(rate);
   }, []);
 
   const handleActivatePost = (postId: string) => {
@@ -373,9 +478,34 @@ export function useVideosController() {
 
   const handleStageWheel = useCallback(
     (event: React.WheelEvent<HTMLDivElement>) => {
-      if (reactionsPopover || lightbox) return;
-      if (isInsideScrollableIsolatedRegion(event.target)) return;
-      if (Math.abs(event.deltaY) < 28) return;
+      const isInsideWheelIgnoreRegion =
+        event.target instanceof HTMLElement &&
+        Boolean(event.target.closest('[data-video-wheel-ignore="true"]'));
+
+      let videoPointerOffset: { distanceFromBottom: number; distanceFromRight: number } | null =
+        null;
+      if (event.target instanceof HTMLVideoElement) {
+        const rect = event.target.getBoundingClientRect();
+        videoPointerOffset = {
+          distanceFromBottom: rect.bottom - event.clientY,
+          distanceFromRight: rect.right - event.clientX,
+        };
+      }
+
+      if (
+        shouldIgnoreVideoStageWheel({
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          hasOpenModal: Boolean(reactionsPopover || lightbox),
+          isInsideWheelIgnoreRegion,
+          isInsideScrollableRegion: isInsideScrollableIsolatedRegion(event.target),
+          videoPointerOffset,
+        })
+      ) {
+        return;
+      }
 
       const now = Date.now();
       if (now < wheelLockUntilRef.current) return;
@@ -384,7 +514,7 @@ export function useVideosController() {
       if (direction === 'prev' && !canScrollPrev) return;
       if (direction === 'next' && !canScrollNext) return;
 
-      wheelLockUntilRef.current = now + 460;
+      wheelLockUntilRef.current = now + 520;
       handleScrollToAdjacentPost(direction);
     },
     [reactionsPopover, lightbox, canScrollPrev, canScrollNext, handleScrollToAdjacentPost],
@@ -751,6 +881,8 @@ export function useVideosController() {
     scopeFilter,
     isAutoPlayEnabled,
     isMuted,
+    playbackRate,
+    pipPostId,
     activePostId: resolvedActivePostId,
     activePost,
     activePostIndex,
@@ -788,6 +920,7 @@ export function useVideosController() {
     handleToggleAutoPlay,
     handleToggleMute,
     handleSyncMuted,
+    handleSelectPlaybackRate,
     handleActivatePost,
     handleStepClip,
     handleSelectClip,

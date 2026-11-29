@@ -33,12 +33,15 @@ export const VideoPostStageCard: React.FC<VideoPostStageCardProps> = ({
           isActivePost={isActivePost}
           isAutoPlayEnabled={controller.isAutoPlayEnabled}
           isMuted={controller.isMuted}
+          playbackRate={controller.playbackRate}
           onActivatePost={() => controller.handleActivatePost(post.id)}
           onPrevClip={() => controller.handleStepClip(post.id, videos.length, 'prev')}
           onNextClip={() => controller.handleStepClip(post.id, videos.length, 'next')}
+          onAdvanceNextPost={() => controller.handleScrollToAdjacentPost('next')}
           onSelectClip={(index) => controller.handleSelectClip(post.id, index)}
           onToggleMute={controller.handleToggleMute}
           onMutedChange={controller.handleSyncMuted}
+          onSelectPlaybackRate={controller.handleSelectPlaybackRate}
         />
       </div>
 

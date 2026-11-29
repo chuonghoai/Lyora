@@ -117,8 +117,8 @@ export default function VideosView(): React.ReactElement {
             aria-pressed={controller.isAutoPlayEnabled}
             title={
               controller.isAutoPlayEnabled
-                ? 'Đang bật tự phát khi chuyển video'
-                : 'Đang tắt tự phát khi chuyển video'
+                ? 'Đang bật tự phát video tiếp theo'
+                : 'Đang tắt tự phát video tiếp theo'
             }
             className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
               controller.isAutoPlayEnabled
@@ -261,7 +261,9 @@ export default function VideosView(): React.ReactElement {
             >
               {controller.posts.map((post, index) => {
                 const isCurrent = index === controller.activePostIndex;
-                const shouldRenderCard = Math.abs(index - controller.activePostIndex) <= 1;
+                const shouldRenderCard =
+                  Math.abs(index - controller.activePostIndex) <= 1 ||
+                  post.id === controller.pipPostId;
                 return (
                   <div
                     key={post.id}
