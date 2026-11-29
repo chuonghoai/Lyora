@@ -6,6 +6,7 @@ import {
   removeModerationReasonSchema,
   suggestPostContentSchema,
   updatePostSchema,
+  updateSharedPostSchema,
 } from '../models/post.model';
 import { postRepository, type IPostRepository } from '../repositories/post.repository';
 import type {
@@ -36,6 +37,7 @@ import type {
   PostSuggestionsResult,
   ReactionBreakdown,
   ReactionType,
+  SharePostPayload,
   SuggestPostContentPayload,
   UpdatePostPayload,
 } from '../types/post.types';
@@ -73,7 +75,10 @@ export interface IPostService {
     params: PostSharesQueryParams,
   ): Promise<PaginatedPostSharesResult>;
   toggleBookmark(postId: string): Promise<Post>;
-  sharePost(postId: string): Promise<Post>;
+  sharePost(
+    postId: string,
+    payload?: Omit<SharePostPayload, 'postId'>,
+  ): Promise<Post>;
   hidePost(postId: string): Promise<{ hidden: boolean }>;
   unhidePost(postId: string): Promise<{ hidden: boolean }>;
   addComment(
@@ -199,7 +204,8 @@ export class PostService implements IPostService {
   }
 
   async updatePost(payload: UpdatePostPayload): Promise<Post> {
-    const parsed = updatePostSchema.safeParse({
+    const schema = payload.isSharedPost ? updateSharedPostSchema : updatePostSchema;
+    const parsed = schema.safeParse({
       content: payload.content,
       visibility: payload.visibility,
       media: payload.media,
@@ -360,8 +366,11 @@ export class PostService implements IPostService {
     return response.data;
   }
 
-  async sharePost(postId: string): Promise<Post> {
-    const response = await this.repository.sharePost(postId);
+  async sharePost(
+    postId: string,
+    payload?: Omit<SharePostPayload, 'postId'>,
+  ): Promise<Post> {
+    const response = await this.repository.sharePost(postId, payload);
     return response.data;
   }
 

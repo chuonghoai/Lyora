@@ -26,6 +26,7 @@ import type {
   ReactCommentPayload,
   ReactPostPayload,
   ReactionType,
+  SharePostPayload,
   UpdatePostPayload,
 } from '../types/post.types';
 import { postKeys } from './post.keys';
@@ -565,9 +566,23 @@ export function useSharePostMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (postId: string) => postService.sharePost(postId),
-    onSuccess: (updatedPost) => {
+    mutationFn: (input: string | SharePostPayload) => {
+      const payload: SharePostPayload =
+        typeof input === 'string'
+          ? { postId: input, mode: 'LINK' }
+          : input;
+      const { postId, ...rest } = payload;
+      return postService.sharePost(postId, rest);
+    },
+    onSuccess: (updatedPost, input) => {
+      const mode = typeof input === 'string' ? 'LINK' : input.mode;
       updatePostInCachedPages(queryClient, updatedPost);
+      void queryClient.invalidateQueries({
+        queryKey: postKeys.sharesForPost(updatedPost.id),
+      });
+      if (mode === 'FEED') {
+        void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      }
     },
   });
 }

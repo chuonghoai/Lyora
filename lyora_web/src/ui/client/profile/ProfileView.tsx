@@ -9,6 +9,8 @@ import { MediaLightboxModal } from "../home/MediaLightboxModal";
 import { PostDetailModal } from "../home/PostDetailModal";
 import { PostEditModal } from "../home/PostEditModal";
 import { PostReactionsModal } from "../home/PostReactionsModal";
+import { PostSharesModal } from "../home/PostSharesModal";
+import { SharePostModal } from "../home/SharePostModal";
 import { ProfileAboutSection } from "./ProfileAboutSection";
 import { ProfileActivitySection } from "./ProfileActivitySection";
 import { ProfileEditModal } from "./ProfileEditModal";
@@ -135,6 +137,26 @@ export const ProfileView: React.FC = () => {
         onOpenLightbox={controller.handleOpenLightbox}
       />
       <PostReactionsModal controller={controller} />
+      <SharePostModal
+        post={controller.shareTargetPost}
+        currentUser={controller.currentUser}
+        isSubmitting={controller.isSharingPost}
+        onClose={controller.handleCloseShareModal}
+        onShareToFeed={controller.handleShareToFeed}
+        onCopyLink={controller.handleCopyShareLink}
+      />
+      <PostSharesModal
+        isOpen={Boolean(controller.sharesModalPostId)}
+        shareCount={controller.sharesModalPost?.shareCount ?? 0}
+        sharesData={controller.sharesData}
+        isLoading={controller.isSharesLoading}
+        isError={controller.isSharesError}
+        currentUserId={controller.currentUser?.id}
+        onClose={controller.handleCloseSharesModal}
+        onChangePage={controller.handleChangeSharesPage}
+        onRetry={controller.handleRetryShares}
+        onOpenUserProfile={controller.handleOpenUserProfile}
+      />
       <MediaLightboxModal controller={controller} />
       <PostAppealModal
         post={controller.appealTargetPost}

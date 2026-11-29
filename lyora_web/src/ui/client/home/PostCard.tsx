@@ -25,6 +25,7 @@ import {
 } from '@/features/posts';
 import type { PostFeedController } from './post-feed.controller';
 import { CommentReactionControl } from './CommentReactionControl';
+import { SharedPostEmbedCard } from './SharedPostEmbedCard';
 import {
   BookmarkIcon,
   CloseIcon,
@@ -495,7 +496,17 @@ export const PostInteractionsBlock: React.FC<{
           >
             {post.commentCount} bình luận
           </button>
-          <span>{post.shareCount} chia sẻ</span>
+          {post.shareCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => controller.handleOpenSharesModal(post.id)}
+              className="hover:underline hover:text-foreground cursor-pointer"
+            >
+              {post.shareCount} chia sẻ
+            </button>
+          ) : (
+            <span>0 chia sẻ</span>
+          )}
           <span className={post.isBookmarked ? 'text-primary font-medium' : ''}>
             {post.bookmarkCount} lượt lưu
           </span>
@@ -1060,6 +1071,11 @@ export const PostCard: React.FC<PostCardProps> = ({
                   Bạn
                 </span>
               )}
+              {post.sharedPost && (
+                <span className="text-xs text-muted font-normal">
+                  đã chia sẻ một bài viết
+                </span>
+              )}
               {post.violationFlag && (
                 <PostViolationBadge
                   onClick={() =>
@@ -1380,6 +1396,18 @@ export const PostCard: React.FC<PostCardProps> = ({
         <div className={`${post.content ? 'pb-1' : 'pt-3 pb-1'} px-4 sm:px-5`}>
           <PostMediaGallery
             media={post.media}
+            onOpenLightbox={controller.handleOpenLightbox}
+          />
+        </div>
+      )}
+
+      {/* Bài viết được chia sẻ lại */}
+      {post.sharedPost && (
+        <div className={`${post.content || post.media?.length ? 'pb-2' : 'pt-3 pb-2'} px-4 sm:px-5`}>
+          <SharedPostEmbedCard
+            sharedPost={post.sharedPost}
+            onOpenPost={(targetId) => controller.handleOpenPostDetailPage(targetId)}
+            onOpenUserProfile={controller.handleOpenUserProfile}
             onOpenLightbox={controller.handleOpenLightbox}
           />
         </div>

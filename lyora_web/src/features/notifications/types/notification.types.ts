@@ -13,7 +13,8 @@ export type NotificationKind =
   | "POST_REACTED"
   | "POST_COMMENTED"
   | "COMMENT_REPLIED"
-  | "COMMENT_REACTED";
+  | "COMMENT_REACTED"
+  | "POST_SHARED";
 
 export interface AppNotification {
   id: string;

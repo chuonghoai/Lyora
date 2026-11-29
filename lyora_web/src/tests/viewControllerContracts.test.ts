@@ -177,7 +177,21 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'handleAiToneChange'
       | 'handleRequestAiSuggestions'
       | 'handleApplyAiSuggestion'
-      | 'handleUndoAiApply';
+      | 'handleUndoAiApply'
+      | 'shareTargetPost'
+      | 'isSharingPost'
+      | 'sharesModalPostId'
+      | 'sharesModalPost'
+      | 'sharesData'
+      | 'isSharesLoading'
+      | 'isSharesError'
+      | 'handleCloseShareModal'
+      | 'handleShareToFeed'
+      | 'handleCopyShareLink'
+      | 'handleOpenSharesModal'
+      | 'handleCloseSharesModal'
+      | 'handleChangeSharesPage'
+      | 'handleRetryShares';
 
     type HasKey<T, K extends string> = K extends keyof T ? true : false;
     type Check = HasKey<HomeController, ExpectedKeys>;
@@ -322,7 +336,21 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'isSubmittingAppeal'
       | 'handleOpenAppealModal'
       | 'handleCloseAppealModal'
-      | 'handleSubmitPostAppeal';
+      | 'handleSubmitPostAppeal'
+      | 'shareTargetPost'
+      | 'isSharingPost'
+      | 'sharesModalPostId'
+      | 'sharesModalPost'
+      | 'sharesData'
+      | 'isSharesLoading'
+      | 'isSharesError'
+      | 'handleCloseShareModal'
+      | 'handleShareToFeed'
+      | 'handleCopyShareLink'
+      | 'handleOpenSharesModal'
+      | 'handleCloseSharesModal'
+      | 'handleChangeSharesPage'
+      | 'handleRetryShares';
 
     type HasKey<T, K extends string> = K extends keyof T ? true : false;
     type Check = HasKey<ProfileController, ExpectedKeys>;
@@ -675,7 +703,21 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'handleSubmitComment'
       | 'handleOpenAppealModal'
       | 'handleCloseAppealModal'
-      | 'handleSubmitPostAppeal';
+      | 'handleSubmitPostAppeal'
+      | 'shareTargetPost'
+      | 'isSharingPost'
+      | 'isSharesModalOpen'
+      | 'sharesData'
+      | 'isSharesLoading'
+      | 'isSharesError'
+      | 'handleCloseShareModal'
+      | 'handleShareToFeed'
+      | 'handleCopyShareLink'
+      | 'handleOpenSharesModal'
+      | 'handleCloseSharesModal'
+      | 'handleChangeSharesPage'
+      | 'handleRetryShares'
+      | 'handleOpenPostDetailPage';
 
     type HasKey<T, K extends string> = K extends keyof T ? true : false;
     type Check = HasKey<ClientPostDetailController, ExpectedKeys>;
@@ -752,7 +794,21 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'handleNextLightbox'
       | 'handleOpenUserProfile'
       | 'handleOpenChatWithFriend'
-      | 'handleOpenCreateVideoPost';
+      | 'handleOpenCreateVideoPost'
+      | 'shareTargetPost'
+      | 'isSharingPost'
+      | 'sharesModalPostId'
+      | 'sharesModalPost'
+      | 'sharesData'
+      | 'isSharesLoading'
+      | 'isSharesError'
+      | 'handleCloseShareModal'
+      | 'handleShareToFeed'
+      | 'handleCopyShareLink'
+      | 'handleOpenSharesModal'
+      | 'handleCloseSharesModal'
+      | 'handleChangeSharesPage'
+      | 'handleRetryShares';
 
     type HasKey<T, K extends string> = K extends keyof T ? true : false;
     type Check = HasKey<VideosController, ExpectedKeys>;

@@ -11,6 +11,7 @@ import {
   useInfinitePostCommentsQuery,
   usePostDetailQuery,
   usePostReactionsQuery,
+  usePostSharesQuery,
   useReactCommentMutation,
   useReactPostMutation,
   useSharePostMutation,
@@ -19,6 +20,7 @@ import {
   type PostComment,
   type PostMediaItem,
   type PostMediaType,
+  type PostVisibility,
   type ReactionType,
 } from '@/features/posts';
 import {
@@ -70,6 +72,10 @@ export function useClientPostDetailController() {
     useState<ReactionsPopoverState | null>(null);
   const [appealTargetPost, setAppealTargetPost] = useState<Post | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [shareTargetPost, setShareTargetPost] = useState<Post | null>(null);
+  const [sharesModalState, setSharesModalState] = useState<{
+    page: number;
+  } | null>(null);
 
   const postReactionsQuery = usePostReactionsQuery(
     reactionsPopover && !reactionsPopover.commentId
@@ -93,6 +99,13 @@ export function useClientPostDetailController() {
   const activeReactionsQuery = reactionsPopover?.commentId
     ? commentReactionsQuery
     : postReactionsQuery;
+  const postSharesQuery = usePostSharesQuery(
+    sharesModalState && normalizedPostId ? normalizedPostId : null,
+    {
+      page: sharesModalState?.page ?? 1,
+      limit: 10,
+    },
+  );
 
   useEffect(() => {
     const urls = createdBlobUrlsRef.current;
@@ -107,6 +120,10 @@ export function useClientPostDetailController() {
       if (event.key !== 'Escape') return;
       if (appealTargetPost) {
         if (!createAppealMutation.isPending) setAppealTargetPost(null);
+      } else if (shareTargetPost) {
+        if (!sharePostMutation.isPending) setShareTargetPost(null);
+      } else if (sharesModalState) {
+        setSharesModalState(null);
       } else if (lightbox) {
         setLightbox(null);
       } else if (editingPost) {
@@ -117,7 +134,16 @@ export function useClientPostDetailController() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [appealTargetPost, createAppealMutation.isPending, editingPost, lightbox, reactionsPopover]);
+  }, [
+    appealTargetPost,
+    createAppealMutation.isPending,
+    shareTargetPost,
+    sharePostMutation.isPending,
+    sharesModalState,
+    editingPost,
+    lightbox,
+    reactionsPopover,
+  ]);
 
   const post = postQuery.data ?? null;
   const isPostNotFound = Boolean(
@@ -298,20 +324,73 @@ export function useClientPostDetailController() {
     }
   };
 
-  const handleSharePost = async () => {
+  const handleSharePost = () => {
+    if (!post) return;
+    setShareTargetPost(post);
+  };
+
+  const handleCloseShareModal = () => {
+    if (!sharePostMutation.isPending) {
+      setShareTargetPost(null);
+    }
+  };
+
+  const handleShareToFeed = async (payload: {
+    content: string;
+    visibility: PostVisibility;
+  }) => {
     if (!post) return;
     try {
-      await sharePostMutation.mutateAsync(post.id);
-      const shareUrl = `${window.location.origin}${getClientPostDetailPath(post.id)}`;
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl).catch(() => undefined);
-      }
-      toast.success('Đã chia sẻ bài viết và sao chép liên kết!');
+      await sharePostMutation.mutateAsync({
+        postId: post.id,
+        mode: 'FEED',
+        content: payload.content,
+        visibility: payload.visibility,
+      });
+      setShareTargetPost(null);
+      toast.success('Đã chia sẻ bài viết lên bảng tin cá nhân!');
     } catch (err) {
       toast.error(
         isApiError(err) ? err.message : 'Không thể chia sẻ bài viết lúc này.',
       );
     }
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!post) return;
+    const shareUrl = `${window.location.origin}${getClientPostDetailPath(post.id)}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+      toast.success('Đã sao chép liên kết bài viết!');
+    } catch {
+      toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+    }
+  };
+
+  const handleOpenSharesModal = () => {
+    if (!post) return;
+    setSharesModalState({ page: 1 });
+  };
+
+  const handleCloseSharesModal = () => {
+    setSharesModalState(null);
+  };
+
+  const handleChangeSharesPage = (page: number) => {
+    setSharesModalState({ page });
+  };
+
+  const handleRetryShares = () => {
+    void postSharesQuery.refetch();
+  };
+
+  const handleOpenPostDetailPage = (targetPostId: string) => {
+    setSharesModalState(null);
+    setShareTargetPost(null);
+    navigate(getClientPostDetailPath(targetPostId));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleCommentDraftChange = (value: string) => {
@@ -566,6 +645,12 @@ export function useClientPostDetailController() {
     isReactionsError: activeReactionsQuery.isError,
     lightbox,
     editingPost,
+    shareTargetPost,
+    isSharingPost: sharePostMutation.isPending,
+    isSharesModalOpen: Boolean(sharesModalState),
+    sharesData: postSharesQuery.data,
+    isSharesLoading: postSharesQuery.isLoading || postSharesQuery.isFetching,
+    isSharesError: postSharesQuery.isError,
     appealTargetPost,
     isSubmittingAppeal: createAppealMutation.isPending,
     handleGoBack,
@@ -582,6 +667,14 @@ export function useClientPostDetailController() {
     handleReactComment,
     handleToggleBookmark,
     handleSharePost,
+    handleCloseShareModal,
+    handleShareToFeed,
+    handleCopyShareLink,
+    handleOpenSharesModal,
+    handleCloseSharesModal,
+    handleChangeSharesPage,
+    handleRetryShares,
+    handleOpenPostDetailPage,
     handleCommentDraftChange,
     handlePickCommentMedia,
     handleRemoveCommentMedia,

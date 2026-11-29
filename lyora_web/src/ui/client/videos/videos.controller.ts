@@ -10,6 +10,7 @@ import {
   useInfinitePostsQuery,
   usePostDetailQuery,
   usePostReactionsQuery,
+  usePostSharesQuery,
   useReactCommentMutation,
   useReactPostMutation,
   useSharePostMutation,
@@ -17,6 +18,7 @@ import {
   type Post,
   type PostComment,
   type PostMediaItem,
+  type PostVisibility,
   type ReactionType,
 } from '@/features/posts';
 import { getClientProfilePath, ROUTES } from '@/routes/paths';
@@ -118,6 +120,11 @@ export function useVideosController() {
   >({});
   const [mobileCommentsOpenMap, setMobileCommentsOpenMap] = useState<Record<string, boolean>>({});
   const [reactionsPopover, setReactionsPopover] = useState<ReactionsPopoverState | null>(null);
+  const [shareTargetPostId, setShareTargetPostId] = useState<string | null>(null);
+  const [sharesModalState, setSharesModalState] = useState<{
+    postId: string;
+    page: number;
+  } | null>(null);
   const [lightbox, setLightbox] = useState<MediaLightboxState | null>(null);
 
   const commentPendingFilesRef = useRef<Map<string, File>>(new Map());
@@ -172,6 +179,10 @@ export function useVideosController() {
   const activeReactionsQuery = reactionsPopover?.commentId
     ? commentReactionsQuery
     : postReactionsQuery;
+  const postSharesQuery = usePostSharesQuery(sharesModalState?.postId ?? null, {
+    page: sharesModalState?.page ?? 1,
+    limit: 10,
+  });
 
   const rawFeedPosts = useMemo(
     () => videosQuery.data?.pages.flatMap((page) => page.items) ?? [],
@@ -226,6 +237,16 @@ export function useVideosController() {
     if (!reactionsPopover) return null;
     return posts.find((post) => post.id === reactionsPopover.postId) ?? null;
   }, [reactionsPopover, posts]);
+
+  const shareTargetPost = useMemo<Post | null>(() => {
+    if (!shareTargetPostId) return null;
+    return posts.find((post) => post.id === shareTargetPostId) ?? null;
+  }, [shareTargetPostId, posts]);
+
+  const sharesModalPost = useMemo<Post | null>(() => {
+    if (!sharesModalState) return null;
+    return posts.find((post) => post.id === sharesModalState.postId) ?? null;
+  }, [sharesModalState, posts]);
 
   const reactionsModalTarget = useMemo<ReactionsModalTarget | null>(() => {
     if (!reactionsPopover || !reactionsModalPost) return null;
@@ -408,7 +429,7 @@ export function useVideosController() {
 
   const handleStageWheel = useCallback(
     (event: React.WheelEvent<HTMLDivElement>) => {
-      if (reactionsPopover || lightbox) return;
+      if (reactionsPopover || lightbox || shareTargetPostId || sharesModalState) return;
       if (isInsideScrollableIsolatedRegion(event.target)) return;
       if (Math.abs(event.deltaY) < 28) return;
 
@@ -422,7 +443,15 @@ export function useVideosController() {
       wheelLockUntilRef.current = now + 460;
       handleScrollToAdjacentPost(direction);
     },
-    [reactionsPopover, lightbox, canScrollPrev, canScrollNext, handleScrollToAdjacentPost],
+    [
+      reactionsPopover,
+      lightbox,
+      shareTargetPostId,
+      sharesModalState,
+      canScrollPrev,
+      canScrollNext,
+      handleScrollToAdjacentPost,
+    ],
   );
 
   const handleStageTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
@@ -434,7 +463,14 @@ export function useVideosController() {
     (event: React.TouchEvent<HTMLDivElement>) => {
       const startY = touchStartYRef.current;
       touchStartYRef.current = null;
-      if (startY === null || touchStartIsolatedRef.current || reactionsPopover || lightbox) {
+      if (
+        startY === null ||
+        touchStartIsolatedRef.current ||
+        reactionsPopover ||
+        lightbox ||
+        shareTargetPostId ||
+        sharesModalState
+      ) {
         return;
       }
       const endY = event.changedTouches[0]?.clientY;
@@ -448,7 +484,15 @@ export function useVideosController() {
 
       handleScrollToAdjacentPost(direction);
     },
-    [reactionsPopover, lightbox, canScrollPrev, canScrollNext, handleScrollToAdjacentPost],
+    [
+      reactionsPopover,
+      lightbox,
+      shareTargetPostId,
+      sharesModalState,
+      canScrollPrev,
+      canScrollNext,
+      handleScrollToAdjacentPost,
+    ],
   );
 
   // Keyboard shortcuts for active multi-video post & lightbox/modal
@@ -457,6 +501,14 @@ export function useVideosController() {
       if (event.key === 'Escape') {
         if (lightbox) {
           setLightbox(null);
+          return;
+        }
+        if (shareTargetPostId) {
+          if (!sharePostMutation.isPending) setShareTargetPostId(null);
+          return;
+        }
+        if (sharesModalState) {
+          setSharesModalState(null);
           return;
         }
         if (reactionsPopover) {
@@ -546,18 +598,63 @@ export function useVideosController() {
     }
   };
 
-  const handleSharePost = async (postId: string) => {
+  const handleSharePost = (postId: string) => {
+    setShareTargetPostId(postId);
+  };
+
+  const handleCloseShareModal = () => {
+    if (!sharePostMutation.isPending) {
+      setShareTargetPostId(null);
+    }
+  };
+
+  const handleShareToFeed = async (payload: {
+    content: string;
+    visibility: PostVisibility;
+  }) => {
+    if (!shareTargetPostId) return;
     try {
-      await sharePostMutation.mutateAsync(postId);
-      const shareUrl = `${window.location.origin}${ROUTES.CLIENT.VIDEOS}?post=${encodeURIComponent(postId)}`;
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl).catch(() => undefined);
-      }
-      toast.success('Đã chia sẻ video và sao chép liên kết!');
+      await sharePostMutation.mutateAsync({
+        postId: shareTargetPostId,
+        mode: 'FEED',
+        content: payload.content,
+        visibility: payload.visibility,
+      });
+      setShareTargetPostId(null);
+      toast.success('Đã chia sẻ video lên bảng tin cá nhân!');
     } catch (err) {
       const message = isApiError(err) ? err.message : 'Không thể chia sẻ video lúc này.';
       toast.error(message);
     }
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!shareTargetPostId) return;
+    const shareUrl = `${window.location.origin}${ROUTES.CLIENT.VIDEOS}?post=${encodeURIComponent(shareTargetPostId)}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+      toast.success('Đã sao chép liên kết bài đăng video!');
+    } catch {
+      toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+    }
+  };
+
+  const handleOpenSharesModal = (postId: string) => {
+    setSharesModalState({ postId, page: 1 });
+  };
+
+  const handleCloseSharesModal = () => {
+    setSharesModalState(null);
+  };
+
+  const handleChangeSharesPage = (page: number) => {
+    setSharesModalState((prev) => (prev ? { ...prev, page } : null));
+  };
+
+  const handleRetryShares = () => {
+    void postSharesQuery.refetch();
   };
 
   const handleCopyVideoLink = async (postId: string) => {
@@ -866,6 +963,13 @@ export function useVideosController() {
     isReactionsLoading:
       activeReactionsQuery.isLoading || activeReactionsQuery.isFetching,
     isReactionsError: activeReactionsQuery.isError,
+    shareTargetPost,
+    isSharingPost: sharePostMutation.isPending,
+    sharesModalPostId: sharesModalState?.postId ?? null,
+    sharesModalPost,
+    sharesData: postSharesQuery.data,
+    isSharesLoading: postSharesQuery.isLoading || postSharesQuery.isFetching,
+    isSharesError: postSharesQuery.isError,
     lightbox,
     registerPostCardElement,
     handleSelectScopeFilter,
@@ -884,6 +988,13 @@ export function useVideosController() {
     handleReactPost,
     handleReactComment,
     handleSharePost,
+    handleCloseShareModal,
+    handleShareToFeed,
+    handleCopyShareLink,
+    handleOpenSharesModal,
+    handleCloseSharesModal,
+    handleChangeSharesPage,
+    handleRetryShares,
     handleCopyVideoLink,
     handleOpenReactionsModal,
     handleOpenCommentReactionsModal,

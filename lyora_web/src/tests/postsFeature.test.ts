@@ -20,8 +20,10 @@ import {
   PostService,
   rejectPostAppealSchema,
   restoreReactionCacheSnapshot,
+  sharePostFeedSchema,
   suggestPostContentSchema,
   updatePostSchema,
+  updateSharedPostSchema,
   type AdminPostDetail,
   type AdminPostStatistics,
   type IPostRepository,
@@ -88,6 +90,11 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       'post-1',
       'cmt-1',
       { page: 1, limit: 6 },
+    ]);
+    expect(postKeys.sharesForPost('post-1')).toEqual([
+      'posts',
+      'shares',
+      'post-1',
     ]);
     expect(postKeys.shares('post-1', { page: 1, limit: 10 })).toEqual([
       'posts',
@@ -1082,5 +1089,87 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
     expect(restoredComments?.pages[0]?.items[0]?.reactionCount).toBe(0);
     expect(restoredComments?.pages[0]?.items[1]?.userReaction).toBe('LIKE');
     expect(restoredComments?.pages[0]?.items[1]?.reactionCount).toBe(1);
+  });
+
+  it('validates sharePostFeedSchema and PostService.sharePost supports FEED and LINK modes', async () => {
+    const validShare = sharePostFeedSchema.safeParse({
+      content: '  Bài này đáng xem  ',
+      visibility: 'FRIENDS',
+    });
+    expect(validShare.success).toBe(true);
+    if (validShare.success) {
+      expect(validShare.data.content).toBe('Bài này đáng xem');
+      expect(validShare.data.visibility).toBe('FRIENDS');
+    }
+
+    const tooLongShare = sharePostFeedSchema.safeParse({
+      content: 'a'.repeat(5001),
+      visibility: 'PUBLIC',
+    });
+    expect(tooLongShare.success).toBe(false);
+
+    const repoMock = {
+      sharePost: vi
+        .fn()
+        .mockResolvedValueOnce({
+          success: true,
+          data: { ...MOCK_POST, shareCount: 2 },
+        })
+        .mockResolvedValueOnce({
+          success: true,
+          data: { ...MOCK_POST, shareCount: 3 },
+        }),
+    } as unknown as IPostRepository;
+
+    const service = new PostService(repoMock);
+    const feedShare = await service.sharePost('post-1', {
+      mode: 'FEED',
+      content: 'Hay quá',
+      visibility: 'PUBLIC',
+    });
+    expect(repoMock.sharePost).toHaveBeenCalledWith('post-1', {
+      mode: 'FEED',
+      content: 'Hay quá',
+      visibility: 'PUBLIC',
+    });
+    expect(feedShare.shareCount).toBe(2);
+
+    const linkShare = await service.sharePost('post-1', { mode: 'LINK' });
+    expect(repoMock.sharePost).toHaveBeenCalledWith('post-1', { mode: 'LINK' });
+    expect(linkShare.shareCount).toBe(3);
+  });
+
+  it('validates updateSharedPostSchema and allows updating repost with empty caption', async () => {
+    const validRepostEdit = updateSharedPostSchema.safeParse({
+      content: '   ',
+      visibility: 'FRIENDS',
+      media: [],
+    });
+    expect(validRepostEdit.success).toBe(true);
+
+    const repoMock = {
+      updatePost: vi.fn().mockResolvedValue({
+        success: true,
+        data: { ...MOCK_POST, content: '', visibility: 'FRIENDS' },
+      }),
+    } as unknown as IPostRepository;
+
+    const service = new PostService(repoMock);
+    const updated = await service.updatePost({
+      postId: 'post-1',
+      content: '   ',
+      visibility: 'FRIENDS',
+      media: [],
+      taggedUserIds: [],
+      isSharedPost: true,
+    });
+
+    expect(repoMock.updatePost).toHaveBeenCalledWith('post-1', {
+      content: '',
+      visibility: 'FRIENDS',
+      media: [],
+      taggedUserIds: [],
+    });
+    expect(updated.visibility).toBe('FRIENDS');
   });
 });

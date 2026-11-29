@@ -24,8 +24,10 @@ export const postKeys = {
     params: PostReactionsQueryParams = {},
   ) =>
     [...postKeys.commentReactionsForComment(postId, commentId), params] as const,
+  sharesForPost: (postId: string) =>
+    [...postKeys.all, 'shares', postId] as const,
   shares: (postId: string, params: PostSharesQueryParams = {}) =>
-    [...postKeys.all, 'shares', postId, params] as const,
+    [...postKeys.sharesForPost(postId), params] as const,
   comments: (postId: string) => [...postKeys.all, 'comments', postId] as const,
   details: () => [...postKeys.all, 'detail'] as const,
   detail: (id: string) => [...postKeys.details(), id] as const,

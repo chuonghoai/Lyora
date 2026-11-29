@@ -18,6 +18,8 @@ import {
 } from '../home/ClientIcons';
 import { MediaLightboxModal } from '../home/MediaLightboxModal';
 import { PostReactionsModal } from '../home/PostReactionsModal';
+import { PostSharesModal } from '../home/PostSharesModal';
+import { SharePostModal } from '../home/SharePostModal';
 import { VideoPostStageCard } from './VideoPostStageCard';
 import {
   useVideosController,
@@ -323,6 +325,26 @@ export default function VideosView(): React.ReactElement {
 
       {/* Tái sử dụng modal cảm xúc & phóng to ảnh đính kèm */}
       <PostReactionsModal controller={controller} />
+      <SharePostModal
+        post={controller.shareTargetPost}
+        currentUser={controller.currentUser}
+        isSubmitting={controller.isSharingPost}
+        onClose={controller.handleCloseShareModal}
+        onShareToFeed={controller.handleShareToFeed}
+        onCopyLink={controller.handleCopyShareLink}
+      />
+      <PostSharesModal
+        isOpen={Boolean(controller.sharesModalPostId)}
+        shareCount={controller.sharesModalPost?.shareCount ?? 0}
+        sharesData={controller.sharesData}
+        isLoading={controller.isSharesLoading}
+        isError={controller.isSharesError}
+        currentUserId={controller.currentUser?.id}
+        onClose={controller.handleCloseSharesModal}
+        onChangePage={controller.handleChangeSharesPage}
+        onRetry={controller.handleRetryShares}
+        onOpenUserProfile={controller.handleOpenUserProfile}
+      />
       <MediaLightboxModal controller={controller} />
     </div>
   );

@@ -17,6 +17,7 @@ import {
   PostVisibilityBadge,
 } from './PostCard';
 import { CloseIcon } from './ClientIcons';
+import { SharedPostEmbedCard } from './SharedPostEmbedCard';
 
 export interface PostDetailModalProps {
   controller: PostFeedController;
@@ -160,6 +161,24 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
             <div className="px-4 pb-2 sm:px-5">
               <PostMediaGallery
                 media={post.media}
+                onOpenLightbox={controller.handleOpenLightbox}
+              />
+            </div>
+          )}
+
+          {/* Bài viết được chia sẻ lại */}
+          {post.sharedPost && (
+            <div className="px-4 pb-2 sm:px-5">
+              <SharedPostEmbedCard
+                sharedPost={post.sharedPost}
+                onOpenPost={(targetId) => {
+                  controller.handleClosePostDetail();
+                  controller.handleOpenPostDetailPage(targetId);
+                }}
+                onOpenUserProfile={(targetUserId) => {
+                  controller.handleClosePostDetail();
+                  controller.handleOpenUserProfile(targetUserId);
+                }}
                 onOpenLightbox={controller.handleOpenLightbox}
               />
             </div>

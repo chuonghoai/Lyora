@@ -23,6 +23,7 @@ import type {
   PostsQueryParams,
   PostSuggestionsResult,
   ReactionType,
+  SharePostPayload,
   SuggestPostContentPayload,
   UpdatePostPayload,
 } from '../types/post.types';
@@ -67,7 +68,10 @@ export interface IPostRepository {
     params: PostSharesQueryParams,
   ): Promise<ApiResponse<PostShareUser[]>>;
   toggleBookmark(postId: string): Promise<ApiResponse<Post>>;
-  sharePost(postId: string): Promise<ApiResponse<Post>>;
+  sharePost(
+    postId: string,
+    payload?: Omit<SharePostPayload, 'postId'>,
+  ): Promise<ApiResponse<Post>>;
   hidePost(postId: string): Promise<ApiResponse<{ hidden: boolean }>>;
   unhidePost(postId: string): Promise<ApiResponse<{ hidden: boolean }>>;
   addComment(
@@ -274,9 +278,13 @@ export class PostRepository implements IPostRepository {
     );
   }
 
-  async sharePost(postId: string): Promise<ApiResponse<Post>> {
+  async sharePost(
+    postId: string,
+    payload?: Omit<SharePostPayload, 'postId'>,
+  ): Promise<ApiResponse<Post>> {
     return apiClient.post<ApiResponse<Post>, ApiResponse<Post>>(
       `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/share`,
+      payload ?? { mode: 'LINK' },
     );
   }
 

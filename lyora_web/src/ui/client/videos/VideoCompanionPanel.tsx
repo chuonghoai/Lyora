@@ -363,7 +363,17 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
             >
               {post.commentCount} bình luận
             </button>
-            <span>{post.shareCount} chia sẻ</span>
+            {post.shareCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => controller.handleOpenSharesModal(post.id)}
+                className="hover:underline hover:text-foreground cursor-pointer"
+              >
+                {post.shareCount} chia sẻ
+              </button>
+            ) : (
+              <span>0 chia sẻ</span>
+            )}
           </div>
         </div>
 

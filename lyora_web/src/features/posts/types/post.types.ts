@@ -43,6 +43,18 @@ export interface PostComment {
 
 export type ReactionBreakdown = Record<ReactionType, number>;
 
+export type PostShareMode = 'FEED' | 'LINK';
+
+export interface SharedPostPreview {
+  id: string;
+  isUnavailable: boolean;
+  author?: PostAuthor;
+  content?: string;
+  visibility?: PostVisibility;
+  media?: PostMediaItem[];
+  createdAt?: string;
+}
+
 export type PostAppealStatus = 'PENDING' | 'RESTORED' | 'REJECTED';
 
 export type AdminPostAppealStatusFilter = 'ALL' | PostAppealStatus;
@@ -71,6 +83,8 @@ export interface Post {
   media: PostMediaItem[];
   taggedUserIds?: string[];
   taggedUsers?: PostTaggedUser[];
+  sharedPostId?: string | null;
+  sharedPost?: SharedPostPreview | null;
   moderationStatus?: PostModerationStatus;
   moderationReason?: string | null;
   moderatedAt?: string | null;
@@ -135,6 +149,7 @@ export interface UpdatePostPayload {
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds?: string[];
+  isSharedPost?: boolean;
 }
 
 export interface ReactPostPayload {
@@ -177,7 +192,15 @@ export interface PaginatedPostReactionsResult {
 export interface PostShareUser {
   id: string;
   user: PostAuthor;
+  shareMode?: PostShareMode;
   createdAt: string;
+}
+
+export interface SharePostPayload {
+  postId: string;
+  mode: PostShareMode;
+  content?: string;
+  visibility?: PostVisibility;
 }
 
 export interface PostSharesQueryParams {

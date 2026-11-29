@@ -31,6 +31,16 @@ export type CreatePostFormValues = z.infer<typeof createPostSchema>;
 export const updatePostSchema = createPostSchema;
 export type UpdatePostFormValues = CreatePostFormValues;
 
+export const updateSharedPostSchema = z.object({
+  content: z.string().trim().max(5000, 'Nội dung bài viết tối đa 5.000 ký tự'),
+  visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']),
+  media: z
+    .array(postMediaItemSchema)
+    .max(8, 'Tối đa 8 ảnh, video hoặc bản ghi âm cho mỗi bài viết')
+    .optional()
+    .default([]),
+});
+
 export const createCommentSchema = z
   .object({
     content: z.string().trim().max(1000, 'Bình luận tối đa 1.000 ký tự'),
@@ -42,6 +52,18 @@ export const createCommentSchema = z
   });
 
 export type CreateCommentFormValues = z.infer<typeof createCommentSchema>;
+
+export const sharePostFeedSchema = z.object({
+  content: z
+    .string()
+    .trim()
+    .max(5000, 'Nội dung chia sẻ tối đa 5.000 ký tự')
+    .optional()
+    .default(''),
+  visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']),
+});
+
+export type SharePostFeedFormValues = z.infer<typeof sharePostFeedSchema>;
 
 export interface ReactionMeta {
   type: ReactionType;

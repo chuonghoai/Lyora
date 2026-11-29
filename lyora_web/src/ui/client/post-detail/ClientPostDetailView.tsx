@@ -40,6 +40,9 @@ import {
 } from '../home/PostCard';
 import { CommentReactionControl } from '../home/CommentReactionControl';
 import { PostReactionsModal } from '../home/PostReactionsModal';
+import { PostSharesModal } from '../home/PostSharesModal';
+import { SharePostModal } from '../home/SharePostModal';
+import { SharedPostEmbedCard } from '../home/SharedPostEmbedCard';
 import { PostAppealModal } from '../profile/PostAppealModal';
 import {
   AvatarViolationButton,
@@ -500,6 +503,11 @@ export const ClientPostDetailView: React.FC = () => {
                     Bạn
                   </span>
                 )}
+                {post.sharedPost && (
+                  <span className="text-xs text-muted font-normal">
+                    đã chia sẻ một bài viết
+                  </span>
+                )}
                 {post.violationFlag && (
                   <PostViolationBadge
                     onClick={() =>
@@ -655,6 +663,18 @@ export const ClientPostDetailView: React.FC = () => {
           </div>
         )}
 
+        {/* Shared Post Embed */}
+        {post.sharedPost && (
+          <div className={`${post.content || post.media?.length ? 'pb-3' : 'pt-4 pb-3'} px-4 sm:px-6`}>
+            <SharedPostEmbedCard
+              sharedPost={post.sharedPost}
+              onOpenPost={controller.handleOpenPostDetailPage}
+              onOpenUserProfile={controller.handleOpenUserProfile}
+              onOpenLightbox={controller.handleOpenLightbox}
+            />
+          </div>
+        )}
+
         {/* Interaction Stats */}
         <div className="mx-4 sm:mx-6 py-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
           <div className="flex items-center gap-1.5 min-h-5">
@@ -685,7 +705,17 @@ export const ClientPostDetailView: React.FC = () => {
 
           <div className="flex items-center gap-4">
             <span>{post.commentCount.toLocaleString('vi-VN')} bình luận</span>
-            <span>{post.shareCount.toLocaleString('vi-VN')} chia sẻ</span>
+            {post.shareCount > 0 ? (
+              <button
+                type="button"
+                onClick={controller.handleOpenSharesModal}
+                className="hover:underline hover:text-foreground cursor-pointer"
+              >
+                {post.shareCount.toLocaleString('vi-VN')} chia sẻ
+              </button>
+            ) : (
+              <span>0 chia sẻ</span>
+            )}
           </div>
         </div>
 
@@ -1013,6 +1043,26 @@ export const ClientPostDetailView: React.FC = () => {
       </article>
 
       <PostReactionsModal controller={controller} />
+      <SharePostModal
+        post={controller.shareTargetPost}
+        currentUser={controller.currentUser}
+        isSubmitting={controller.isSharingPost}
+        onClose={controller.handleCloseShareModal}
+        onShareToFeed={controller.handleShareToFeed}
+        onCopyLink={controller.handleCopyShareLink}
+      />
+      <PostSharesModal
+        isOpen={controller.isSharesModalOpen}
+        shareCount={post.shareCount}
+        sharesData={controller.sharesData}
+        isLoading={controller.isSharesLoading}
+        isError={controller.isSharesError}
+        currentUserId={controller.currentUser?.id}
+        onClose={controller.handleCloseSharesModal}
+        onChangePage={controller.handleChangeSharesPage}
+        onRetry={controller.handleRetryShares}
+        onOpenUserProfile={controller.handleOpenUserProfile}
+      />
       <PostEditModal
         post={controller.editingPost}
         friends={controller.friends}

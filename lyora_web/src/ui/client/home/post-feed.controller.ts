@@ -16,6 +16,7 @@ import {
   useHidePostMutation,
   useInfinitePostsQuery,
   usePostReactionsQuery,
+  usePostSharesQuery,
   useReactCommentMutation,
   useReactPostMutation,
   useSharePostMutation,
@@ -197,6 +198,11 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const [temporarilyHiddenIds, setTemporarilyHiddenIds] = useState<Record<string, boolean>>({});
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [shareTargetPostId, setShareTargetPostId] = useState<string | null>(null);
+  const [sharesModalState, setSharesModalState] = useState<{
+    postId: string;
+    page: number;
+  } | null>(null);
   const [reactionsPopover, setReactionsPopover] = useState<ReactionsPopoverState | null>(null);
   const [lightbox, setLightbox] = useState<MediaLightboxState | null>(null);
 
@@ -222,6 +228,10 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const activeReactionsQuery = reactionsPopover?.commentId
     ? commentReactionsQuery
     : postReactionsQuery;
+  const postSharesQuery = usePostSharesQuery(sharesModalState?.postId ?? null, {
+    page: sharesModalState?.page ?? 1,
+    limit: 10,
+  });
 
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -234,6 +244,16 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     if (!detailPostId) return null;
     return posts.find((p) => p.id === detailPostId) ?? null;
   }, [detailPostId, posts]);
+
+  const shareTargetPost = useMemo<Post | null>(() => {
+    if (!shareTargetPostId) return null;
+    return posts.find((p) => p.id === shareTargetPostId) ?? null;
+  }, [shareTargetPostId, posts]);
+
+  const sharesModalPost = useMemo<Post | null>(() => {
+    if (!sharesModalState) return null;
+    return posts.find((p) => p.id === sharesModalState.postId) ?? null;
+  }, [sharesModalState, posts]);
 
   const reactionsModalPost = useMemo<Post | null>(() => {
     if (!reactionsPopover) return null;
@@ -293,11 +313,24 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   useEffect(() => {
-    if (!lightbox && !editingPost && !reactionsPopover && !detailPostId) return;
+    if (
+      !lightbox &&
+      !editingPost &&
+      !reactionsPopover &&
+      !detailPostId &&
+      !shareTargetPostId &&
+      !sharesModalState
+    ) {
+      return;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (lightbox) {
           setLightbox(null);
+        } else if (shareTargetPostId) {
+          if (!sharePostMutation.isPending) setShareTargetPostId(null);
+        } else if (sharesModalState) {
+          setSharesModalState(null);
         } else if (editingPost) {
           setEditingPost(null);
         } else if (reactionsPopover) {
@@ -319,7 +352,16 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightbox, editingPost, reactionsPopover, detailPostId, options.hasBlockingExternalModal]);
+  }, [
+    lightbox,
+    editingPost,
+    reactionsPopover,
+    detailPostId,
+    shareTargetPostId,
+    sharesModalState,
+    sharePostMutation.isPending,
+    options.hasBlockingExternalModal,
+  ]);
 
   const handleRefreshFeed = useCallback(async () => {
     setTemporarilyHiddenIds({});
@@ -813,18 +855,63 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     }
   };
 
-  const handleSharePost = async (postId: string) => {
+  const handleSharePost = (postId: string) => {
+    setShareTargetPostId(postId);
+  };
+
+  const handleCloseShareModal = () => {
+    if (!sharePostMutation.isPending) {
+      setShareTargetPostId(null);
+    }
+  };
+
+  const handleShareToFeed = async (payload: {
+    content: string;
+    visibility: PostVisibility;
+  }) => {
+    if (!shareTargetPostId) return;
     try {
-      await sharePostMutation.mutateAsync(postId);
-      const shareUrl = `${window.location.origin}${getClientPostDetailPath(postId)}`;
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl).catch(() => undefined);
-      }
-      toast.success('Đã chia sẻ bài viết và sao chép liên kết!');
+      await sharePostMutation.mutateAsync({
+        postId: shareTargetPostId,
+        mode: 'FEED',
+        content: payload.content,
+        visibility: payload.visibility,
+      });
+      setShareTargetPostId(null);
+      toast.success('Đã chia sẻ bài viết lên bảng tin cá nhân!');
     } catch (err) {
       const message = isApiError(err) ? err.message : 'Không thể chia sẻ bài viết lúc này.';
       toast.error(message);
     }
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!shareTargetPostId) return;
+    const shareUrl = `${window.location.origin}${getClientPostDetailPath(shareTargetPostId)}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+      toast.success('Đã sao chép liên kết bài viết!');
+    } catch {
+      toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+    }
+  };
+
+  const handleOpenSharesModal = (postId: string) => {
+    setSharesModalState({ postId, page: 1 });
+  };
+
+  const handleCloseSharesModal = () => {
+    setSharesModalState(null);
+  };
+
+  const handleChangeSharesPage = (page: number) => {
+    setSharesModalState((prev) => (prev ? { ...prev, page } : null));
+  };
+
+  const handleRetryShares = () => {
+    void postSharesQuery.refetch();
   };
 
   const handleHidePost = async (postId: string) => {
@@ -1146,6 +1233,13 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     detailPostId,
     detailPost,
     editingPost,
+    shareTargetPost,
+    isSharingPost: sharePostMutation.isPending,
+    sharesModalPostId: sharesModalState?.postId ?? null,
+    sharesModalPost,
+    sharesData: postSharesQuery.data,
+    isSharesLoading: postSharesQuery.isLoading || postSharesQuery.isFetching,
+    isSharesError: postSharesQuery.isError,
     reactionsPopover,
     reactionsModalPost,
     reactionsModalTarget,
@@ -1193,6 +1287,13 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     handleChangeReactionsFilter,
     handleToggleBookmark,
     handleSharePost,
+    handleCloseShareModal,
+    handleShareToFeed,
+    handleCopyShareLink,
+    handleOpenSharesModal,
+    handleCloseSharesModal,
+    handleChangeSharesPage,
+    handleRetryShares,
     handleHidePost,
     handleUndoHidePost,
     handleCopyPostLink,

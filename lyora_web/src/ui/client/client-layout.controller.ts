@@ -246,12 +246,16 @@ export function useClientLayoutController() {
           notificationType === "POST_REACTED" ||
           notificationType === "POST_COMMENTED" ||
           notificationType === "COMMENT_REPLIED" ||
-          notificationType === "COMMENT_REACTED"
+          notificationType === "COMMENT_REACTED" ||
+          notificationType === "POST_SHARED"
         ) {
           void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
           void queryClient.invalidateQueries({ queryKey: postKeys.details() });
           void queryClient.invalidateQueries({
             queryKey: [...postKeys.all, "comment-reactions"],
+          });
+          void queryClient.invalidateQueries({
+            queryKey: [...postKeys.all, "shares"],
           });
           const matchedPostId = notificationTargetPath?.match(
             /^\/posts?\/([^/?#]+)/,
