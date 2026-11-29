@@ -58,6 +58,16 @@ export interface IPostService {
     postId: string,
     params: PostReactionsQueryParams,
   ): Promise<PaginatedPostReactionsResult>;
+  reactComment(
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ): Promise<PostComment>;
+  getCommentReactions(
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams,
+  ): Promise<PaginatedPostReactionsResult>;
   getPostShares(
     postId: string,
     params: PostSharesQueryParams,
@@ -70,6 +80,7 @@ export interface IPostService {
     postId: string,
     content: string,
     media?: PostMediaItem | null,
+    parentId?: string | null,
   ): Promise<PostComment>;
   getAdminPostStatistics(): Promise<AdminPostStatistics>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<PaginatedAdminPostsResult>;
@@ -275,6 +286,50 @@ export class PostService implements IPostService {
     };
   }
 
+  async reactComment(
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ): Promise<PostComment> {
+    const response = await this.repository.reactComment(
+      postId,
+      commentId,
+      reactionType,
+    );
+    return response.data;
+  }
+
+  async getCommentReactions(
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams,
+  ): Promise<PaginatedPostReactionsResult> {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 6;
+    const response = await this.repository.getCommentReactions(postId, commentId, {
+      ...params,
+      page,
+      limit,
+    });
+    const items = response.data ?? [];
+    const breakdown = createEmptyBreakdown();
+    for (const item of items) {
+      breakdown[item.reactionType] = (breakdown[item.reactionType] ?? 0) + 1;
+    }
+    return {
+      items,
+      meta: response.meta ?? {
+        page,
+        limit,
+        totalItems: items.length,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPrevPage: page > 1,
+      },
+      breakdown,
+    };
+  }
+
   async getPostShares(
     postId: string,
     params: PostSharesQueryParams,
@@ -324,8 +379,14 @@ export class PostService implements IPostService {
     postId: string,
     content: string,
     media?: PostMediaItem | null,
+    parentId?: string | null,
   ): Promise<PostComment> {
-    const response = await this.repository.addComment(postId, content, media);
+    const response = await this.repository.addComment(
+      postId,
+      content,
+      media,
+      parentId,
+    );
     return response.data;
   }
 

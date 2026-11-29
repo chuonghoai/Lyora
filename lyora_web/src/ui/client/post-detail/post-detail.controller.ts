@@ -5,15 +5,18 @@ import { useAcceptedFriendsQuery } from '@/features/friends';
 import {
   createCommentSchema,
   useBookmarkPostMutation,
+  useCommentReactionsQuery,
   useCreateCommentMutation,
   useCreatePostAppealMutation,
   useInfinitePostCommentsQuery,
   usePostDetailQuery,
   usePostReactionsQuery,
+  useReactCommentMutation,
   useReactPostMutation,
   useSharePostMutation,
   useUploadPostMediaMutation,
   type Post,
+  type PostComment,
   type PostMediaItem,
   type PostMediaType,
   type ReactionType,
@@ -27,7 +30,9 @@ import type {
   FriendContactItem,
   MediaLightboxState,
   ReactionsPopoverState,
+  ReplyingCommentTarget,
 } from '../home/post-feed.controller';
+import type { ReactionsModalTarget } from '../home/PostReactionsModal';
 
 export function useClientPostDetailController() {
   const { postId } = useParams<{ postId: string }>();
@@ -45,6 +50,7 @@ export function useClientPostDetailController() {
   const friendsQuery = useAcceptedFriendsQuery();
 
   const reactPostMutation = useReactPostMutation();
+  const reactCommentMutation = useReactCommentMutation();
   const bookmarkPostMutation = useBookmarkPostMutation();
   const sharePostMutation = useSharePostMutation();
   const createCommentMutation = useCreateCommentMutation();
@@ -54,6 +60,8 @@ export function useClientPostDetailController() {
   const [commentDraft, setCommentDraft] = useState('');
   const [commentMedia, setCommentMedia] = useState<PostMediaItem | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
+  const [replyingComment, setReplyingComment] =
+    useState<ReplyingCommentTarget | null>(null);
   const commentPendingFileRef = useRef<File | null>(null);
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
 
@@ -63,14 +71,28 @@ export function useClientPostDetailController() {
   const [appealTargetPost, setAppealTargetPost] = useState<Post | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
 
-  const reactionsQuery = usePostReactionsQuery(
-    reactionsPopover?.postId ?? null,
+  const postReactionsQuery = usePostReactionsQuery(
+    reactionsPopover && !reactionsPopover.commentId
+      ? reactionsPopover.postId
+      : null,
     {
       page: reactionsPopover?.page ?? 1,
       limit: 8,
       reactionType: reactionsPopover?.reactionType,
     },
   );
+  const commentReactionsQuery = useCommentReactionsQuery(
+    reactionsPopover?.commentId ? reactionsPopover.postId : null,
+    reactionsPopover?.commentId ?? null,
+    {
+      page: reactionsPopover?.page ?? 1,
+      limit: 8,
+      reactionType: reactionsPopover?.reactionType,
+    },
+  );
+  const activeReactionsQuery = reactionsPopover?.commentId
+    ? commentReactionsQuery
+    : postReactionsQuery;
 
   useEffect(() => {
     const urls = createdBlobUrlsRef.current;
@@ -118,10 +140,15 @@ export function useClientPostDetailController() {
   }, [post?.moderationStatus]);
 
   useEffect(() => {
+    setReplyingComment(null);
+  }, [normalizedPostId]);
+
+  useEffect(() => {
     if (isPostNotFound) {
       setAppealTargetPost(null);
       setReactionsPopover(null);
       setLightbox(null);
+      setReplyingComment(null);
     }
   }, [isPostNotFound]);
 
@@ -141,6 +168,31 @@ export function useClientPostDetailController() {
     [commentsQuery.data],
   );
   const totalRootComments = commentsQuery.data?.pages[0]?.meta.totalItems ?? 0;
+
+  const reactionsModalTarget = useMemo<ReactionsModalTarget | null>(() => {
+    if (!reactionsPopover || !post) return null;
+    if (reactionsPopover.commentId) {
+      const comment = comments.find((c) => c.id === reactionsPopover.commentId);
+      if (!comment) return null;
+      return {
+        kind: 'COMMENT',
+        reactionCount: comment.reactionCount ?? 0,
+        reactionBreakdown: comment.reactionBreakdown ?? {
+          LIKE: 0,
+          LOVE: 0,
+          HAHA: 0,
+          WOW: 0,
+          SAD: 0,
+          ANGRY: 0,
+        },
+      };
+    }
+    return {
+      kind: 'POST',
+      reactionCount: post.reactionCount,
+      reactionBreakdown: post.reactionBreakdown,
+    };
+  }, [reactionsPopover, post, comments]);
 
   const isOwnPost = Boolean(
     post &&
@@ -206,6 +258,26 @@ export function useClientPostDetailController() {
     } catch (err) {
       toast.error(
         isApiError(err) ? err.message : 'Không thể bày tỏ cảm xúc lúc này.',
+      );
+    }
+  };
+
+  const handleReactComment = async (
+    commentId: string,
+    reactionType: ReactionType,
+  ) => {
+    if (!post) return;
+    try {
+      await reactCommentMutation.mutateAsync({
+        postId: post.id,
+        commentId,
+        reactionType,
+      });
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể bày tỏ cảm xúc với bình luận lúc này.',
       );
     }
   };
@@ -318,6 +390,7 @@ export function useClientPostDetailController() {
         postId: post.id,
         content: parsed.data.content,
         media: uploadedMedia,
+        parentId: replyingComment?.rootCommentId ?? null,
       });
 
       if (commentMedia?.url.startsWith('blob:')) {
@@ -327,6 +400,7 @@ export function useClientPostDetailController() {
       commentPendingFileRef.current = null;
       setCommentDraft('');
       setCommentMedia(null);
+      setReplyingComment(null);
       setCommentError(null);
     } catch (err) {
       toast.error(
@@ -338,6 +412,21 @@ export function useClientPostDetailController() {
   const handleFocusCommentInput = () => {
     const el = document.getElementById('client-post-detail-comment-input');
     el?.focus();
+  };
+
+  const handleStartReplyComment = (comment: PostComment) => {
+    setReplyingComment({
+      commentId: comment.id,
+      rootCommentId: comment.parentId ?? comment.id,
+      authorName: comment.author.fullName,
+    });
+    window.setTimeout(() => {
+      document.getElementById('client-post-detail-comment-input')?.focus();
+    }, 0);
+  };
+
+  const handleCancelReplyComment = () => {
+    setReplyingComment(null);
   };
 
   const handleLoadMoreComments = useCallback(() => {
@@ -384,6 +473,16 @@ export function useClientPostDetailController() {
     setReactionsPopover({ postId: post.id, page: 1, reactionType: undefined });
   };
 
+  const handleOpenCommentReactionsModal = (commentId: string) => {
+    if (!post) return;
+    setReactionsPopover({
+      postId: post.id,
+      commentId,
+      page: 1,
+      reactionType: undefined,
+    });
+  };
+
   const handleCloseReactionsModal = () => {
     setReactionsPopover(null);
   };
@@ -399,7 +498,7 @@ export function useClientPostDetailController() {
   };
 
   const handleRetryReactions = () => {
-    void reactionsQuery.refetch();
+    void activeReactionsQuery.refetch();
   };
 
   const handleOpenEditPost = () => {
@@ -454,14 +553,17 @@ export function useClientPostDetailController() {
     commentDraft,
     commentMedia,
     commentError,
+    replyingComment,
     isSubmittingComment:
       createCommentMutation.isPending || uploadMediaMutation.isPending,
     friends,
     reactionsPopover,
     reactionsModalPost: post,
-    reactionsData: reactionsQuery.data ?? null,
-    isReactionsLoading: reactionsQuery.isLoading || reactionsQuery.isFetching,
-    isReactionsError: reactionsQuery.isError,
+    reactionsModalTarget,
+    reactionsData: activeReactionsQuery.data ?? null,
+    isReactionsLoading:
+      activeReactionsQuery.isLoading || activeReactionsQuery.isFetching,
+    isReactionsError: activeReactionsQuery.isError,
     lightbox,
     editingPost,
     appealTargetPost,
@@ -477,6 +579,7 @@ export function useClientPostDetailController() {
     handleToggleAppealsExpanded,
     handleCopyPostLink,
     handleReactPost,
+    handleReactComment,
     handleToggleBookmark,
     handleSharePost,
     handleCommentDraftChange,
@@ -484,10 +587,13 @@ export function useClientPostDetailController() {
     handleRemoveCommentMedia,
     handleSubmitComment,
     handleFocusCommentInput,
+    handleStartReplyComment,
+    handleCancelReplyComment,
     handleOpenAppealModal,
     handleCloseAppealModal,
     handleSubmitPostAppeal,
     handleOpenReactionsModal,
+    handleOpenCommentReactionsModal,
     handleCloseReactionsModal,
     handleChangeReactionsFilter,
     handleChangeReactionsPage,

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AppImage, formatDateTime, formatRelativeTime } from '@/core';
 import {
@@ -6,6 +6,7 @@ import {
   getTopReactions,
   REACTION_OPTIONS,
   type Post,
+  type PostComment,
 } from '@/features/posts';
 import {
   CloseIcon,
@@ -23,6 +24,7 @@ import {
   PostAvatarChip,
   PostVisibilityBadge,
 } from '../home/PostCard';
+import { CommentReactionControl } from '../home/CommentReactionControl';
 import {
   extractPostAuxiliaryMedia,
   type VideosController,
@@ -34,6 +36,90 @@ export interface VideoCompanionPanelProps {
 }
 
 const CAPTION_COLLAPSE_LENGTH = 200;
+
+const VideoCommentRow: React.FC<{
+  postId: string;
+  comment: PostComment;
+  isReply?: boolean;
+  controller: VideosController;
+}> = ({ postId, comment, isReply = false, controller }) => (
+  <div className="flex items-start gap-2">
+    <button
+      type="button"
+      onClick={() => controller.handleOpenUserProfile(comment.author.id)}
+      aria-label={`Xem hồ sơ của ${comment.author.fullName}`}
+      className="mt-0.5 shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+    >
+      <PostAvatarChip
+        name={comment.author.fullName}
+        avatarUrl={comment.author.avatarUrl}
+        sizeClass={isReply ? 'h-6 w-6 text-[10px]' : 'h-7 w-7 text-[11px]'}
+      />
+    </button>
+    <div className="min-w-0 flex-1">
+      <div className="inline-block max-w-full rounded-2xl border border-border bg-card px-3 py-1.5">
+        <button
+          type="button"
+          onClick={() => controller.handleOpenUserProfile(comment.author.id)}
+          className="text-xs font-semibold text-foreground hover:text-primary hover:underline cursor-pointer text-left block"
+        >
+          {comment.author.fullName}
+        </button>
+        {comment.content && (
+          <p className="text-xs sm:text-sm text-foreground break-words mt-0.5">
+            {comment.content}
+          </p>
+        )}
+        {comment.media && (
+          <div className="mt-1.5">
+            {comment.media.type === 'IMAGE' ? (
+              <button
+                type="button"
+                onClick={() => controller.handleOpenLightbox([comment.media!], 0)}
+                className="block overflow-hidden rounded-lg border border-border cursor-pointer"
+              >
+                <AppImage
+                  src={comment.media.url}
+                  alt={comment.media.alt || 'Ảnh bình luận'}
+                  className="max-h-36 w-auto max-w-full rounded-none object-cover"
+                />
+              </button>
+            ) : (
+              <video
+                src={comment.media.url}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-40 w-auto max-w-full rounded-lg border border-border bg-foreground/5"
+              />
+            )}
+          </div>
+        )}
+      </div>
+      <div className="px-2 mt-0.5 flex flex-wrap items-center gap-2.5 text-[11px] text-muted">
+        <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)}>
+          {formatRelativeTime(comment.createdAt)}
+        </time>
+        <CommentReactionControl
+          comment={comment}
+          onReact={(reactionType) =>
+            void controller.handleReactComment(postId, comment.id, reactionType)
+          }
+          onOpenReactions={() =>
+            controller.handleOpenCommentReactionsModal(postId, comment.id)
+          }
+        />
+        <button
+          type="button"
+          onClick={() => controller.handleStartReplyComment(postId, comment)}
+          className="font-semibold text-muted hover:text-primary hover:underline cursor-pointer"
+        >
+          Trả lời
+        </button>
+      </div>
+    </div>
+  </div>
+);
 
 export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
   post,
@@ -65,7 +151,29 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
   const commentDraft = controller.commentDrafts[post.id] ?? '';
   const commentMedia = controller.commentMediaDrafts[post.id] ?? null;
   const commentError = controller.commentErrors[post.id];
+  const replyingTarget = controller.replyingComments[post.id] ?? null;
   const isMobileCommentsOpen = Boolean(controller.mobileCommentsOpenMap[post.id]);
+
+  const { rootComments, repliesByParentId } = useMemo(() => {
+    const ids = new Set(post.comments.map((c) => c.id));
+    const replyMap = new Map<string, PostComment[]>();
+    const roots: PostComment[] = [];
+
+    for (const comment of post.comments) {
+      if (
+        comment.parentId &&
+        ids.has(comment.parentId) &&
+        comment.parentId !== comment.id
+      ) {
+        const list = replyMap.get(comment.parentId) ?? [];
+        list.push(comment);
+        replyMap.set(comment.parentId, list);
+      } else {
+        roots.push(comment);
+      }
+    }
+    return { rootComments: roots, repliesByParentId: replyMap };
+  }, [post.comments]);
 
   useEffect(() => {
     return () => {
@@ -334,68 +442,31 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
             </div>
           ) : (
             <ul className="space-y-2.5">
-              {post.comments.map((comment) => (
-                <li key={comment.id} className="flex items-start gap-2">
-                  <button
-                    type="button"
-                    onClick={() => controller.handleOpenUserProfile(comment.author.id)}
-                    aria-label={`Xem hồ sơ của ${comment.author.fullName}`}
-                    className="mt-0.5 shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                  >
-                    <PostAvatarChip
-                      name={comment.author.fullName}
-                      avatarUrl={comment.author.avatarUrl}
-                      sizeClass="h-7 w-7 text-[11px]"
+              {rootComments.map((root) => {
+                const replies = repliesByParentId.get(root.id) ?? [];
+                return (
+                  <li key={root.id} className="space-y-2">
+                    <VideoCommentRow
+                      postId={post.id}
+                      comment={root}
+                      controller={controller}
                     />
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <div className="inline-block max-w-full rounded-2xl border border-border bg-card px-3 py-1.5">
-                      <button
-                        type="button"
-                        onClick={() => controller.handleOpenUserProfile(comment.author.id)}
-                        className="text-xs font-semibold text-foreground hover:text-primary hover:underline cursor-pointer text-left block"
-                      >
-                        {comment.author.fullName}
-                      </button>
-                      {comment.content && (
-                        <p className="text-xs sm:text-sm text-foreground break-words mt-0.5">
-                          {comment.content}
-                        </p>
-                      )}
-                      {comment.media && (
-                        <div className="mt-1.5">
-                          {comment.media.type === 'IMAGE' ? (
-                            <button
-                              type="button"
-                              onClick={() => controller.handleOpenLightbox([comment.media!], 0)}
-                              className="block overflow-hidden rounded-lg border border-border cursor-pointer"
-                            >
-                              <AppImage
-                                src={comment.media.url}
-                                alt={comment.media.alt || 'Ảnh bình luận'}
-                                className="max-h-36 w-auto max-w-full rounded-none object-cover"
-                              />
-                            </button>
-                          ) : (
-                            <video
-                              src={comment.media.url}
-                              controls
-                              playsInline
-                              preload="metadata"
-                              className="max-h-40 w-auto max-w-full rounded-lg border border-border bg-foreground/5"
-                            />
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="px-2 mt-0.5 text-[11px] text-muted">
-                      <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)}>
-                        {formatRelativeTime(comment.createdAt)}
-                      </time>
-                    </div>
-                  </div>
-                </li>
-              ))}
+                    {replies.length > 0 && (
+                      <div className="ml-5 border-l-2 border-border pl-2.5 space-y-2">
+                        {replies.map((reply) => (
+                          <VideoCommentRow
+                            key={reply.id}
+                            postId={post.id}
+                            comment={reply}
+                            isReply
+                            controller={controller}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -412,6 +483,25 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
               sizeClass="h-8 w-8 text-xs mt-0.5"
             />
             <div className="flex-1 min-w-0 space-y-1.5">
+              {replyingTarget && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-secondary-strong/60 bg-secondary/50 px-2.5 py-1 text-xs text-foreground">
+                  <span className="truncate">
+                    Đang trả lời{' '}
+                    <strong className="font-semibold text-primary-active">
+                      {replyingTarget.authorName}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => controller.handleCancelReplyComment(post.id)}
+                    aria-label="Hủy trả lời bình luận"
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground cursor-pointer transition-colors"
+                  >
+                    <CloseIcon className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
               {commentMedia && (
                 <div className="relative inline-flex items-center gap-2 rounded-xl border border-border bg-background p-1.5 pr-7">
                   {commentMedia.type === 'IMAGE' ? (

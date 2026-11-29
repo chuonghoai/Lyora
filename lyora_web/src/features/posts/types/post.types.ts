@@ -35,6 +35,9 @@ export interface PostComment {
   author: PostAuthor;
   content: string;
   media?: PostMediaItem | null;
+  reactionCount?: number;
+  reactionBreakdown?: ReactionBreakdown;
+  userReaction?: ReactionType | null;
   createdAt: string;
 }
 
@@ -139,10 +142,17 @@ export interface ReactPostPayload {
   reactionType: ReactionType;
 }
 
+export interface ReactCommentPayload {
+  postId: string;
+  commentId: string;
+  reactionType: ReactionType;
+}
+
 export interface CreateCommentPayload {
   postId: string;
   content: string;
   media?: PostMediaItem | null;
+  parentId?: string | null;
 }
 
 export interface PostReactionUser {

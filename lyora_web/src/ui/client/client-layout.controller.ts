@@ -224,12 +224,53 @@ export function useClientLayoutController() {
             ? event.payload.title
             : null;
 
+        const notificationTargetPath =
+          event &&
+          typeof event === "object" &&
+          "payload" in event &&
+          event.payload &&
+          typeof event.payload === "object" &&
+          "targetPath" in event.payload &&
+          typeof event.payload.targetPath === "string"
+            ? event.payload.targetPath
+            : null;
+
         if (
           !notificationType ||
           notificationType === "FRIEND_REQUEST" ||
           notificationType === "FRIEND_REQUEST_ACCEPTED"
         ) {
           refreshFriendLists();
+        }
+        if (
+          notificationType === "POST_REACTED" ||
+          notificationType === "POST_COMMENTED" ||
+          notificationType === "COMMENT_REPLIED" ||
+          notificationType === "COMMENT_REACTED"
+        ) {
+          void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+          void queryClient.invalidateQueries({ queryKey: postKeys.details() });
+          void queryClient.invalidateQueries({
+            queryKey: [...postKeys.all, "comment-reactions"],
+          });
+          const matchedPostId = notificationTargetPath?.match(
+            /^\/posts?\/([^/?#]+)/,
+          )?.[1];
+          if (matchedPostId) {
+            void queryClient.invalidateQueries({
+              queryKey: postKeys.comments(matchedPostId),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: postKeys.reactionsForPost(matchedPostId),
+            });
+          } else {
+            void queryClient.invalidateQueries({
+              queryKey: [...postKeys.all, "comments"],
+            });
+            void queryClient.invalidateQueries({
+              queryKey: [...postKeys.all, "reactions"],
+            });
+          }
         }
         if (
           notificationType === "POST_HIDDEN" ||

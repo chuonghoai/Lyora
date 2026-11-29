@@ -2,10 +2,20 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/core';
-import { getReactionMeta, REACTION_OPTIONS } from '@/features/posts';
+import {
+  getReactionMeta,
+  REACTION_OPTIONS,
+  type ReactionBreakdown,
+} from '@/features/posts';
 import type { PostFeedController } from './post-feed.controller';
 import { ChatBubbleOutlineIcon, CloseIcon, ReactionIcon } from './ClientIcons';
 import { PostAvatarChip } from './PostCard';
+
+export interface ReactionsModalTarget {
+  kind: 'POST' | 'COMMENT';
+  reactionCount: number;
+  reactionBreakdown: ReactionBreakdown;
+}
 
 export interface PostReactionsModalProps {
   controller: Pick<
@@ -23,24 +33,37 @@ export interface PostReactionsModalProps {
     | 'handleRetryReactions'
     | 'handleOpenUserProfile'
     | 'handleOpenChatWithFriend'
-  >;
+  > & {
+    reactionsModalTarget?: ReactionsModalTarget | null;
+  };
 }
 
 export const PostReactionsModal: React.FC<PostReactionsModalProps> = ({ controller }) => {
-  const post = controller.reactionsModalPost;
+  const target: ReactionsModalTarget | null =
+    controller.reactionsModalTarget ??
+    (controller.reactionsModalPost
+      ? {
+          kind: 'POST',
+          reactionCount: controller.reactionsModalPost.reactionCount,
+          reactionBreakdown: controller.reactionsModalPost.reactionBreakdown,
+        }
+      : null);
   const modalState = controller.reactionsPopover;
 
-  if (!post || !modalState || typeof document === 'undefined') {
+  if (!target || !modalState || typeof document === 'undefined') {
     return null;
   }
 
+  const isCommentTarget = target.kind === 'COMMENT';
   const activeFilterType = modalState.reactionType;
   const reactionsData = controller.reactionsData;
 
   const sortedReactionTabs = REACTION_OPTIONS.filter(
-    (opt) => (post.reactionBreakdown[opt.type] ?? 0) > 0,
+    (opt) => (target.reactionBreakdown[opt.type] ?? 0) > 0,
   ).sort(
-    (a, b) => (post.reactionBreakdown[b.type] ?? 0) - (post.reactionBreakdown[a.type] ?? 0),
+    (a, b) =>
+      (target.reactionBreakdown[b.type] ?? 0) -
+      (target.reactionBreakdown[a.type] ?? 0),
   );
 
   const friendIds = new Set(controller.friends.map((friend) => friend.id));
@@ -49,7 +72,11 @@ export const PostReactionsModal: React.FC<PostReactionsModalProps> = ({ controll
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Thông số lượt thích và cảm xúc bài viết"
+      aria-label={
+        isCommentTarget
+          ? 'Thông số cảm xúc bình luận'
+          : 'Thông số lượt thích và cảm xúc bài viết'
+      }
       onClick={controller.handleCloseReactionsModal}
       className="fixed inset-0 z-[55] bg-foreground/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4"
     >
@@ -61,10 +88,10 @@ export const PostReactionsModal: React.FC<PostReactionsModalProps> = ({ controll
         <header className="shrink-0 flex items-center justify-between px-4 sm:px-5 pt-3.5 pb-2">
           <div className="flex items-center gap-2 min-w-0">
             <h2 className="text-base sm:text-lg font-bold text-foreground truncate">
-              Lượt thích &amp; cảm xúc
+              {isCommentTarget ? 'Cảm xúc bình luận' : 'Lượt thích & cảm xúc'}
             </h2>
             <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold text-primary-active tabular-nums">
-              {post.reactionCount}
+              {target.reactionCount}
             </span>
           </div>
 
@@ -96,7 +123,7 @@ export const PostReactionsModal: React.FC<PostReactionsModalProps> = ({ controll
             }`}
           >
             <span>Tất cả</span>
-            <span className="tabular-nums text-xs">({post.reactionCount})</span>
+            <span className="tabular-nums text-xs">({target.reactionCount})</span>
           </button>
 
           {sortedReactionTabs.map((opt) => (
@@ -113,7 +140,9 @@ export const PostReactionsModal: React.FC<PostReactionsModalProps> = ({ controll
               }`}
             >
               <ReactionIcon type={opt.type} className="w-5 h-5" />
-              <span className="tabular-nums">{post.reactionBreakdown[opt.type]}</span>
+              <span className="tabular-nums">
+                {target.reactionBreakdown[opt.type]}
+              </span>
             </button>
           ))}
         </div>

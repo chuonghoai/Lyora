@@ -12,8 +12,18 @@ export const postKeys = {
   list: (filters: Omit<PostsQueryParams, 'page'> = {}) =>
     [...postKeys.lists(), filters] as const,
   friends: () => [...postKeys.all, 'friends'] as const,
+  reactionsForPost: (postId: string) =>
+    [...postKeys.all, 'reactions', postId] as const,
   reactions: (postId: string, params: PostReactionsQueryParams = {}) =>
-    [...postKeys.all, 'reactions', postId, params] as const,
+    [...postKeys.reactionsForPost(postId), params] as const,
+  commentReactionsForComment: (postId: string, commentId: string) =>
+    [...postKeys.all, 'comment-reactions', postId, commentId] as const,
+  commentReactions: (
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams = {},
+  ) =>
+    [...postKeys.commentReactionsForComment(postId, commentId), params] as const,
   shares: (postId: string, params: PostSharesQueryParams = {}) =>
     [...postKeys.all, 'shares', postId, params] as const,
   comments: (postId: string) => [...postKeys.all, 'comments', postId] as const,

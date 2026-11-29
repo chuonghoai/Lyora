@@ -52,6 +52,16 @@ export interface IPostRepository {
     postId: string,
     params: PostReactionsQueryParams,
   ): Promise<ApiResponse<PostReactionUser[]>>;
+  reactComment(
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ): Promise<ApiResponse<PostComment>>;
+  getCommentReactions(
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams,
+  ): Promise<ApiResponse<PostReactionUser[]>>;
   getPostShares(
     postId: string,
     params: PostSharesQueryParams,
@@ -64,6 +74,7 @@ export interface IPostRepository {
     postId: string,
     content: string,
     media?: PostMediaItem | null,
+    parentId?: string | null,
   ): Promise<ApiResponse<PostComment>>;
   getAdminPostStatistics(): Promise<ApiResponse<AdminPostStatistics>>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<ApiResponse<AdminPostItem[]>>;
@@ -225,6 +236,28 @@ export class PostRepository implements IPostRepository {
     );
   }
 
+  async reactComment(
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ): Promise<ApiResponse<PostComment>> {
+    return apiClient.post<ApiResponse<PostComment>, ApiResponse<PostComment>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments/${commentId}/reactions`,
+      { reactionType },
+    );
+  }
+
+  async getCommentReactions(
+    postId: string,
+    commentId: string,
+    params: PostReactionsQueryParams,
+  ): Promise<ApiResponse<PostReactionUser[]>> {
+    return apiClient.get<ApiResponse<PostReactionUser[]>, ApiResponse<PostReactionUser[]>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments/${commentId}/reactions`,
+      { params },
+    );
+  }
+
   async getPostShares(
     postId: string,
     params: PostSharesQueryParams,
@@ -263,10 +296,15 @@ export class PostRepository implements IPostRepository {
     postId: string,
     content: string,
     media?: PostMediaItem | null,
+    parentId?: string | null,
   ): Promise<ApiResponse<PostComment>> {
     return apiClient.post<ApiResponse<PostComment>, ApiResponse<PostComment>>(
       `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments`,
-      { content, ...(media ? { media } : {}) },
+      {
+        content,
+        ...(media ? { media } : {}),
+        ...(parentId ? { parentId } : {}),
+      },
     );
   }
 

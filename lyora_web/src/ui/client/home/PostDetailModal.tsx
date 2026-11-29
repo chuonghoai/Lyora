@@ -190,7 +190,9 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
               </p>
             ) : (
               <PostCommentsList
+                postId={post.id}
                 comments={post.comments}
+                inputSuffix="modal"
                 controller={controller}
                 onInspectViolation={setViolationModalTarget}
               />

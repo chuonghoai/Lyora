@@ -99,6 +99,65 @@ export function getTopReactions(breakdown: ReactionBreakdown, limit: number = 3)
     .slice(0, limit);
 }
 
+export interface OptimisticReactionState {
+  reactionCount: number;
+  reactionBreakdown: ReactionBreakdown;
+  userReaction: ReactionType | null;
+}
+
+export function createEmptyReactionBreakdown(): ReactionBreakdown {
+  return {
+    LIKE: 0,
+    LOVE: 0,
+    HAHA: 0,
+    WOW: 0,
+    SAD: 0,
+    ANGRY: 0,
+  };
+}
+
+export function applyOptimisticReaction(
+  current: {
+    reactionCount?: number;
+    reactionBreakdown?: ReactionBreakdown;
+    userReaction?: ReactionType | null;
+  },
+  nextReactionType: ReactionType,
+): OptimisticReactionState {
+  const breakdown: ReactionBreakdown = {
+    ...createEmptyReactionBreakdown(),
+    ...(current.reactionBreakdown ?? {}),
+  };
+  const prevReaction = current.userReaction ?? null;
+  const prevCount = current.reactionCount ?? 0;
+
+  if (prevReaction === nextReactionType) {
+    breakdown[nextReactionType] = Math.max(0, (breakdown[nextReactionType] ?? 0) - 1);
+    return {
+      reactionCount: Math.max(0, prevCount - 1),
+      reactionBreakdown: breakdown,
+      userReaction: null,
+    };
+  }
+
+  if (prevReaction !== null) {
+    breakdown[prevReaction] = Math.max(0, (breakdown[prevReaction] ?? 0) - 1);
+    breakdown[nextReactionType] = (breakdown[nextReactionType] ?? 0) + 1;
+    return {
+      reactionCount: Math.max(1, prevCount),
+      reactionBreakdown: breakdown,
+      userReaction: nextReactionType,
+    };
+  }
+
+  breakdown[nextReactionType] = (breakdown[nextReactionType] ?? 0) + 1;
+  return {
+    reactionCount: prevCount + 1,
+    reactionBreakdown: breakdown,
+    userReaction: nextReactionType,
+  };
+}
+
 export interface PostSuggestionToneOption {
   value: PostSuggestionTone;
   label: string;

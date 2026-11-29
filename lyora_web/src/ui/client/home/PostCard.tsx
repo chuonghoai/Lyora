@@ -19,10 +19,12 @@ import {
   getTopReactions,
   REACTION_OPTIONS,
   type Post,
+  type PostComment,
   type PostMediaItem,
   type PostVisibility,
 } from '@/features/posts';
 import type { PostFeedController } from './post-feed.controller';
+import { CommentReactionControl } from './CommentReactionControl';
 import {
   BookmarkIcon,
   CloseIcon,
@@ -628,6 +630,7 @@ export const PostCommentForm: React.FC<{
   const commentDraft = controller.commentDrafts[postId] ?? '';
   const commentMedia = controller.commentMediaDrafts[postId] ?? null;
   const commentError = controller.commentErrors[postId];
+  const replyingTarget = controller.replyingComments[postId] ?? null;
 
   return (
     <form
@@ -640,6 +643,25 @@ export const PostCommentForm: React.FC<{
         sizeClass="h-8 w-8 text-xs mt-0.5"
       />
       <div className="flex-1 min-w-0 space-y-2">
+        {replyingTarget && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-secondary-strong/60 bg-secondary/50 px-3 py-1.5 text-xs text-foreground">
+            <span className="truncate">
+              Đang trả lời{' '}
+              <strong className="font-semibold text-primary-active">
+                {replyingTarget.authorName}
+              </strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => controller.handleCancelReplyComment(postId)}
+              aria-label="Hủy trả lời bình luận"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground cursor-pointer transition-colors"
+            >
+              <CloseIcon className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+
         {commentMedia && (
           <div className="relative inline-flex items-center gap-2 rounded-xl border border-border bg-card p-1.5 pr-7 shadow-sm">
             {commentMedia.type === 'IMAGE' ? (
@@ -736,97 +758,186 @@ export const PostCommentForm: React.FC<{
   );
 };
 
-export const PostCommentsList: React.FC<{
-  comments: Post['comments'];
+function groupPostComments(comments: PostComment[]): {
+  rootComments: PostComment[];
+  repliesByParentId: Map<string, PostComment[]>;
+} {
+  const commentIds = new Set(comments.map((c) => c.id));
+  const repliesByParentId = new Map<string, PostComment[]>();
+  const rootComments: PostComment[] = [];
+
+  for (const comment of comments) {
+    if (
+      comment.parentId &&
+      commentIds.has(comment.parentId) &&
+      comment.parentId !== comment.id
+    ) {
+      const list = repliesByParentId.get(comment.parentId) ?? [];
+      list.push(comment);
+      repliesByParentId.set(comment.parentId, list);
+    } else {
+      rootComments.push(comment);
+    }
+  }
+
+  return { rootComments, repliesByParentId };
+}
+
+const PostCommentItemRow: React.FC<{
+  postId: string;
+  comment: PostComment;
+  isReply?: boolean;
+  inputSuffix: 'feed' | 'modal';
   controller: PostFeedController;
   onInspectViolation?: (target: ViolationModalTarget) => void;
-}> = ({ comments, controller, onInspectViolation }) => {
-  if (comments.length === 0) return null;
-
-  return (
-    <ul className="space-y-2.5">
-      {comments.map((comment) => (
-        <li key={comment.id} className="flex items-start gap-2.5">
-          <div className="relative mt-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => controller.handleOpenUserProfile(comment.author.id)}
-              aria-label={`Xem hồ sơ của ${comment.author.fullName}`}
-              className="block rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              <PostAvatarChip
-                name={comment.author.fullName}
-                avatarUrl={comment.author.avatarUrl}
-                avatarViolation={comment.author.avatarViolation}
-                sizeClass="h-8 w-8 text-xs"
-              />
-            </button>
-            {comment.author.avatarViolation && onInspectViolation && (
-              <AvatarViolationButton
-                size="sm"
-                onClick={() =>
-                  onInspectViolation({
-                    kind: 'AVATAR',
-                    subjectName: comment.author.fullName,
-                    reason: comment.author.avatarViolation!.reason,
-                    flaggedAt: comment.author.avatarViolation!.flaggedAt,
-                    evidenceUrl:
-                      comment.author.avatarViolation!.evidenceUrl ??
-                      comment.author.avatarUrl ??
-                      null,
-                  })
-                }
+}> = ({
+  postId,
+  comment,
+  isReply = false,
+  inputSuffix,
+  controller,
+  onInspectViolation,
+}) => (
+  <div className="flex items-start gap-2.5">
+    <div className="relative mt-0.5 shrink-0">
+      <button
+        type="button"
+        onClick={() => controller.handleOpenUserProfile(comment.author.id)}
+        aria-label={`Xem hồ sơ của ${comment.author.fullName}`}
+        className="block rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        <PostAvatarChip
+          name={comment.author.fullName}
+          avatarUrl={comment.author.avatarUrl}
+          avatarViolation={comment.author.avatarViolation}
+          sizeClass={isReply ? 'h-7 w-7 text-[11px]' : 'h-8 w-8 text-xs'}
+        />
+      </button>
+      {comment.author.avatarViolation && onInspectViolation && (
+        <AvatarViolationButton
+          size="sm"
+          onClick={() =>
+            onInspectViolation({
+              kind: 'AVATAR',
+              subjectName: comment.author.fullName,
+              reason: comment.author.avatarViolation!.reason,
+              flaggedAt: comment.author.avatarViolation!.flaggedAt,
+              evidenceUrl:
+                comment.author.avatarViolation!.evidenceUrl ??
+                comment.author.avatarUrl ??
+                null,
+            })
+          }
+        />
+      )}
+    </div>
+    <div className="min-w-0 flex-1">
+      <div className="inline-block max-w-full rounded-2xl bg-card border border-border px-3.5 py-2">
+        <button
+          type="button"
+          onClick={() => controller.handleOpenUserProfile(comment.author.id)}
+          className="text-xs font-semibold text-foreground hover:text-primary hover:underline cursor-pointer text-left block"
+        >
+          {comment.author.fullName}
+        </button>
+        {comment.content && (
+          <p className="text-xs sm:text-sm text-foreground break-words mt-0.5">
+            {comment.content}
+          </p>
+        )}
+        {comment.media && (
+          <div className="mt-2">
+            {comment.media.type === 'IMAGE' ? (
+              <button
+                type="button"
+                onClick={() => controller.handleOpenLightbox([comment.media!], 0)}
+                className="block overflow-hidden rounded-xl border border-border cursor-pointer"
+              >
+                <AppImage
+                  src={comment.media.url}
+                  alt={comment.media.alt || 'Ảnh bình luận'}
+                  className="max-h-48 w-auto max-w-full rounded-none object-cover"
+                />
+              </button>
+            ) : (
+              <video
+                src={comment.media.url}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-52 w-auto max-w-full rounded-xl border border-border bg-foreground/5"
               />
             )}
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="inline-block max-w-full rounded-2xl bg-card border border-border px-3.5 py-2">
-              <button
-                type="button"
-                onClick={() => controller.handleOpenUserProfile(comment.author.id)}
-                className="text-xs font-semibold text-foreground hover:text-primary hover:underline cursor-pointer text-left block"
-              >
-                {comment.author.fullName}
-              </button>
-              {comment.content && (
-                <p className="text-xs sm:text-sm text-foreground break-words mt-0.5">
-                  {comment.content}
-                </p>
-              )}
-              {comment.media && (
-                <div className="mt-2">
-                  {comment.media.type === 'IMAGE' ? (
-                    <button
-                      type="button"
-                      onClick={() => controller.handleOpenLightbox([comment.media!], 0)}
-                      className="block overflow-hidden rounded-xl border border-border cursor-pointer"
-                    >
-                      <AppImage
-                        src={comment.media.url}
-                        alt={comment.media.alt || 'Ảnh bình luận'}
-                        className="max-h-48 w-auto max-w-full rounded-none object-cover"
-                      />
-                    </button>
-                  ) : (
-                    <video
-                      src={comment.media.url}
-                      controls
-                      playsInline
-                      preload="metadata"
-                      className="max-h-52 w-auto max-w-full rounded-xl border border-border bg-foreground/5"
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="px-2 mt-1 text-[11px] text-muted">
-              <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)}>
-                {formatRelativeTime(comment.createdAt)}
-              </time>
-            </div>
-          </div>
-        </li>
-      ))}
+        )}
+      </div>
+      <div className="px-2 mt-1 flex flex-wrap items-center gap-2.5 text-[11px] text-muted">
+        <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)}>
+          {formatRelativeTime(comment.createdAt)}
+        </time>
+        <CommentReactionControl
+          comment={comment}
+          onReact={(reactionType) =>
+            void controller.handleReactComment(postId, comment.id, reactionType)
+          }
+          onOpenReactions={() =>
+            controller.handleOpenCommentReactionsModal(postId, comment.id)
+          }
+        />
+        <button
+          type="button"
+          onClick={() => controller.handleStartReplyComment(postId, comment, inputSuffix)}
+          className="font-semibold text-muted hover:text-primary hover:underline cursor-pointer"
+        >
+          Trả lời
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+export const PostCommentsList: React.FC<{
+  postId: string;
+  comments: Post['comments'];
+  inputSuffix?: 'feed' | 'modal';
+  controller: PostFeedController;
+  onInspectViolation?: (target: ViolationModalTarget) => void;
+}> = ({ postId, comments, inputSuffix = 'feed', controller, onInspectViolation }) => {
+  if (comments.length === 0) return null;
+
+  const { rootComments, repliesByParentId } = groupPostComments(comments);
+
+  return (
+    <ul className="space-y-3">
+      {rootComments.map((root) => {
+        const replies = repliesByParentId.get(root.id) ?? [];
+        return (
+          <li key={root.id} className="space-y-2">
+            <PostCommentItemRow
+              postId={postId}
+              comment={root}
+              inputSuffix={inputSuffix}
+              controller={controller}
+              onInspectViolation={onInspectViolation}
+            />
+            {replies.length > 0 && (
+              <div className="ml-6 sm:ml-8 border-l-2 border-border pl-3 space-y-2">
+                {replies.map((reply) => (
+                  <PostCommentItemRow
+                    key={reply.id}
+                    postId={postId}
+                    comment={reply}
+                    isReply
+                    inputSuffix={inputSuffix}
+                    controller={controller}
+                    onInspectViolation={onInspectViolation}
+                  />
+                ))}
+              </div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 };
@@ -887,7 +998,15 @@ export const PostCard: React.FC<PostCardProps> = ({
       : post.content;
 
   const isCommentsExpanded = Boolean(controller.expandedCommentsMap[post.id]);
-  const visibleComments = isCommentsExpanded ? post.comments : post.comments.slice(-2);
+  const visibleComments = (() => {
+    if (isCommentsExpanded) return post.comments;
+    const { rootComments, repliesByParentId } = groupPostComments(post.comments);
+    const recentRoots = rootComments.slice(-2);
+    return recentRoots.flatMap((root) => [
+      root,
+      ...(repliesByParentId.get(root.id) ?? []),
+    ]);
+  })();
   const hiddenCommentsCount = Math.max(0, post.comments.length - visibleComments.length);
 
   return (
@@ -1290,7 +1409,9 @@ export const PostCard: React.FC<PostCardProps> = ({
         )}
 
         <PostCommentsList
+          postId={post.id}
           comments={visibleComments}
+          inputSuffix="feed"
           controller={controller}
           onInspectViolation={setViolationModalTarget}
         />

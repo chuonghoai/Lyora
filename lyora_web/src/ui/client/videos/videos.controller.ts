@@ -5,14 +5,17 @@ import { useCreateDirectConversationMutation } from '@/features/conversations';
 import { useAcceptedFriendsQuery } from '@/features/friends';
 import {
   createCommentSchema,
+  useCommentReactionsQuery,
   useCreateCommentMutation,
   useInfinitePostsQuery,
   usePostDetailQuery,
   usePostReactionsQuery,
+  useReactCommentMutation,
   useReactPostMutation,
   useSharePostMutation,
   useUploadPostMediaMutation,
   type Post,
+  type PostComment,
   type PostMediaItem,
   type ReactionType,
 } from '@/features/posts';
@@ -21,7 +24,9 @@ import type {
   FriendContactItem,
   MediaLightboxState,
   ReactionsPopoverState,
+  ReplyingCommentTarget,
 } from '../home/post-feed.controller';
+import type { ReactionsModalTarget } from '../home/PostReactionsModal';
 
 export type VideoScopeFilter = 'ALL' | 'FRIENDS' | 'MINE';
 export type VideoSlideDirection = 'next' | 'prev' | 'none';
@@ -108,6 +113,9 @@ export function useVideosController() {
     Record<string, PostMediaItem | null>
   >({});
   const [commentErrors, setCommentErrors] = useState<Record<string, string>>({});
+  const [replyingComments, setReplyingComments] = useState<
+    Record<string, ReplyingCommentTarget | null>
+  >({});
   const [mobileCommentsOpenMap, setMobileCommentsOpenMap] = useState<Record<string, boolean>>({});
   const [reactionsPopover, setReactionsPopover] = useState<ReactionsPopoverState | null>(null);
   const [lightbox, setLightbox] = useState<MediaLightboxState | null>(null);
@@ -137,15 +145,33 @@ export function useVideosController() {
   const createDirectConversationMutation = useCreateDirectConversationMutation();
 
   const reactPostMutation = useReactPostMutation();
+  const reactCommentMutation = useReactCommentMutation();
   const sharePostMutation = useSharePostMutation();
   const createCommentMutation = useCreateCommentMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
 
-  const reactionsQuery = usePostReactionsQuery(reactionsPopover?.postId ?? null, {
-    page: reactionsPopover?.page ?? 1,
-    limit: 10,
-    reactionType: reactionsPopover?.reactionType,
-  });
+  const postReactionsQuery = usePostReactionsQuery(
+    reactionsPopover && !reactionsPopover.commentId
+      ? reactionsPopover.postId
+      : null,
+    {
+      page: reactionsPopover?.page ?? 1,
+      limit: 10,
+      reactionType: reactionsPopover?.reactionType,
+    },
+  );
+  const commentReactionsQuery = useCommentReactionsQuery(
+    reactionsPopover?.commentId ? reactionsPopover.postId : null,
+    reactionsPopover?.commentId ?? null,
+    {
+      page: reactionsPopover?.page ?? 1,
+      limit: 10,
+      reactionType: reactionsPopover?.reactionType,
+    },
+  );
+  const activeReactionsQuery = reactionsPopover?.commentId
+    ? commentReactionsQuery
+    : postReactionsQuery;
 
   const rawFeedPosts = useMemo(
     () => videosQuery.data?.pages.flatMap((page) => page.items) ?? [],
@@ -200,6 +226,33 @@ export function useVideosController() {
     if (!reactionsPopover) return null;
     return posts.find((post) => post.id === reactionsPopover.postId) ?? null;
   }, [reactionsPopover, posts]);
+
+  const reactionsModalTarget = useMemo<ReactionsModalTarget | null>(() => {
+    if (!reactionsPopover || !reactionsModalPost) return null;
+    if (reactionsPopover.commentId) {
+      const comment = reactionsModalPost.comments.find(
+        (c) => c.id === reactionsPopover.commentId,
+      );
+      if (!comment) return null;
+      return {
+        kind: 'COMMENT',
+        reactionCount: comment.reactionCount ?? 0,
+        reactionBreakdown: comment.reactionBreakdown ?? {
+          LIKE: 0,
+          LOVE: 0,
+          HAHA: 0,
+          WOW: 0,
+          SAD: 0,
+          ANGRY: 0,
+        },
+      };
+    }
+    return {
+      kind: 'POST',
+      reactionCount: reactionsModalPost.reactionCount,
+      reactionBreakdown: reactionsModalPost.reactionBreakdown,
+    };
+  }, [reactionsPopover, reactionsModalPost]);
 
   const isDeepLinkUnavailable = Boolean(
     requestedPostId &&
@@ -478,6 +531,21 @@ export function useVideosController() {
     }
   };
 
+  const handleReactComment = async (
+    postId: string,
+    commentId: string,
+    reactionType: ReactionType,
+  ) => {
+    try {
+      await reactCommentMutation.mutateAsync({ postId, commentId, reactionType });
+    } catch (err) {
+      const message = isApiError(err)
+        ? err.message
+        : 'Không thể bày tỏ cảm xúc với bình luận lúc này.';
+      toast.error(message);
+    }
+  };
+
   const handleSharePost = async (postId: string) => {
     try {
       await sharePostMutation.mutateAsync(postId);
@@ -508,6 +576,15 @@ export function useVideosController() {
     setReactionsPopover({ postId, page: 1, reactionType: undefined });
   };
 
+  const handleOpenCommentReactionsModal = (postId: string, commentId: string) => {
+    setReactionsPopover({
+      postId,
+      commentId,
+      page: 1,
+      reactionType: undefined,
+    });
+  };
+
   const handleCloseReactionsModal = () => {
     setReactionsPopover(null);
   };
@@ -521,7 +598,7 @@ export function useVideosController() {
   };
 
   const handleRetryReactions = () => {
-    void reactionsQuery.refetch();
+    void activeReactionsQuery.refetch();
   };
 
   // Comment handlers
@@ -603,6 +680,7 @@ export function useVideosController() {
     e.preventDefault();
     const draft = commentDrafts[postId] ?? '';
     const mediaDraft = commentMediaDrafts[postId] ?? null;
+    const replyTarget = replyingComments[postId] ?? null;
 
     const validation = createCommentSchema.safeParse({
       content: draft,
@@ -635,6 +713,7 @@ export function useVideosController() {
         postId,
         content: validation.data.content,
         media: finalMedia,
+        parentId: replyTarget?.rootCommentId ?? null,
       });
 
       if (mediaDraft?.url.startsWith('blob:')) {
@@ -645,6 +724,7 @@ export function useVideosController() {
       }
       setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
       setCommentMediaDrafts((prev) => ({ ...prev, [postId]: null }));
+      setReplyingComments((prev) => ({ ...prev, [postId]: null }));
       setMobileCommentsOpenMap((prev) => ({ ...prev, [postId]: true }));
       setCommentErrors((prev) => {
         if (!prev[postId]) return prev;
@@ -675,6 +755,25 @@ export function useVideosController() {
       const input = document.getElementById(`video-comment-input-${postId}`);
       input?.focus();
     }, 40);
+  };
+
+  const handleStartReplyComment = (postId: string, comment: PostComment) => {
+    setReplyingComments((prev) => ({
+      ...prev,
+      [postId]: {
+        commentId: comment.id,
+        rootCommentId: comment.parentId ?? comment.id,
+        authorName: comment.author.fullName,
+      },
+    }));
+    setMobileCommentsOpenMap((prev) => ({ ...prev, [postId]: true }));
+    window.setTimeout(() => {
+      document.getElementById(`video-comment-input-${postId}`)?.focus();
+    }, 40);
+  };
+
+  const handleCancelReplyComment = (postId: string) => {
+    setReplyingComments((prev) => ({ ...prev, [postId]: null }));
   };
 
   // Lightbox handlers
@@ -756,14 +855,17 @@ export function useVideosController() {
     commentDrafts,
     commentMediaDrafts,
     commentErrors,
+    replyingComments,
     mobileCommentsOpenMap,
     isSubmittingComment:
       createCommentMutation.isPending || uploadMediaMutation.isPending,
     reactionsPopover,
     reactionsModalPost,
-    reactionsData: reactionsQuery.data ?? null,
-    isReactionsLoading: reactionsQuery.isLoading || reactionsQuery.isFetching,
-    isReactionsError: reactionsQuery.isError,
+    reactionsModalTarget,
+    reactionsData: activeReactionsQuery.data ?? null,
+    isReactionsLoading:
+      activeReactionsQuery.isLoading || activeReactionsQuery.isFetching,
+    isReactionsError: activeReactionsQuery.isError,
     lightbox,
     registerPostCardElement,
     handleSelectScopeFilter,
@@ -780,9 +882,11 @@ export function useVideosController() {
     handleStageTouchStart,
     handleStageTouchEnd,
     handleReactPost,
+    handleReactComment,
     handleSharePost,
     handleCopyVideoLink,
     handleOpenReactionsModal,
+    handleOpenCommentReactionsModal,
     handleCloseReactionsModal,
     handleChangeReactionsFilter,
     handleChangeReactionsPage,
@@ -793,6 +897,8 @@ export function useVideosController() {
     handleSubmitComment,
     handleToggleMobileComments,
     handleFocusCommentInput,
+    handleStartReplyComment,
+    handleCancelReplyComment,
     handleOpenLightbox,
     handleCloseLightbox,
     handlePrevLightbox,
