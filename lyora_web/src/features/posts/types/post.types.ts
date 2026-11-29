@@ -119,7 +119,7 @@ export interface CreatePostAppealPayload {
   reasonDetail: string;
 }
 
-export type PostsFeedFilter = 'all' | 'mine' | 'saved';
+export type PostsFeedFilter = 'all' | 'mine' | 'friends' | 'saved';
 
 export interface PostsQueryParams {
   page?: number;
@@ -152,9 +152,12 @@ export interface UpdatePostPayload {
   isSharedPost?: boolean;
 }
 
+export type ReactionUpdateMode = 'toggle' | 'set';
+
 export interface ReactPostPayload {
   postId: string;
-  reactionType: ReactionType;
+  reactionType: ReactionType | null;
+  mode?: ReactionUpdateMode;
 }
 
 export interface ReactCommentPayload {

@@ -244,6 +244,7 @@ function patchPostInCachedPages(
 }
 
 function updatePostInCachedPages(
+export function updatePostInCachedPages(
   queryClient: ReturnType<typeof useQueryClient>,
   updatedPost: Post,
 ) {
@@ -404,6 +405,27 @@ export function applyOptimisticCommentReactionToCache(
     ...comment,
     ...applyOptimisticReaction(comment, reactionType),
   }));
+export function patchPostInCachedPages(
+  queryClient: ReturnType<typeof useQueryClient>,
+  postId: string,
+  updater: (post: Post) => Post,
+) {
+  queryClient.setQueryData<Post>(postKeys.detail(postId), (oldPost) =>
+    oldPost ? updater(oldPost) : oldPost,
+  );
+  queryClient.setQueriesData<InfiniteData<PaginatedPostsResult>>(
+    { queryKey: postKeys.lists() },
+    (oldData) => {
+      if (!oldData) return oldData;
+      return {
+        ...oldData,
+        pages: oldData.pages.map((page) => ({
+          ...page,
+          items: page.items.map((item) => (item.id === postId ? updater(item) : item)),
+        })),
+      };
+    },
+  );
 }
 
 export function useReactPostMutation() {
@@ -546,6 +568,10 @@ export function useReactCommentMutation() {
       if (burst.inFlight <= 0) {
         commentReactionBursts.delete(key);
       }
+    mutationFn: ({ postId, reactionType, mode }: ReactPostPayload) =>
+      postService.reactPost(postId, reactionType, mode),
+    onSuccess: (updatedPost) => {
+      updatePostInCachedPages(queryClient, updatedPost);
     },
   });
 }
@@ -635,6 +661,26 @@ export function useCreateCommentMutation() {
               comments: [...oldPost.comments, createdComment],
             }
           : oldPost,
+      );
+      queryClient.setQueryData<InfiniteData<PaginatedPostCommentsResult>>(
+        postKeys.comments(postId),
+        (oldComments) => {
+          if (!oldComments || oldComments.pages.length === 0) return oldComments;
+          const lastIndex = oldComments.pages.length - 1;
+          return {
+            ...oldComments,
+            pages: oldComments.pages.map((page, index) => {
+              if (index !== lastIndex) return page;
+              if (page.items.some((item) => item.id === createdComment.id)) {
+                return page;
+              }
+              return {
+                ...page,
+                items: [...page.items, createdComment],
+              };
+            }),
+          };
+        },
       );
       void queryClient.invalidateQueries({ queryKey: postKeys.detail(postId) });
       void queryClient.invalidateQueries({ queryKey: postKeys.comments(postId) });

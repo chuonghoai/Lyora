@@ -8,6 +8,7 @@ import {
   useCommentReactionsQuery,
   useCreateCommentMutation,
   useCreatePostAppealMutation,
+  useDebouncedPostReaction,
   useInfinitePostCommentsQuery,
   usePostDetailQuery,
   usePostReactionsQuery,
@@ -53,6 +54,7 @@ export function useClientPostDetailController() {
 
   const reactPostMutation = useReactPostMutation();
   const reactCommentMutation = useReactCommentMutation();
+  const debouncedReaction = useDebouncedPostReaction();
   const bookmarkPostMutation = useBookmarkPostMutation();
   const sharePostMutation = useSharePostMutation();
   const createCommentMutation = useCreateCommentMutation();
@@ -277,15 +279,9 @@ export function useClientPostDetailController() {
     }
   };
 
-  const handleReactPost = async (reactionType: ReactionType) => {
+  const handleReactPost = (reactionType: ReactionType) => {
     if (!post) return;
-    try {
-      await reactPostMutation.mutateAsync({ postId: post.id, reactionType });
-    } catch (err) {
-      toast.error(
-        isApiError(err) ? err.message : 'Không thể bày tỏ cảm xúc lúc này.',
-      );
-    }
+    debouncedReaction.react(post.id, reactionType, post);
   };
 
   const handleReactComment = async (

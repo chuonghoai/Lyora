@@ -88,6 +88,7 @@ export class NotificationsService {
   async createPostInteractionNotice(
     params: CreatePostInteractionNoticeParams,
   ): Promise<Notification> {
+  async createPostInteractionNotice(params: CreatePostInteractionNoticeParams) {
     return this.createAndEmit({
       recipientId: params.recipientId,
       actorId: params.actorId,

@@ -99,7 +99,7 @@ export default function VideosView(): React.ReactElement {
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => controller.handleSelectScopeFilter(option.value)}
-                className={`rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                className={`rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   isSelected
                     ? 'bg-card text-primary font-semibold shadow-sm'
                     : 'text-muted hover:text-foreground'
@@ -119,10 +119,10 @@ export default function VideosView(): React.ReactElement {
             aria-pressed={controller.isAutoPlayEnabled}
             title={
               controller.isAutoPlayEnabled
-                ? 'Đang bật tự phát khi chuyển video'
-                : 'Đang tắt tự phát khi chuyển video'
+                ? 'Đang bật tự phát video tiếp theo'
+                : 'Đang tắt tự phát video tiếp theo'
             }
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
               controller.isAutoPlayEnabled
                 ? 'border-secondary-strong bg-secondary/60 text-primary-active'
                 : 'border-border bg-card text-muted hover:bg-background hover:text-foreground'
@@ -142,7 +142,7 @@ export default function VideosView(): React.ReactElement {
             aria-pressed={!controller.isMuted}
             aria-label={controller.isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
             title={controller.isMuted ? 'Bật âm thanh (M)' : 'Tắt âm thanh (M)'}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
               !controller.isMuted
                 ? 'border-secondary-strong bg-secondary/60 text-primary-active'
                 : 'border-border bg-card text-muted hover:bg-background hover:text-foreground'
@@ -164,7 +164,7 @@ export default function VideosView(): React.ReactElement {
             disabled={controller.isFeedRefetching}
             aria-label="Làm mới danh sách video"
             title="Làm mới"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted hover:bg-background hover:text-foreground disabled:opacity-50 transition-colors cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted hover:bg-background hover:text-foreground disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <RefreshIcon
               className={`w-4 h-4 ${controller.isFeedRefetching ? 'animate-spin' : ''}`}
@@ -263,11 +263,14 @@ export default function VideosView(): React.ReactElement {
             >
               {controller.posts.map((post, index) => {
                 const isCurrent = index === controller.activePostIndex;
-                const shouldRenderCard = Math.abs(index - controller.activePostIndex) <= 1;
+                const shouldRenderCard =
+                  Math.abs(index - controller.activePostIndex) <= 1 ||
+                  post.id === controller.pipPostId;
                 return (
                   <div
                     key={post.id}
                     aria-hidden={!isCurrent}
+                    inert={!isCurrent}
                     className={`w-full shrink-0 lg:block lg:h-full ${
                       isCurrent ? 'block' : 'hidden'
                     }`}

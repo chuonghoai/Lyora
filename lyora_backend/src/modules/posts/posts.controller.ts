@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -130,7 +131,7 @@ export class PostsController {
   @ResponseMessage('Cập nhật cảm xúc bài viết thành công')
   async reactToPost(
     @CurrentUser() currentUser: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: ReactPostDto,
   ) {
     return this.postsService.reactToPost(currentUser, id, dto);
@@ -142,7 +143,7 @@ export class PostsController {
   @ResponseMessage('Đăng bình luận thành công')
   async addComment(
     @CurrentUser() currentUser: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CreatePostCommentDto,
   ) {
     return this.postsService.addComment(currentUser, id, dto);
@@ -185,6 +186,7 @@ export class PostsController {
     @CurrentUser() currentUser: AuthenticatedUser,
     @Param('id') id: string,
     @Body() dto?: SharePostDto,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.postsService.sharePost(currentUser, id, dto);
   }

@@ -31,6 +31,7 @@ import {
   isClientProfilePathname,
   ROUTES,
 } from "@/routes/paths";
+import { subscribeVideoPipReturn } from "./videos/video-pip-session";
 
 export type AccountMenuPanel = "main" | "accessibility" | "settings" | "help";
 export type FontScalePreference = "normal" | "large";
@@ -282,7 +283,10 @@ export function useClientLayoutController() {
           notificationType === "POST_REMOVED" ||
           notificationType === "COMMENT_REMOVED" ||
           notificationType === "POST_APPEAL_REJECTED" ||
-          notificationType === "POST_VIOLATION_FLAGGED"
+          notificationType === "POST_VIOLATION_FLAGGED" ||
+          notificationType === "POST_REACTED" ||
+          notificationType === "POST_COMMENTED" ||
+          notificationType === "POST_SHARED"
         ) {
           void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
           void queryClient.invalidateQueries({ queryKey: postKeys.details() });
@@ -495,6 +499,19 @@ export function useClientLayoutController() {
   const isVideosRoute = location.pathname === ROUTES.CLIENT.VIDEOS;
   const isHomeRoute = location.pathname === ROUTES.CLIENT.ROOT;
   const isProfileRoute = isClientProfilePathname(location.pathname);
+
+  useEffect(() => {
+    return subscribeVideoPipReturn(({ postId }) => {
+      setIsAccountMenuOpen(false);
+      setAccountMenuPanel("main");
+      setIsNotificationOpen(false);
+      const targetUrl = `${ROUTES.CLIENT.VIDEOS}?post=${encodeURIComponent(postId)}`;
+      if (location.pathname !== ROUTES.CLIENT.VIDEOS) {
+        navigate(targetUrl);
+      }
+      window.focus();
+    });
+  }, [location.pathname, navigate]);
 
   const handleOpenProfile = () => {
     setIsAccountMenuOpen(false);

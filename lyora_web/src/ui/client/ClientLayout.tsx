@@ -314,8 +314,18 @@ export const ClientLayout: React.FC = () => {
             </button>
           </nav>
 
-          {/* Far Right: Notifications & User Account Dropdown */}
-          <div className="justify-self-end flex items-center gap-2 shrink-0">
+          {/* Far Right: Mobile Create Post + Notifications & User Account Dropdown */}
+          <div className="justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={controller.handleOpenComposer}
+              aria-label="Đăng bài viết mới"
+              title="Đăng bài viết mới"
+              className="md:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary text-primary hover:bg-secondary-strong/50 active:scale-95 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <PlusIcon className="w-5 h-5" />
+            </button>
+
             {/* Notification Bell */}
             <div ref={controller.notificationRef} className="relative">
               <button
@@ -951,9 +961,9 @@ export const ClientLayout: React.FC = () => {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Thanh điều hướng nhanh"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card px-1.5 py-1.5 md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card px-2 py-1.5 md:hidden"
       >
-        <div className="grid grid-cols-6 gap-0.5">
+        <div className="grid grid-cols-5 gap-1">
           <button
             type="button"
             onClick={() => controller.handleSelectTab("all")}
@@ -979,15 +989,6 @@ export const ClientLayout: React.FC = () => {
           >
             <FilmPlayIcon className="w-5 h-5" />
             <span>Video</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={controller.handleOpenComposer}
-            className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium text-muted hover:text-primary transition-colors cursor-pointer"
-          >
-            <PlusIcon className="w-5 h-5" />
-            <span>Đăng bài</span>
           </button>
 
           <button
