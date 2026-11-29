@@ -21,7 +21,6 @@ export const VideoPostStageCard: React.FC<VideoPostStageCardProps> = ({
 
   return (
     <article
-      ref={(element) => controller.registerPostCardElement(post.id, element)}
       data-video-post-id={post.id}
       aria-label={`Bài đăng video của ${post.author.fullName}`}
       className="w-full overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:flex lg:items-stretch lg:h-full"
@@ -39,6 +38,7 @@ export const VideoPostStageCard: React.FC<VideoPostStageCardProps> = ({
           onNextClip={() => controller.handleStepClip(post.id, videos.length, 'next')}
           onSelectClip={(index) => controller.handleSelectClip(post.id, index)}
           onToggleMute={controller.handleToggleMute}
+          onMutedChange={controller.handleSyncMuted}
         />
       </div>
 

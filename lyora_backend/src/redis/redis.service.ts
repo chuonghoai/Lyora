@@ -13,12 +13,29 @@ interface MemoryEntry {
   expiresAt: number | null;
 }
 
+interface MemoryThrottleHitEntry {
+  totalHits: number;
+  expiresAt: number;
+}
+
+export interface ThrottleHitResult {
+  totalHits: number;
+  timeToExpire: number;
+  isBlocked: boolean;
+  timeToBlockExpire: number;
+}
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private client: Redis | null = null;
   private readonly memoryStore = new Map<string, MemoryEntry>();
   private readonly memorySessionSets = new Map<string, Set<string>>();
+  private readonly memoryThrottleHits = new Map<
+    string,
+    MemoryThrottleHitEntry
+  >();
+  private readonly memoryThrottleBlocks = new Map<string, number>();
   private cleanupTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly configService: ConfigService) {}
@@ -79,6 +96,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
     this.memoryStore.clear();
     this.memorySessionSets.clear();
+    this.memoryThrottleHits.clear();
+    this.memoryThrottleBlocks.clear();
   }
 
   private pruneExpiredMemoryEntries(): void {
@@ -86,6 +105,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     for (const [key, entry] of this.memoryStore.entries()) {
       if (entry.expiresAt !== null && now > entry.expiresAt) {
         this.memoryStore.delete(key);
+      }
+    }
+    for (const [key, entry] of this.memoryThrottleHits.entries()) {
+      if (now >= entry.expiresAt) {
+        this.memoryThrottleHits.delete(key);
+      }
+    }
+    for (const [key, blockUntil] of this.memoryThrottleBlocks.entries()) {
+      if (now >= blockUntil) {
+        this.memoryThrottleBlocks.delete(key);
       }
     }
   }
@@ -360,5 +389,118 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       value: String(nextCount),
       expiresAt: existing.expiresAt,
     });
+  }
+
+  async incrementThrottleHit(
+    key: string,
+    ttlMs: number,
+    limit: number,
+    blockDurationMs: number,
+  ): Promise<ThrottleHitResult> {
+    const safeTtlMs = Math.max(1000, ttlMs);
+    const safeBlockMs = Math.max(0, blockDurationMs);
+    const blockKey = `${key}:block`;
+
+    const res = await this.execClient('THROTTLE_INCR', async (client) => {
+      const existingBlockPttl = await client.pttl(blockKey);
+      if (existingBlockPttl > 0) {
+        const hitPttl = await client.pttl(key);
+        return {
+          totalHits: limit + 1,
+          timeToExpire: Math.max(
+            1,
+            Math.ceil((hitPttl > 0 ? hitPttl : existingBlockPttl) / 1000),
+          ),
+          isBlocked: true,
+          timeToBlockExpire: Math.max(1, Math.ceil(existingBlockPttl / 1000)),
+        };
+      }
+
+      const totalHits = await client.incr(key);
+      let hitPttl = await client.pttl(key);
+      if (totalHits === 1 || hitPttl < 0) {
+        await client.pexpire(key, safeTtlMs);
+        hitPttl = safeTtlMs;
+      }
+
+      const timeToExpire = Math.max(1, Math.ceil(hitPttl / 1000));
+      if (totalHits > limit) {
+        if (safeBlockMs > 0) {
+          await client.set(blockKey, '1', 'PX', safeBlockMs);
+        }
+        return {
+          totalHits,
+          timeToExpire,
+          isBlocked: true,
+          timeToBlockExpire:
+            safeBlockMs > 0
+              ? Math.max(1, Math.ceil(safeBlockMs / 1000))
+              : timeToExpire,
+        };
+      }
+
+      return {
+        totalHits,
+        timeToExpire,
+        isBlocked: false,
+        timeToBlockExpire: 0,
+      };
+    });
+
+    if (res.ok) {
+      return res.value;
+    }
+
+    const now = Date.now();
+    const blockedUntil = this.memoryThrottleBlocks.get(key);
+    if (blockedUntil !== undefined) {
+      if (now < blockedUntil) {
+        const hitEntry = this.memoryThrottleHits.get(key);
+        const remainingHitMs =
+          hitEntry && hitEntry.expiresAt > now
+            ? hitEntry.expiresAt - now
+            : blockedUntil - now;
+        return {
+          totalHits: limit + 1,
+          timeToExpire: Math.max(1, Math.ceil(remainingHitMs / 1000)),
+          isBlocked: true,
+          timeToBlockExpire: Math.max(
+            1,
+            Math.ceil((blockedUntil - now) / 1000),
+          ),
+        };
+      }
+      this.memoryThrottleBlocks.delete(key);
+    }
+
+    const existing = this.memoryThrottleHits.get(key);
+    const isHitWindowActive =
+      existing !== undefined && now < existing.expiresAt;
+    const nextHits = isHitWindowActive ? existing.totalHits + 1 : 1;
+    const expiresAt = isHitWindowActive ? existing.expiresAt : now + safeTtlMs;
+    this.memoryThrottleHits.set(key, { totalHits: nextHits, expiresAt });
+
+    const timeToExpire = Math.max(1, Math.ceil((expiresAt - now) / 1000));
+    if (nextHits > limit) {
+      if (safeBlockMs > 0) {
+        this.memoryThrottleBlocks.set(key, now + safeBlockMs);
+      }
+      return {
+        totalHits: nextHits,
+        timeToExpire,
+        isBlocked: true,
+        timeToBlockExpire:
+          safeBlockMs > 0
+            ? Math.max(1, Math.ceil(safeBlockMs / 1000))
+            : timeToExpire,
+      };
+    }
+
+    return {
+      totalHits: nextHits,
+      timeToExpire,
+      isBlocked: false,
+      timeToBlockExpire: 0,
+    };
   }
 }

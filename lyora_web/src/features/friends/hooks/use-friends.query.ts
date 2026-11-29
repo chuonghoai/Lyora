@@ -99,10 +99,11 @@ export function useFriendSearchQuery(query: string) {
   });
 }
 
-export function useAcceptedFriendsQuery() {
+export function useAcceptedFriendsQuery(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: friendsKeys.accepted(),
     queryFn: () => friendsService.getAcceptedFriends(),
+    enabled: options?.enabled ?? true,
     staleTime: 30_000,
     refetchOnMount: "always",
   });

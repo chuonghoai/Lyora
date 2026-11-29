@@ -22,6 +22,18 @@ export interface CreateModerationNoticeParams {
   targetPath?: string | null;
 }
 
+export interface CreatePostInteractionNoticeParams {
+  recipientId: string;
+  actorId: string;
+  type:
+    | NotificationType.POST_REACTED
+    | NotificationType.POST_COMMENTED
+    | NotificationType.POST_SHARED;
+  title: string;
+  description: string;
+  targetPath?: string | null;
+}
+
 @Injectable()
 export class NotificationsService {
   constructor(
@@ -68,6 +80,17 @@ export class NotificationsService {
       title: params.title.slice(0, 255),
       description: params.description.slice(0, 500),
       targetPath: params.targetPath ?? '/me',
+    });
+  }
+
+  async createPostInteractionNotice(params: CreatePostInteractionNoticeParams) {
+    return this.createAndEmit({
+      recipientId: params.recipientId,
+      actorId: params.actorId,
+      type: params.type,
+      title: params.title.slice(0, 255),
+      description: params.description.slice(0, 500),
+      targetPath: params.targetPath ?? '/',
     });
   }
 

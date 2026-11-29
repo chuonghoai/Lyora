@@ -23,6 +23,7 @@ import type {
   PostsQueryParams,
   PostSuggestionsResult,
   ReactionType,
+  ReactionUpdateMode,
   SuggestPostContentPayload,
   UpdatePostPayload,
 } from '../types/post.types';
@@ -47,7 +48,11 @@ export interface IPostRepository {
   suggestContent(
     payload: SuggestPostContentPayload,
   ): Promise<ApiResponse<PostSuggestionsResult>>;
-  reactPost(postId: string, reactionType: ReactionType): Promise<ApiResponse<Post>>;
+  reactPost(
+    postId: string,
+    reactionType: ReactionType | null,
+    mode?: ReactionUpdateMode,
+  ): Promise<ApiResponse<Post>>;
   getPostReactions(
     postId: string,
     params: PostReactionsQueryParams,
@@ -116,7 +121,7 @@ export class PostRepository implements IPostRepository {
     params: PostCommentsQueryParams,
   ): Promise<ApiResponse<PostComment[]>> {
     return apiClient.get<ApiResponse<PostComment[]>, ApiResponse<PostComment[]>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/comments`,
       { params },
     );
   }
@@ -127,10 +132,13 @@ export class PostRepository implements IPostRepository {
     return apiClient.post<
       ApiResponse<PostAppealSummary>,
       ApiResponse<PostAppealSummary>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${payload.postId}/appeals`, {
-      reasonCategory: payload.reasonCategory,
-      reasonDetail: payload.reasonDetail,
-    });
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(payload.postId)}/appeals`,
+      {
+        reasonCategory: payload.reasonCategory,
+        reasonDetail: payload.reasonDetail,
+      },
+    );
   }
 
   async getFriends(): Promise<ApiResponse<PostAuthor[]>> {
@@ -162,7 +170,7 @@ export class PostRepository implements IPostRepository {
     payload: Omit<UpdatePostPayload, 'postId'>,
   ): Promise<ApiResponse<Post>> {
     return apiClient.patch<ApiResponse<Post>, ApiResponse<Post>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}`,
       payload,
     );
   }
@@ -208,10 +216,14 @@ export class PostRepository implements IPostRepository {
     });
   }
 
-  async reactPost(postId: string, reactionType: ReactionType): Promise<ApiResponse<Post>> {
+  async reactPost(
+    postId: string,
+    reactionType: ReactionType | null,
+    mode?: ReactionUpdateMode,
+  ): Promise<ApiResponse<Post>> {
     return apiClient.post<ApiResponse<Post>, ApiResponse<Post>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/reactions`,
-      { reactionType },
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/reactions`,
+      { reactionType, ...(mode ? { mode } : {}) },
     );
   }
 
@@ -220,7 +232,7 @@ export class PostRepository implements IPostRepository {
     params: PostReactionsQueryParams,
   ): Promise<ApiResponse<PostReactionUser[]>> {
     return apiClient.get<ApiResponse<PostReactionUser[]>, ApiResponse<PostReactionUser[]>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/reactions`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/reactions`,
       { params },
     );
   }
@@ -230,32 +242,32 @@ export class PostRepository implements IPostRepository {
     params: PostSharesQueryParams,
   ): Promise<ApiResponse<PostShareUser[]>> {
     return apiClient.get<ApiResponse<PostShareUser[]>, ApiResponse<PostShareUser[]>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/shares`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/shares`,
       { params },
     );
   }
 
   async toggleBookmark(postId: string): Promise<ApiResponse<Post>> {
     return apiClient.post<ApiResponse<Post>, ApiResponse<Post>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/bookmark`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/bookmark`,
     );
   }
 
   async sharePost(postId: string): Promise<ApiResponse<Post>> {
     return apiClient.post<ApiResponse<Post>, ApiResponse<Post>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/share`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/share`,
     );
   }
 
   async hidePost(postId: string): Promise<ApiResponse<{ hidden: boolean }>> {
     return apiClient.post<ApiResponse<{ hidden: boolean }>, ApiResponse<{ hidden: boolean }>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/hide`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/hide`,
     );
   }
 
   async unhidePost(postId: string): Promise<ApiResponse<{ hidden: boolean }>> {
     return apiClient.delete<ApiResponse<{ hidden: boolean }>, ApiResponse<{ hidden: boolean }>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/hide`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/hide`,
     );
   }
 
@@ -265,7 +277,7 @@ export class PostRepository implements IPostRepository {
     media?: PostMediaItem | null,
   ): Promise<ApiResponse<PostComment>> {
     return apiClient.post<ApiResponse<PostComment>, ApiResponse<PostComment>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/comments`,
       { content, ...(media ? { media } : {}) },
     );
   }
@@ -292,7 +304,7 @@ export class PostRepository implements IPostRepository {
     return apiClient.get<
       ApiResponse<AdminPostDetail>,
       ApiResponse<AdminPostDetail>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${postId}`);
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${encodeURIComponent(postId)}`);
   }
 
   async hideAdminPost(
@@ -302,7 +314,10 @@ export class PostRepository implements IPostRepository {
     return apiClient.patch<
       ApiResponse<AdminPostDetail>,
       ApiResponse<AdminPostDetail>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${postId}/hide`, { reason });
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${encodeURIComponent(postId)}/hide`,
+      { reason },
+    );
   }
 
   async restoreAdminPost(
@@ -311,7 +326,9 @@ export class PostRepository implements IPostRepository {
     return apiClient.patch<
       ApiResponse<AdminPostDetail>,
       ApiResponse<AdminPostDetail>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${postId}/restore`);
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${encodeURIComponent(postId)}/restore`,
+    );
   }
 
   async flagAdminPostViolation(
@@ -321,9 +338,10 @@ export class PostRepository implements IPostRepository {
     return apiClient.patch<
       ApiResponse<AdminPostDetail>,
       ApiResponse<AdminPostDetail>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${postId}/flag-violation`, {
-      reason,
-    });
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${encodeURIComponent(postId)}/flag-violation`,
+      { reason },
+    );
   }
 
   async unflagAdminPostViolation(
@@ -332,7 +350,9 @@ export class PostRepository implements IPostRepository {
     return apiClient.patch<
       ApiResponse<AdminPostDetail>,
       ApiResponse<AdminPostDetail>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${postId}/unflag-violation`);
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${encodeURIComponent(postId)}/unflag-violation`,
+    );
   }
 
   async removeAdminPost(
@@ -340,7 +360,7 @@ export class PostRepository implements IPostRepository {
     reason?: string,
   ): Promise<ApiResponse<null>> {
     return apiClient.delete<ApiResponse<null>, ApiResponse<null>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${postId}`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${encodeURIComponent(postId)}`,
       reason ? { data: { reason } } : undefined,
     );
   }
@@ -351,7 +371,7 @@ export class PostRepository implements IPostRepository {
     reason?: string,
   ): Promise<ApiResponse<null>> {
     return apiClient.delete<ApiResponse<null>, ApiResponse<null>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${postId}/comments/${commentId}`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
       reason ? { data: { reason } } : undefined,
     );
   }
@@ -372,9 +392,10 @@ export class PostRepository implements IPostRepository {
     return apiClient.get<
       ApiResponse<AdminPostAppealHistoryItem[]>,
       ApiResponse<AdminPostAppealHistoryItem[]>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${postId}/appeals`, {
-      params,
-    });
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS}/${encodeURIComponent(postId)}/appeals`,
+      { params },
+    );
   }
 
   async restoreAdminPostAppeal(
@@ -383,7 +404,9 @@ export class PostRepository implements IPostRepository {
     return apiClient.patch<
       ApiResponse<AdminPostAppealItem>,
       ApiResponse<AdminPostAppealItem>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POST_APPEALS}/${appealId}/restore`);
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POST_APPEALS}/${encodeURIComponent(appealId)}/restore`,
+    );
   }
 
   async rejectAdminPostAppeal(
@@ -393,9 +416,10 @@ export class PostRepository implements IPostRepository {
     return apiClient.patch<
       ApiResponse<AdminPostAppealItem>,
       ApiResponse<AdminPostAppealItem>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POST_APPEALS}/${appealId}/reject`, {
-      evidence,
-    });
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POST_APPEALS}/${encodeURIComponent(appealId)}/reject`,
+      { evidence },
+    );
   }
 }
 

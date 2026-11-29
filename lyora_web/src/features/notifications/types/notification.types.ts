@@ -9,7 +9,10 @@ export type NotificationKind =
   | "POST_APPEAL_REJECTED"
   | "POST_VIOLATION_FLAGGED"
   | "AVATAR_VIOLATION_FLAGGED"
-  | "COVER_VIOLATION_FLAGGED";
+  | "COVER_VIOLATION_FLAGGED"
+  | "POST_REACTED"
+  | "POST_COMMENTED"
+  | "POST_SHARED";
 
 export interface AppNotification {
   id: string;

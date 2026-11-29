@@ -20,6 +20,7 @@ export interface VideoStagePlayerProps {
   onNextClip: () => void;
   onSelectClip: (index: number) => void;
   onToggleMute: () => void;
+  onMutedChange: (muted: boolean) => void;
 }
 
 export const VideoStagePlayer: React.FC<VideoStagePlayerProps> = ({
@@ -34,6 +35,7 @@ export const VideoStagePlayer: React.FC<VideoStagePlayerProps> = ({
   onNextClip,
   onSelectClip,
   onToggleMute,
+  onMutedChange,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const safeIndex = Math.max(0, Math.min(activeClipIndex, Math.max(0, videos.length - 1)));
@@ -58,6 +60,7 @@ export const VideoStagePlayer: React.FC<VideoStagePlayerProps> = ({
         playPromise.catch(() => {
           if (!videoEl.muted) {
             videoEl.muted = true;
+            onMutedChange(true);
             void videoEl.play().catch(() => undefined);
           }
         });
@@ -65,7 +68,7 @@ export const VideoStagePlayer: React.FC<VideoStagePlayerProps> = ({
     } else if (!isActivePost && !videoEl.paused) {
       videoEl.pause();
     }
-  }, [isActivePost, isAutoPlayEnabled, isMuted, currentVideo?.url]);
+  }, [isActivePost, isAutoPlayEnabled, isMuted, currentVideo?.url, onMutedChange]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -95,6 +98,13 @@ export const VideoStagePlayer: React.FC<VideoStagePlayerProps> = ({
         preload="metadata"
         muted={isMuted}
         onPlay={onActivatePost}
+        onVolumeChange={(e) => {
+          if (!isActivePost) return;
+          const elementMuted = e.currentTarget.muted || e.currentTarget.volume === 0;
+          if (elementMuted !== isMuted) {
+            onMutedChange(elementMuted);
+          }
+        }}
         onEnded={() => {
           if (hasMultipleVideos && safeIndex < videos.length - 1) {
             onNextClip();

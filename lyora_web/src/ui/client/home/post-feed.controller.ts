@@ -12,10 +12,10 @@ import {
   useBookmarkPostMutation,
   useCreateCommentMutation,
   useCreatePostMutation,
+  useDebouncedPostReaction,
   useHidePostMutation,
   useInfinitePostsQuery,
   usePostReactionsQuery,
-  useReactPostMutation,
   useSharePostMutation,
   useUnhidePostMutation,
   useUploadPostMediaMutation,
@@ -115,7 +115,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   const createPostMutation = useCreatePostMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
-  const reactPostMutation = useReactPostMutation();
+  const debouncedReaction = useDebouncedPostReaction();
   const bookmarkPostMutation = useBookmarkPostMutation();
   const sharePostMutation = useSharePostMutation();
   const hidePostMutation = useHidePostMutation();
@@ -679,13 +679,8 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   // Post interactions
-  const handleReactPost = async (postId: string, reactionType: ReactionType) => {
-    try {
-      await reactPostMutation.mutateAsync({ postId, reactionType });
-    } catch (err) {
-      const message = isApiError(err) ? err.message : 'Không thể bày tỏ cảm xúc lúc này.';
-      toast.error(message);
-    }
+  const handleReactPost = (postId: string, reactionType: ReactionType) => {
+    debouncedReaction.react(postId, reactionType);
   };
 
   const handleOpenReactionsPopover = (postId: string) => {

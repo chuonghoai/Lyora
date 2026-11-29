@@ -876,9 +876,9 @@ export const PostCard: React.FC<PostCardProps> = ({
     );
   }
 
-  const isOwnPost =
-    controller.currentUser?.id === post.author.id ||
-    controller.currentUser?.email === post.author.email;
+  const isOwnPost = Boolean(
+    controller.currentUser?.id && controller.currentUser.id === post.author.id,
+  );
 
   const isLongText = post.content.length > CONTENT_COLLAPSE_THRESHOLD;
   const visibleContent =

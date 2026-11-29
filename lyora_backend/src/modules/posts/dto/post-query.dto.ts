@@ -12,8 +12,10 @@ export class PostQueryDto extends PaginationQueryDto {
   authorId?: string;
 
   @IsOptional()
-  @IsIn(['all', 'mine', 'saved'], { message: 'Bộ lọc bài viết không hợp lệ' })
-  filter?: 'all' | 'mine' | 'saved';
+  @IsIn(['all', 'mine', 'friends', 'saved'], {
+    message: 'Bộ lọc bài viết không hợp lệ',
+  })
+  filter?: 'all' | 'mine' | 'friends' | 'saved';
 
   @IsOptional()
   @IsEnum(PostMediaType, { message: 'Loại phương tiện lọc không hợp lệ' })

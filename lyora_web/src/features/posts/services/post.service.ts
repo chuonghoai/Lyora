@@ -36,6 +36,7 @@ import type {
   PostSuggestionsResult,
   ReactionBreakdown,
   ReactionType,
+  ReactionUpdateMode,
   SuggestPostContentPayload,
   UpdatePostPayload,
 } from '../types/post.types';
@@ -53,7 +54,11 @@ export interface IPostService {
   createPost(payload: CreatePostPayload): Promise<Post>;
   updatePost(payload: UpdatePostPayload): Promise<Post>;
   suggestContent(payload: SuggestPostContentPayload): Promise<PostSuggestionsResult>;
-  reactPost(postId: string, reactionType: ReactionType): Promise<Post>;
+  reactPost(
+    postId: string,
+    reactionType: ReactionType | null,
+    mode?: ReactionUpdateMode,
+  ): Promise<Post>;
   getPostReactions(
     postId: string,
     params: PostReactionsQueryParams,
@@ -240,8 +245,12 @@ export class PostService implements IPostService {
     return response.data;
   }
 
-  async reactPost(postId: string, reactionType: ReactionType): Promise<Post> {
-    const response = await this.repository.reactPost(postId, reactionType);
+  async reactPost(
+    postId: string,
+    reactionType: ReactionType | null,
+    mode?: ReactionUpdateMode,
+  ): Promise<Post> {
+    const response = await this.repository.reactPost(postId, reactionType, mode);
     return response.data;
   }
 

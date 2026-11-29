@@ -6,13 +6,15 @@ import { useAcceptedFriendsQuery } from '@/features/friends';
 import {
   createCommentSchema,
   useCreateCommentMutation,
+  useDebouncedPostReaction,
+  useInfinitePostCommentsQuery,
   useInfinitePostsQuery,
   usePostDetailQuery,
   usePostReactionsQuery,
-  useReactPostMutation,
   useSharePostMutation,
   useUploadPostMediaMutation,
   type Post,
+  type PostComment,
   type PostMediaItem,
   type ReactionType,
 } from '@/features/posts';
@@ -24,7 +26,6 @@ import type {
 } from '../home/post-feed.controller';
 
 export type VideoScopeFilter = 'ALL' | 'FRIENDS' | 'MINE';
-export type VideoSlideDirection = 'next' | 'prev' | 'none';
 
 export function extractPostVideos(post: Post): PostMediaItem[] {
   return (post.media ?? []).filter((item) => item.type === 'VIDEO');
@@ -99,7 +100,6 @@ export function useVideosController() {
   const [isAutoPlayEnabled, setIsAutoPlayEnabled] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [activePostId, setActivePostId] = useState<string | null>(null);
-  const [slideDirection, setSlideDirection] = useState<VideoSlideDirection>('none');
   const [clipIndexByPost, setClipIndexByPost] = useState<Record<string, number>>({});
 
   // Comment & modal states
@@ -115,7 +115,6 @@ export function useVideosController() {
   const commentPendingFilesRef = useRef<Map<string, File>>(new Map());
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const wheelLockUntilRef = useRef<number>(0);
   const touchStartYRef = useRef<number | null>(null);
   const touchStartIsolatedRef = useRef<boolean>(false);
@@ -126,17 +125,19 @@ export function useVideosController() {
       return { filter: 'mine' as const, visibility: undefined, mediaType: 'VIDEO' as const, limit: 6 };
     }
     if (scopeFilter === 'FRIENDS') {
-      return { filter: 'all' as const, visibility: 'FRIENDS' as const, mediaType: 'VIDEO' as const, limit: 6 };
+      return { filter: 'friends' as const, visibility: undefined, mediaType: 'VIDEO' as const, limit: 6 };
     }
     return { filter: 'all' as const, visibility: undefined, mediaType: 'VIDEO' as const, limit: 6 };
   }, [scopeFilter]);
 
   const videosQuery = useInfinitePostsQuery(queryParams);
   const focusedPostQuery = usePostDetailQuery(requestedPostId);
-  const acceptedFriendsQuery = useAcceptedFriendsQuery();
+  const acceptedFriendsQuery = useAcceptedFriendsQuery({
+    enabled: Boolean(reactionsPopover),
+  });
   const createDirectConversationMutation = useCreateDirectConversationMutation();
 
-  const reactPostMutation = useReactPostMutation();
+  const debouncedReaction = useDebouncedPostReaction();
   const sharePostMutation = useSharePostMutation();
   const createCommentMutation = useCreateCommentMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
@@ -189,12 +190,36 @@ export function useVideosController() {
     [posts, activePostIndex],
   );
 
+  const activeCommentsQuery = useInfinitePostCommentsQuery(activePost?.id ?? null, 15);
+
+  const activePostComments = useMemo<PostComment[]>(() => {
+    if (!activePost) return [];
+    const pages = activeCommentsQuery.data?.pages;
+    if (!pages || pages.length === 0) {
+      return activePost.comments;
+    }
+    const seen = new Set<string>();
+    const merged: PostComment[] = [];
+    for (const page of pages) {
+      for (const item of page.items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+    }
+    return merged;
+  }, [activePost, activeCommentsQuery.data]);
+
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = videosQuery;
 
   const canScrollPrev = activePostIndex > 0;
   const canScrollNext = activePostIndex < posts.length - 1 || Boolean(hasNextPage);
 
-  const totalItems = videosQuery.data?.pages[0]?.meta.totalItems ?? posts.length;
+  const totalItems = Math.max(
+    videosQuery.data?.pages[0]?.meta.totalItems ?? 0,
+    posts.length,
+  );
 
   const reactionsModalPost = useMemo<Post | null>(() => {
     if (!reactionsPopover) return null;
@@ -206,13 +231,6 @@ export function useVideosController() {
       !focusedPostQuery.isLoading &&
       (focusedPostQuery.isError ||
         (focusedPostQuery.data && extractPostVideos(focusedPostQuery.data).length === 0)),
-  );
-
-  const registerPostCardElement = useCallback(
-    (_postId: string, _element: HTMLElement | null) => {
-      // Single-stage mode renders the active video post directly without scroll spying.
-    },
-    [],
   );
 
   // Prefetch next page when user nears the last 2 video posts
@@ -233,7 +251,6 @@ export function useVideosController() {
     const nextPost = posts[activePostIndex + 1];
     if (nextPost) {
       pendingAdvanceAfterFetchRef.current = false;
-      setSlideDirection('next');
       setActivePostId(nextPost.id);
     } else if (!hasNextPage) {
       pendingAdvanceAfterFetchRef.current = false;
@@ -253,7 +270,6 @@ export function useVideosController() {
 
   const handleSelectScopeFilter = (scope: VideoScopeFilter) => {
     setScopeFilter(scope);
-    setSlideDirection('none');
     setActivePostId(null);
     if (requestedPostId) {
       setSearchParams(new URLSearchParams(), { replace: true });
@@ -273,9 +289,9 @@ export function useVideosController() {
     toast.info('Đã làm mới danh sách video mới nhất.');
   };
 
-  const handleLoadMore = () => {
-    if (hasNextPage && !isFetchingNextPage) {
-      void fetchNextPage();
+  const handleLoadMoreComments = () => {
+    if (activeCommentsQuery.hasNextPage && !activeCommentsQuery.isFetchingNextPage) {
+      void activeCommentsQuery.fetchNextPage();
     }
   };
 
@@ -290,6 +306,10 @@ export function useVideosController() {
   const handleToggleMute = () => {
     setIsMuted((prev) => !prev);
   };
+
+  const handleSyncMuted = useCallback((muted: boolean) => {
+    setIsMuted(muted);
+  }, []);
 
   const handleActivatePost = (postId: string) => {
     setActivePostId(postId);
@@ -324,7 +344,6 @@ export function useVideosController() {
         const prevPost = posts[activePostIndex - 1];
         if (!prevPost) return;
         pendingAdvanceAfterFetchRef.current = false;
-        setSlideDirection('prev');
         setActivePostId(prevPost.id);
         return;
       }
@@ -333,7 +352,6 @@ export function useVideosController() {
         const nextPost = posts[activePostIndex + 1];
         if (!nextPost) return;
         pendingAdvanceAfterFetchRef.current = false;
-        setSlideDirection('next');
         setActivePostId(nextPost.id);
         return;
       }
@@ -469,13 +487,9 @@ export function useVideosController() {
   ]);
 
   // Post interactions
-  const handleReactPost = async (postId: string, reactionType: ReactionType) => {
-    try {
-      await reactPostMutation.mutateAsync({ postId, reactionType });
-    } catch (err) {
-      const message = isApiError(err) ? err.message : 'Không thể bày tỏ cảm xúc lúc này.';
-      toast.error(message);
-    }
+  const handleReactPost = (postId: string, reactionType: ReactionType) => {
+    const targetPost = posts.find((item) => item.id === postId);
+    debouncedReaction.react(postId, reactionType, targetPost);
   };
 
   const handleSharePost = async (postId: string) => {
@@ -740,7 +754,9 @@ export function useVideosController() {
     activePostId: resolvedActivePostId,
     activePost,
     activePostIndex,
-    slideDirection,
+    activePostComments,
+    hasMoreComments: Boolean(activeCommentsQuery.hasNextPage),
+    isLoadingMoreComments: activeCommentsQuery.isFetchingNextPage,
     canScrollPrev,
     canScrollNext,
     requestedPostId,
@@ -751,8 +767,8 @@ export function useVideosController() {
     isFeedRefetching: videosQuery.isRefetching,
     hasNextPage: Boolean(videosQuery.hasNextPage),
     isFetchingNextPage: videosQuery.isFetchingNextPage,
+    isSharingPost: sharePostMutation.isPending,
     scrollContainerRef,
-    loadMoreSentinelRef,
     commentDrafts,
     commentMediaDrafts,
     commentErrors,
@@ -765,13 +781,13 @@ export function useVideosController() {
     isReactionsLoading: reactionsQuery.isLoading || reactionsQuery.isFetching,
     isReactionsError: reactionsQuery.isError,
     lightbox,
-    registerPostCardElement,
     handleSelectScopeFilter,
     handleClearDeepLink,
     handleRefreshVideos,
-    handleLoadMore,
+    handleLoadMoreComments,
     handleToggleAutoPlay,
     handleToggleMute,
+    handleSyncMuted,
     handleActivatePost,
     handleStepClip,
     handleSelectClip,

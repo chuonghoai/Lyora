@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   NotImplementedException,
   Optional,
@@ -77,6 +78,14 @@ export interface PaginatedPostComments {
   meta: PaginationMetaDto;
 }
 
+const MAX_PREVIEW_COMMENTS_PER_POST = 20;
+
+function isPostgresUniqueViolation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const record = error as { code?: unknown; driverError?: { code?: unknown } };
+  return record.code === '23505' || record.driverError?.code === '23505';
+}
+
 function summarizeAppealPostExcerpt(content: string): string {
   const normalized = content.replace(/\s+/g, ' ').trim();
   if (!normalized) return 'bài viết đính kèm phương tiện';
@@ -97,6 +106,8 @@ function createEmptyReactionBreakdown(): Record<PostReactionType, number> {
 
 @Injectable()
 export class PostsService {
+  private readonly logger = new Logger(PostsService.name);
+
   constructor(
     @InjectRepository(Post)
     private readonly postRepository: Repository<Post>,
@@ -232,12 +243,26 @@ export class PostsService {
 
     const friendIds = await this.getAcceptedFriendIds(currentUser.id);
 
+    if (filter === 'friends' && friendIds.length === 0) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(page, limit, 0),
+      };
+    }
+
     const qb = this.postRepository
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.author', 'author');
 
     if (filter === 'mine') {
       qb.where('post.authorId = :me', { me: currentUser.id });
+    } else if (filter === 'friends') {
+      qb.where('post.authorId IN (:...friendIds)', { friendIds }).andWhere(
+        'post.visibility IN (:...friendVisibilities)',
+        {
+          friendVisibilities: [PostVisibility.PUBLIC, PostVisibility.FRIENDS],
+        },
+      );
     } else if (currentUser.role === UserRole.ADMIN && authorId) {
       // Quản trị viên xem toàn bộ bài viết của một người dùng cụ thể phục vụ kiểm duyệt
       qb.where('post.authorId = :authorId', { authorId });
@@ -351,6 +376,7 @@ export class PostsService {
         id: comment.author?.id ?? comment.authorId,
         fullName: comment.author?.fullName ?? 'Người dùng Lyora',
         avatarUrl: comment.author?.avatarUrl ?? null,
+        avatarViolation: buildAvatarViolation(comment.author),
       },
       content: comment.content,
       media: comment.media ?? null,
@@ -444,12 +470,19 @@ export class PostsService {
     postId: string,
     dto: ReactPostDto,
   ): Promise<PostResponse> {
+    const mode = dto.mode ?? 'toggle';
+    if (mode === 'toggle' && dto.reactionType === null) {
+      throw new BadRequestException('Loại cảm xúc không hợp lệ');
+    }
+
     const post = await this.assertCanViewPost(currentUser, postId);
     if (post.moderationStatus === PostModerationStatus.HIDDEN) {
       throw new BadRequestException(
         'Không thể bày tỏ cảm xúc với bài viết đang bị ẩn',
       );
     }
+
+    let shouldNotify = false;
 
     await this.runInTransaction(async (manager) => {
       const reactionRepo = manager
@@ -463,21 +496,74 @@ export class PostsService {
         where: { postId: post.id, userId: currentUser.id },
       });
 
-      if (existing) {
-        if (existing.type === dto.reactionType) {
-          await reactionRepo.delete(existing.id);
+      if (mode === 'set') {
+        if (dto.reactionType === null) {
+          if (existing) {
+            await reactionRepo.delete(existing.id);
+          } else {
+            await reactionRepo.delete({
+              postId: post.id,
+              userId: currentUser.id,
+            });
+          }
+          shouldNotify = false;
+        } else if (existing) {
+          if (existing.type !== dto.reactionType) {
+            existing.type = dto.reactionType;
+            await reactionRepo.save(existing);
+            shouldNotify = true;
+          }
         } else {
-          existing.type = dto.reactionType;
-          await reactionRepo.save(existing);
+          try {
+            await reactionRepo.save(
+              reactionRepo.create({
+                postId: post.id,
+                userId: currentUser.id,
+                type: dto.reactionType,
+              }),
+            );
+            shouldNotify = true;
+          } catch (err) {
+            if (!isPostgresUniqueViolation(err)) {
+              throw err;
+            }
+            await reactionRepo.update(
+              { postId: post.id, userId: currentUser.id },
+              { type: dto.reactionType },
+            );
+          }
         }
       } else {
-        await reactionRepo.save(
-          reactionRepo.create({
-            postId: post.id,
-            userId: currentUser.id,
-            type: dto.reactionType,
-          }),
-        );
+        const targetType = dto.reactionType!;
+        if (existing) {
+          if (existing.type === targetType) {
+            await reactionRepo.delete(existing.id);
+            shouldNotify = false;
+          } else {
+            existing.type = targetType;
+            await reactionRepo.save(existing);
+            shouldNotify = true;
+          }
+        } else {
+          try {
+            await reactionRepo.save(
+              reactionRepo.create({
+                postId: post.id,
+                userId: currentUser.id,
+                type: targetType,
+              }),
+            );
+            shouldNotify = true;
+          } catch (err) {
+            if (!isPostgresUniqueViolation(err)) {
+              throw err;
+            }
+            await reactionRepo.update(
+              { postId: post.id, userId: currentUser.id },
+              { type: targetType },
+            );
+          }
+        }
       }
 
       const reactionsCount = await reactionRepo.count({
@@ -485,6 +571,14 @@ export class PostsService {
       });
       await postRepo.update(post.id, { reactionsCount });
     });
+
+    if (shouldNotify) {
+      await this.notifyPostInteraction(
+        currentUser,
+        post,
+        NotificationType.POST_REACTED,
+      );
+    }
 
     const refreshed = await this.getPostOrThrow(post.id);
     const [response] = await this.toResponses([refreshed], currentUser);
@@ -502,6 +596,16 @@ export class PostsService {
     if (content.length === 0 && !media) {
       throw new BadRequestException(
         'Vui lòng nhập nội dung hoặc đính kèm ảnh/video cho bình luận',
+      );
+    }
+
+    if (
+      media &&
+      media.type !== PostMediaType.IMAGE &&
+      media.type !== PostMediaType.VIDEO
+    ) {
+      throw new BadRequestException(
+        'Bình luận chỉ hỗ trợ đính kèm hình ảnh hoặc video',
       );
     }
 
@@ -526,6 +630,11 @@ export class PostsService {
         });
         if (!parentComment) {
           throw new BadRequestException('Bình luận gốc không tồn tại');
+        }
+        if (parentComment.parentId) {
+          throw new BadRequestException(
+            'Không hỗ trợ trả lời sâu quá 2 cấp bình luận',
+          );
         }
       }
 
@@ -553,6 +662,13 @@ export class PostsService {
         where: { id: currentUser.id },
       }));
 
+    await this.notifyPostInteraction(
+      currentUser,
+      post,
+      NotificationType.POST_COMMENTED,
+      author?.fullName,
+    );
+
     return {
       id: savedComment.id,
       parentId: savedComment.parentId ?? null,
@@ -560,6 +676,7 @@ export class PostsService {
         id: author?.id ?? currentUser.id,
         fullName: author?.fullName ?? 'Người dùng Lyora',
         avatarUrl: author?.avatarUrl ?? null,
+        avatarViolation: buildAvatarViolation(author),
       },
       content: savedComment.content,
       media: savedComment.media ?? null,
@@ -602,9 +719,67 @@ export class PostsService {
       }
     });
 
+    await this.notifyPostInteraction(
+      currentUser,
+      post,
+      NotificationType.POST_SHARED,
+    );
+
     const refreshed = await this.getPostOrThrow(post.id);
     const [response] = await this.toResponses([refreshed], currentUser);
     return response;
+  }
+
+  private async notifyPostInteraction(
+    currentUser: AuthenticatedUser,
+    post: Post,
+    type:
+      | NotificationType.POST_REACTED
+      | NotificationType.POST_COMMENTED
+      | NotificationType.POST_SHARED,
+    knownActorName?: string | null,
+  ): Promise<void> {
+    if (!this.notificationsService || post.authorId === currentUser.id) {
+      return;
+    }
+
+    try {
+      let actorName = knownActorName?.trim();
+      if (!actorName) {
+        const actor = await this.userRepository.findOne({
+          select: { id: true, fullName: true },
+          where: { id: currentUser.id },
+        });
+        actorName = actor?.fullName?.trim() || 'Một thành viên Lyora';
+      }
+
+      const title =
+        type === NotificationType.POST_REACTED
+          ? `${actorName} đã bày tỏ cảm xúc về bài viết của bạn`
+          : type === NotificationType.POST_COMMENTED
+            ? `${actorName} đã bình luận về bài viết của bạn`
+            : `${actorName} đã chia sẻ bài viết của bạn`;
+
+      const hasVideo = (post.media ?? []).some(
+        (item) => item.type === PostMediaType.VIDEO,
+      );
+      const targetPath = hasVideo
+        ? `/videos?post=${post.id}`
+        : `/posts/${post.id}`;
+
+      await this.notificationsService.createPostInteractionNotice({
+        recipientId: post.authorId,
+        actorId: currentUser.id,
+        type,
+        title,
+        description: summarizeAppealPostExcerpt(post.content),
+        targetPath,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi thông báo tương tác bài viết (${type}): ${(err as Error).message}`,
+      );
+    }
   }
 
   private async runInTransaction<T>(
@@ -823,13 +998,47 @@ export class PostsService {
       ...new Set(posts.flatMap((post) => post.taggedUserIds ?? [])),
     ];
 
-    const [reactions, comments, appeals, taggedUsers] = await Promise.all([
-      this.postReactionRepository.find({
-        where: { postId: In(postIds) },
-      }),
+    const useAggregateReactionQuery =
+      typeof this.postReactionRepository.createQueryBuilder === 'function';
+
+    const [
+      aggregatedReactions,
+      userReactions,
+      legacyReactions,
+      rawComments,
+      appeals,
+      taggedUsers,
+    ] = await Promise.all([
+      useAggregateReactionQuery
+        ? this.postReactionRepository
+            .createQueryBuilder('reaction')
+            .select('reaction.postId', 'postId')
+            .addSelect('reaction.type', 'type')
+            .addSelect('COUNT(*)', 'count')
+            .where('reaction.postId IN (:...postIds)', { postIds })
+            .groupBy('reaction.postId')
+            .addGroupBy('reaction.type')
+            .getRawMany<{
+              postId: string;
+              type: PostReactionType;
+              count: string;
+            }>()
+        : Promise.resolve(null),
+      useAggregateReactionQuery
+        ? this.postReactionRepository.find({
+            select: { postId: true, type: true },
+            where: { postId: In(postIds), userId: currentUserId },
+          })
+        : Promise.resolve(null),
+      !useAggregateReactionQuery
+        ? this.postReactionRepository.find({
+            where: { postId: In(postIds) },
+          })
+        : Promise.resolve(null),
       this.postCommentRepository.find({
         where: { postId: In(postIds) },
-        order: { createdAt: 'ASC' },
+        order: { createdAt: 'DESC' },
+        take: postIds.length * MAX_PREVIEW_COMMENTS_PER_POST,
       }),
       this.postAppealRepository && moderationPostIds.length > 0
         ? this.postAppealRepository.find({
@@ -845,6 +1054,8 @@ export class PostsService {
           })
         : Promise.resolve([]),
     ]);
+
+    const comments = [...rawComments].reverse();
 
     const taggedUserMap = new Map<string, PostTaggedUserResponse>();
     for (const user of taggedUsers) {
@@ -884,19 +1095,37 @@ export class PostsService {
     const totalReactionsByPost = new Map<string, number>();
     const userReactionByPost = new Map<string, PostReactionType>();
 
-    for (const reaction of reactions) {
-      const breakdown =
-        breakdownByPost.get(reaction.postId) ?? createEmptyReactionBreakdown();
-      breakdown[reaction.type] = (breakdown[reaction.type] ?? 0) + 1;
-      breakdownByPost.set(reaction.postId, breakdown);
-
-      totalReactionsByPost.set(
-        reaction.postId,
-        (totalReactionsByPost.get(reaction.postId) ?? 0) + 1,
-      );
-
-      if (reaction.userId === currentUserId) {
+    if (aggregatedReactions) {
+      for (const row of aggregatedReactions) {
+        const parsedCount = Number(row.count) || 0;
+        const breakdown =
+          breakdownByPost.get(row.postId) ?? createEmptyReactionBreakdown();
+        breakdown[row.type] = (breakdown[row.type] ?? 0) + parsedCount;
+        breakdownByPost.set(row.postId, breakdown);
+        totalReactionsByPost.set(
+          row.postId,
+          (totalReactionsByPost.get(row.postId) ?? 0) + parsedCount,
+        );
+      }
+      for (const reaction of userReactions ?? []) {
         userReactionByPost.set(reaction.postId, reaction.type);
+      }
+    } else {
+      for (const reaction of legacyReactions ?? []) {
+        const breakdown =
+          breakdownByPost.get(reaction.postId) ??
+          createEmptyReactionBreakdown();
+        breakdown[reaction.type] = (breakdown[reaction.type] ?? 0) + 1;
+        breakdownByPost.set(reaction.postId, breakdown);
+
+        totalReactionsByPost.set(
+          reaction.postId,
+          (totalReactionsByPost.get(reaction.postId) ?? 0) + 1,
+        );
+
+        if (reaction.userId === currentUserId) {
+          userReactionByPost.set(reaction.postId, reaction.type);
+        }
       }
     }
 
@@ -916,6 +1145,9 @@ export class PostsService {
         media: comment.media ?? null,
         createdAt: comment.createdAt.toISOString(),
       });
+      if (list.length > MAX_PREVIEW_COMMENTS_PER_POST) {
+        list.shift();
+      }
       commentsByPost.set(comment.postId, list);
     }
 
@@ -925,8 +1157,7 @@ export class PostsService {
         breakdownByPost.get(post.id) ?? createEmptyReactionBreakdown();
       const reactionCount =
         totalReactionsByPost.get(post.id) ?? post.reactionsCount;
-      const commentCount =
-        postComments.length > 0 ? postComments.length : post.commentsCount;
+      const commentCount = Math.max(postComments.length, post.commentsCount);
 
       const canViewModeration = isAdmin || post.authorId === currentUserId;
       const moderationStatus =

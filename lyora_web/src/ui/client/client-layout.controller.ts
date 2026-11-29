@@ -237,7 +237,10 @@ export function useClientLayoutController() {
           notificationType === "POST_REMOVED" ||
           notificationType === "COMMENT_REMOVED" ||
           notificationType === "POST_APPEAL_REJECTED" ||
-          notificationType === "POST_VIOLATION_FLAGGED"
+          notificationType === "POST_VIOLATION_FLAGGED" ||
+          notificationType === "POST_REACTED" ||
+          notificationType === "POST_COMMENTED" ||
+          notificationType === "POST_SHARED"
         ) {
           void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
           void queryClient.invalidateQueries({ queryKey: postKeys.details() });
