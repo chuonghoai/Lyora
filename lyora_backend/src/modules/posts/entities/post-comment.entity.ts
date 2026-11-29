@@ -30,4 +30,7 @@ export class PostComment extends AbstractBaseEntity {
 
   @Column({ type: 'jsonb', nullable: true })
   media?: PostMediaItem | null;
+
+  @Column({ type: 'int', default: 0 })
+  reactionsCount: number;
 }

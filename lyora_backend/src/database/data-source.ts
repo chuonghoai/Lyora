@@ -7,8 +7,11 @@ import { Conversation } from '../modules/conversations/entities/conversation.ent
 import { IdempotencyRecord } from '../modules/conversations/entities/idempotency-record.entity';
 import { Friendship } from '../modules/friends/entities/friendship.entity';
 import { Notification } from '../modules/notifications/entities/notification.entity';
+import { PostAppeal } from '../modules/posts/entities/post-appeal.entity';
+import { PostCommentReaction } from '../modules/posts/entities/post-comment-reaction.entity';
 import { PostComment } from '../modules/posts/entities/post-comment.entity';
 import { PostReaction } from '../modules/posts/entities/post-reaction.entity';
+import { PostShare } from '../modules/posts/entities/post-share.entity';
 import { Post } from '../modules/posts/entities/post.entity';
 import { User } from '../modules/users/entities/user.entity';
 
@@ -33,6 +36,9 @@ export const AppDataSource = new DataSource({
     Post,
     PostReaction,
     PostComment,
+    PostCommentReaction,
+    PostShare,
+    PostAppeal,
   ],
   migrations: [path.join(__dirname, 'migrations/*{.ts,.js}')],
   synchronize: false,

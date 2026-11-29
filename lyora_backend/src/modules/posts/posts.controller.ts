@@ -147,6 +147,35 @@ export class PostsController {
     return this.postsService.addComment(currentUser, id, dto);
   }
 
+  @Post(':id/comments/:commentId/reactions')
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Cập nhật cảm xúc bình luận thành công')
+  async reactToComment(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('commentId') commentId: string,
+    @Body() dto: ReactPostDto,
+  ) {
+    return this.postsService.reactToComment(currentUser, id, commentId, dto);
+  }
+
+  @Get(':id/comments/:commentId/reactions')
+  @ResponseMessage('Lấy danh sách cảm xúc bình luận thành công')
+  async getCommentReactions(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('commentId') commentId: string,
+    @Query() query: PostReactionsQueryDto,
+  ) {
+    return this.postsService.getCommentReactions(
+      currentUser,
+      id,
+      commentId,
+      query,
+    );
+  }
+
   @Post(':id/share')
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)

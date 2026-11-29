@@ -37,6 +37,7 @@ import { PostQueryDto } from './dto/post-query.dto';
 import { ReactPostDto } from './dto/react-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PostAppeal } from './entities/post-appeal.entity';
+import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
 import { PostReaction } from './entities/post-reaction.entity';
 import { PostShare } from './entities/post-share.entity';
@@ -95,6 +96,24 @@ function createEmptyReactionBreakdown(): Record<PostReactionType, number> {
   };
 }
 
+function getReactionLabelVi(type: PostReactionType): string {
+  switch (type) {
+    case PostReactionType.LOVE:
+      return 'Yêu thích';
+    case PostReactionType.HAHA:
+      return 'Haha';
+    case PostReactionType.WOW:
+      return 'Wow';
+    case PostReactionType.SAD:
+      return 'Buồn';
+    case PostReactionType.ANGRY:
+      return 'Phẫn nộ';
+    case PostReactionType.LIKE:
+    default:
+      return 'Thích';
+  }
+}
+
 @Injectable()
 export class PostsService {
   constructor(
@@ -118,6 +137,9 @@ export class PostsService {
     private readonly notificationsService?: NotificationsService,
     @Optional()
     private readonly dataSource?: DataSource,
+    @Optional()
+    @InjectRepository(PostCommentReaction)
+    private readonly postCommentReactionRepository?: Repository<PostCommentReaction>,
   ) {}
 
   async create(
@@ -344,6 +366,10 @@ export class PostsService {
         : [];
 
     const combined = [...rootComments, ...replies];
+    const commentReactionsSummary = await this.getCommentReactionsSummary(
+      combined.map((comment) => comment.id),
+      currentUser.id,
+    );
     const items: PostCommentResponse[] = combined.map((comment) => ({
       id: comment.id,
       parentId: comment.parentId ?? null,
@@ -351,9 +377,19 @@ export class PostsService {
         id: comment.author?.id ?? comment.authorId,
         fullName: comment.author?.fullName ?? 'Người dùng Lyora',
         avatarUrl: comment.author?.avatarUrl ?? null,
+        avatarViolation: buildAvatarViolation(comment.author),
       },
       content: comment.content,
       media: comment.media ?? null,
+      reactionCount:
+        commentReactionsSummary.totalByComment.get(comment.id) ??
+        comment.reactionsCount ??
+        0,
+      reactionBreakdown:
+        commentReactionsSummary.breakdownByComment.get(comment.id) ??
+        createEmptyReactionBreakdown(),
+      userReaction:
+        commentReactionsSummary.userReactionByComment.get(comment.id) ?? null,
       createdAt: comment.createdAt.toISOString(),
     }));
 
@@ -451,7 +487,7 @@ export class PostsService {
       );
     }
 
-    await this.runInTransaction(async (manager) => {
+    const isCreated = await this.runInTransaction(async (manager) => {
       const reactionRepo = manager
         ? manager.getRepository(PostReaction)
         : this.postReactionRepository;
@@ -463,6 +499,7 @@ export class PostsService {
         where: { postId: post.id, userId: currentUser.id },
       });
 
+      let createdNew = false;
       if (existing) {
         if (existing.type === dto.reactionType) {
           await reactionRepo.delete(existing.id);
@@ -478,13 +515,35 @@ export class PostsService {
             type: dto.reactionType,
           }),
         );
+        createdNew = true;
       }
 
       const reactionsCount = await reactionRepo.count({
         where: { postId: post.id },
       });
       await postRepo.update(post.id, { reactionsCount });
+      return createdNew;
     });
+
+    if (
+      isCreated &&
+      this.notificationsService &&
+      post.authorId !== currentUser.id
+    ) {
+      const actor = await this.userRepository.findOne({
+        select: { id: true, fullName: true },
+        where: { id: currentUser.id },
+      });
+      const actorName = actor?.fullName?.trim() || 'Người dùng Lyora';
+      await this.notificationsService.createPostInteractionNotice({
+        recipientId: post.authorId,
+        actorId: currentUser.id,
+        type: NotificationType.POST_REACTED,
+        title: `${actorName} đã bày tỏ cảm xúc ${getReactionLabelVi(dto.reactionType)} về bài viết của bạn`,
+        description: `Bài viết: ${summarizeAppealPostExcerpt(post.content)}`,
+        targetPath: `/post/${post.id}`,
+      });
+    }
 
     const refreshed = await this.getPostOrThrow(post.id);
     const [response] = await this.toResponses([refreshed], currentUser);
@@ -512,46 +571,95 @@ export class PostsService {
       );
     }
 
-    const savedComment = await this.runInTransaction(async (manager) => {
-      const commentRepo = manager
-        ? manager.getRepository(PostComment)
-        : this.postCommentRepository;
-      const postRepo = manager
-        ? manager.getRepository(Post)
-        : this.postRepository;
+    const { created: savedComment, parentComment } =
+      await this.runInTransaction(async (manager) => {
+        const commentRepo = manager
+          ? manager.getRepository(PostComment)
+          : this.postCommentRepository;
+        const postRepo = manager
+          ? manager.getRepository(Post)
+          : this.postRepository;
 
-      if (dto.parentId) {
-        const parentComment = await commentRepo.findOne({
-          where: { id: dto.parentId, postId: post.id },
-        });
-        if (!parentComment) {
-          throw new BadRequestException('Bình luận gốc không tồn tại');
+        let targetParent: PostComment | null = null;
+        if (dto.parentId) {
+          targetParent = await commentRepo.findOne({
+            where: { id: dto.parentId, postId: post.id },
+          });
+          if (!targetParent) {
+            throw new BadRequestException('Bình luận gốc không tồn tại');
+          }
         }
-      }
 
-      const created = await commentRepo.save(
-        commentRepo.create({
-          postId: post.id,
-          authorId: currentUser.id,
-          parentId: dto.parentId ?? null,
-          content,
-          media,
-        }),
-      );
+        const resolvedParentId = targetParent
+          ? (targetParent.parentId ?? targetParent.id)
+          : null;
 
-      const commentsCount = await commentRepo.count({
-        where: { postId: post.id },
+        const created = await commentRepo.save(
+          commentRepo.create({
+            postId: post.id,
+            authorId: currentUser.id,
+            parentId: resolvedParentId,
+            content,
+            media,
+          }),
+        );
+
+        const commentsCount = await commentRepo.count({
+          where: { postId: post.id },
+        });
+        await postRepo.update(post.id, { commentsCount });
+
+        return { created, parentComment: targetParent };
       });
-      await postRepo.update(post.id, { commentsCount });
-
-      return created;
-    });
 
     const author =
       savedComment.author ??
       (await this.userRepository.findOne({
         where: { id: currentUser.id },
       }));
+
+    if (this.notificationsService) {
+      const actorName = author?.fullName?.trim() || 'Người dùng Lyora';
+      const commentExcerpt = content
+        ? summarizeAppealPostExcerpt(content)
+        : media?.type === PostMediaType.VIDEO
+          ? 'đã gửi một video ngắn'
+          : 'đã gửi một hình ảnh';
+
+      const notices: Promise<unknown>[] = [];
+      if (parentComment && parentComment.authorId !== currentUser.id) {
+        notices.push(
+          this.notificationsService.createPostInteractionNotice({
+            recipientId: parentComment.authorId,
+            actorId: currentUser.id,
+            type: NotificationType.COMMENT_REPLIED,
+            title: `${actorName} đã trả lời bình luận của bạn`,
+            description: `Nội dung: ${commentExcerpt}`,
+            targetPath: `/post/${post.id}`,
+          }),
+        );
+      }
+
+      if (
+        post.authorId !== currentUser.id &&
+        (!parentComment || parentComment.authorId !== post.authorId)
+      ) {
+        notices.push(
+          this.notificationsService.createPostInteractionNotice({
+            recipientId: post.authorId,
+            actorId: currentUser.id,
+            type: NotificationType.POST_COMMENTED,
+            title: `${actorName} đã bình luận vào bài viết của bạn`,
+            description: `Nội dung: ${commentExcerpt}`,
+            targetPath: `/post/${post.id}`,
+          }),
+        );
+      }
+
+      if (notices.length > 0) {
+        await Promise.all(notices);
+      }
+    }
 
     return {
       id: savedComment.id,
@@ -560,10 +668,191 @@ export class PostsService {
         id: author?.id ?? currentUser.id,
         fullName: author?.fullName ?? 'Người dùng Lyora',
         avatarUrl: author?.avatarUrl ?? null,
+        avatarViolation: buildAvatarViolation(author),
       },
       content: savedComment.content,
       media: savedComment.media ?? null,
+      reactionCount: 0,
+      reactionBreakdown: createEmptyReactionBreakdown(),
+      userReaction: null,
       createdAt: (savedComment.createdAt ?? new Date()).toISOString(),
+    };
+  }
+
+  async reactToComment(
+    currentUser: AuthenticatedUser,
+    postId: string,
+    commentId: string,
+    dto: ReactPostDto,
+  ): Promise<PostCommentResponse> {
+    if (!this.postCommentReactionRepository) {
+      throw new NotImplementedException(
+        'Tính năng bày tỏ cảm xúc bình luận hiện chưa sẵn sàng',
+      );
+    }
+
+    const post = await this.assertCanViewPost(currentUser, postId);
+    if (post.moderationStatus === PostModerationStatus.HIDDEN) {
+      throw new BadRequestException(
+        'Không thể bày tỏ cảm xúc với bình luận của bài viết đang bị ẩn',
+      );
+    }
+
+    if (!isUUID(commentId, '4')) {
+      throw new NotFoundException('Không tìm thấy bình luận');
+    }
+
+    const comment = await this.postCommentRepository.findOne({
+      where: { id: commentId, postId: post.id },
+    });
+    if (!comment) {
+      throw new NotFoundException('Không tìm thấy bình luận');
+    }
+
+    const isCreated = await this.runInTransaction(async (manager) => {
+      const commentReactionRepo = manager
+        ? manager.getRepository(PostCommentReaction)
+        : this.postCommentReactionRepository!;
+      const commentRepo = manager
+        ? manager.getRepository(PostComment)
+        : this.postCommentRepository;
+
+      const existing = await commentReactionRepo.findOne({
+        where: { commentId: comment.id, userId: currentUser.id },
+      });
+
+      let createdNew = false;
+      if (existing) {
+        if (existing.type === dto.reactionType) {
+          await commentReactionRepo.delete(existing.id);
+        } else {
+          existing.type = dto.reactionType;
+          await commentReactionRepo.save(existing);
+        }
+      } else {
+        await commentReactionRepo.save(
+          commentReactionRepo.create({
+            commentId: comment.id,
+            userId: currentUser.id,
+            type: dto.reactionType,
+          }),
+        );
+        createdNew = true;
+      }
+
+      const reactionsCount = await commentReactionRepo.count({
+        where: { commentId: comment.id },
+      });
+      await commentRepo.update(comment.id, { reactionsCount });
+      return createdNew;
+    });
+
+    if (
+      isCreated &&
+      this.notificationsService &&
+      comment.authorId !== currentUser.id
+    ) {
+      const actor = await this.userRepository.findOne({
+        select: { id: true, fullName: true },
+        where: { id: currentUser.id },
+      });
+      const actorName = actor?.fullName?.trim() || 'Người dùng Lyora';
+      const commentExcerpt = comment.content?.trim()
+        ? summarizeAppealPostExcerpt(comment.content)
+        : 'bình luận đính kèm phương tiện';
+
+      await this.notificationsService.createPostInteractionNotice({
+        recipientId: comment.authorId,
+        actorId: currentUser.id,
+        type: NotificationType.COMMENT_REACTED,
+        title: `${actorName} đã bày tỏ cảm xúc ${getReactionLabelVi(dto.reactionType)} về bình luận của bạn`,
+        description: `Bình luận: ${commentExcerpt}`,
+        targetPath: `/post/${post.id}`,
+      });
+    }
+
+    const summary = await this.getCommentReactionsSummary(
+      [comment.id],
+      currentUser.id,
+    );
+    return {
+      id: comment.id,
+      parentId: comment.parentId ?? null,
+      author: {
+        id: comment.author?.id ?? comment.authorId,
+        fullName: comment.author?.fullName ?? 'Người dùng Lyora',
+        avatarUrl: comment.author?.avatarUrl ?? null,
+        avatarViolation: buildAvatarViolation(comment.author),
+      },
+      content: comment.content,
+      media: comment.media ?? null,
+      reactionCount: summary.totalByComment.get(comment.id) ?? 0,
+      reactionBreakdown:
+        summary.breakdownByComment.get(comment.id) ??
+        createEmptyReactionBreakdown(),
+      userReaction: summary.userReactionByComment.get(comment.id) ?? null,
+      createdAt: comment.createdAt.toISOString(),
+    };
+  }
+
+  async getCommentReactions(
+    currentUser: AuthenticatedUser,
+    postId: string,
+    commentId: string,
+    query: PostReactionsQueryDto,
+  ): Promise<PaginatedPostReactions> {
+    const post = await this.assertCanViewPost(currentUser, postId);
+    if (!isUUID(commentId, '4')) {
+      throw new NotFoundException('Không tìm thấy bình luận');
+    }
+
+    const comment = await this.postCommentRepository.findOne({
+      where: { id: commentId, postId: post.id },
+    });
+    if (!comment) {
+      throw new NotFoundException('Không tìm thấy bình luận');
+    }
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+
+    if (!this.postCommentReactionRepository) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(page, limit, 0),
+      };
+    }
+
+    const [rows, totalItems] =
+      await this.postCommentReactionRepository.findAndCount({
+        where: {
+          commentId: comment.id,
+          ...(query.reactionType ? { type: query.reactionType } : {}),
+        },
+        relations: { user: true },
+        order: { createdAt: 'DESC' },
+        skip: (page - 1) * limit,
+        take: limit,
+      });
+
+    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const items: PostReactionUserResponse[] = rows.map((row) => ({
+      id: row.id,
+      user: {
+        id: row.user?.id ?? row.userId,
+        fullName: row.user?.fullName ?? 'Người dùng Lyora',
+        ...(isAdmin || row.userId === currentUser.id
+          ? { email: row.user?.email }
+          : {}),
+        avatarUrl: row.user?.avatarUrl ?? null,
+      },
+      reactionType: row.type,
+      createdAt: row.createdAt.toISOString(),
+    }));
+
+    return {
+      items,
+      meta: new PaginationMetaDto(page, limit, totalItems),
     };
   }
 
@@ -900,6 +1189,11 @@ export class PostsService {
       }
     }
 
+    const commentReactionsSummary = await this.getCommentReactionsSummary(
+      comments.map((comment) => comment.id),
+      currentUserId,
+    );
+
     const commentsByPost = new Map<string, PostCommentResponse[]>();
     for (const comment of comments) {
       const list = commentsByPost.get(comment.postId) ?? [];
@@ -914,6 +1208,15 @@ export class PostsService {
         },
         content: comment.content,
         media: comment.media ?? null,
+        reactionCount:
+          commentReactionsSummary.totalByComment.get(comment.id) ??
+          comment.reactionsCount ??
+          0,
+        reactionBreakdown:
+          commentReactionsSummary.breakdownByComment.get(comment.id) ??
+          createEmptyReactionBreakdown(),
+        userReaction:
+          commentReactionsSummary.userReactionByComment.get(comment.id) ?? null,
         createdAt: comment.createdAt.toISOString(),
       });
       commentsByPost.set(comment.postId, list);
@@ -982,5 +1285,63 @@ export class PostsService {
         updatedAt: post.updatedAt.toISOString(),
       };
     });
+  }
+
+  private async getCommentReactionsSummary(
+    commentIds: string[],
+    currentUserId: string,
+  ): Promise<{
+    breakdownByComment: Map<string, Record<PostReactionType, number>>;
+    totalByComment: Map<string, number>;
+    userReactionByComment: Map<string, PostReactionType>;
+  }> {
+    const breakdownByComment = new Map<
+      string,
+      Record<PostReactionType, number>
+    >();
+    const totalByComment = new Map<string, number>();
+    const userReactionByComment = new Map<string, PostReactionType>();
+
+    if (!this.postCommentReactionRepository || commentIds.length === 0) {
+      return { breakdownByComment, totalByComment, userReactionByComment };
+    }
+
+    const [groupedRows, myReactions] = await Promise.all([
+      this.postCommentReactionRepository
+        .createQueryBuilder('cr')
+        .select('cr.commentId', 'commentId')
+        .addSelect('cr.type', 'type')
+        .addSelect('COUNT(cr.id)', 'count')
+        .where('cr.commentId IN (:...commentIds)', { commentIds })
+        .groupBy('cr.commentId')
+        .addGroupBy('cr.type')
+        .getRawMany<{
+          commentId: string;
+          type: PostReactionType;
+          count: string;
+        }>(),
+      this.postCommentReactionRepository.find({
+        select: { commentId: true, type: true },
+        where: { commentId: In(commentIds), userId: currentUserId },
+      }),
+    ]);
+
+    for (const row of groupedRows) {
+      const count = parseInt(row.count, 10) || 0;
+      const breakdown =
+        breakdownByComment.get(row.commentId) ?? createEmptyReactionBreakdown();
+      breakdown[row.type] = (breakdown[row.type] ?? 0) + count;
+      breakdownByComment.set(row.commentId, breakdown);
+      totalByComment.set(
+        row.commentId,
+        (totalByComment.get(row.commentId) ?? 0) + count,
+      );
+    }
+
+    for (const item of myReactions) {
+      userReactionByComment.set(item.commentId, item.type);
+    }
+
+    return { breakdownByComment, totalByComment, userReactionByComment };
   }
 }

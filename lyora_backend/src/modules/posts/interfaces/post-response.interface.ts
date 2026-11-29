@@ -26,6 +26,9 @@ export interface PostCommentResponse {
   author: PostAuthorResponse;
   content: string;
   media: PostMediaItem | null;
+  reactionCount: number;
+  reactionBreakdown: Record<PostReactionType, number>;
+  userReaction: PostReactionType | null;
   createdAt: string;
 }
 
