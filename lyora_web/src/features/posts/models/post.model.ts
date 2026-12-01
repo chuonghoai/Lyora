@@ -144,7 +144,7 @@ export function applyOptimisticReaction(
     reactionBreakdown?: ReactionBreakdown;
     userReaction?: ReactionType | null;
   },
-  nextReactionType: ReactionType,
+  nextReactionType: ReactionType | null,
 ): OptimisticReactionState {
   const breakdown: ReactionBreakdown = {
     ...createEmptyReactionBreakdown(),
@@ -152,6 +152,17 @@ export function applyOptimisticReaction(
   };
   const prevReaction = current.userReaction ?? null;
   const prevCount = current.reactionCount ?? 0;
+
+  if (nextReactionType === null) {
+    if (prevReaction !== null) {
+      breakdown[prevReaction] = Math.max(0, (breakdown[prevReaction] ?? 0) - 1);
+    }
+    return {
+      reactionCount: prevReaction === null ? prevCount : Math.max(0, prevCount - 1),
+      reactionBreakdown: breakdown,
+      userReaction: null,
+    };
+  }
 
   if (prevReaction === nextReactionType) {
     breakdown[nextReactionType] = Math.max(0, (breakdown[nextReactionType] ?? 0) - 1);

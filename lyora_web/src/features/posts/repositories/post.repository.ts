@@ -295,9 +295,8 @@ export class PostRepository implements IPostRepository {
     payload?: Omit<SharePostPayload, 'postId'>,
   ): Promise<ApiResponse<Post>> {
     return apiClient.post<ApiResponse<Post>, ApiResponse<Post>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/share`,
-      payload ?? { mode: 'LINK' },
       `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/share`,
+      payload ?? { mode: 'LINK' },
     );
   }
 
@@ -326,8 +325,6 @@ export class PostRepository implements IPostRepository {
         ...(media ? { media } : {}),
         ...(parentId ? { parentId } : {}),
       },
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/comments`,
-      { content, ...(media ? { media } : {}) },
     );
   }
 

@@ -1,8 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Notification, NotificationType } from './entities/notification.entity';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { User } from '../users/entities/user.entity';
+
+export interface NotificationActor {
+  id: string;
+  fullName: string;
+  avatarUrl: string | null;
+}
+
+export interface NotificationResponse extends Notification {
+  actor: NotificationActor | null;
+}
 
 export interface CreateModerationNoticeParams {
   recipientId: string;
@@ -41,6 +52,8 @@ export class NotificationsService {
   constructor(
     @InjectRepository(Notification)
     private readonly notificationRepository: Repository<Notification>,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
     private readonly realtimeGateway: RealtimeGateway,
   ) {}
 
@@ -105,7 +118,7 @@ export class NotificationsService {
     title: string;
     description: string;
     targetPath: string | null;
-  }): Promise<Notification> {
+  }): Promise<NotificationResponse> {
     const notification = await this.notificationRepository.save(
       this.notificationRepository.create({
         recipientId: params.recipientId,
@@ -117,20 +130,22 @@ export class NotificationsService {
         isRead: false,
       }),
     );
+    const response = await this.withActor(notification);
     this.realtimeGateway.emitToUser(
-      notification.recipientId,
+      response.recipientId,
       'notification.created',
-      notification,
+      response,
     );
-    return notification;
+    return response;
   }
 
-  async findMine(recipientId: string): Promise<Notification[]> {
-    return this.notificationRepository.find({
+  async findMine(recipientId: string): Promise<NotificationResponse[]> {
+    const notifications = await this.notificationRepository.find({
       where: { recipientId },
       order: { createdAt: 'DESC' },
       take: 30,
     });
+    return this.withActors(notifications);
   }
 
   async markRead(recipientId: string, notificationId: string): Promise<void> {
@@ -157,5 +172,39 @@ export class NotificationsService {
     this.realtimeGateway.emitToUser(recipientId, 'notification.updated', {
       allRead: true,
     });
+  }
+
+  private async withActor(
+    notification: Notification,
+  ): Promise<NotificationResponse> {
+    const [response] = await this.withActors([notification]);
+    return response;
+  }
+
+  private async withActors(
+    notifications: Notification[],
+  ): Promise<NotificationResponse[]> {
+    if (notifications.length === 0) return [];
+
+    const actorIds = [...new Set(notifications.map((item) => item.actorId))];
+    const actors = await this.userRepository.find({
+      where: { id: In(actorIds) },
+      select: ['id', 'fullName', 'avatarUrl'],
+    });
+    const actorById = new Map(
+      actors.map((actor) => [
+        actor.id,
+        {
+          id: actor.id,
+          fullName: actor.fullName,
+          avatarUrl: actor.avatarUrl ?? null,
+        } satisfies NotificationActor,
+      ]),
+    );
+
+    return notifications.map((notification) => ({
+      ...notification,
+      actor: actorById.get(notification.actorId) ?? null,
+    }));
   }
 }

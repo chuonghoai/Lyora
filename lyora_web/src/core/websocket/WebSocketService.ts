@@ -114,7 +114,9 @@ export class WebSocketService {
   private resolveDefaultUrl(): string {
     const configuredUrl = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_BASE_URL;
     if (configuredUrl) return configuredUrl.replace(/\/$/, '');
-    if (typeof window === 'undefined') return 'http://localhost:3000';
+    if (typeof window === 'undefined' || !window.location) {
+      return 'http://localhost:3000';
+    }
     return `${window.location.protocol}//${window.location.hostname}:3000`;
   }
 

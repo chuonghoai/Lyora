@@ -14,7 +14,6 @@ import {
   usePostReactionsQuery,
   usePostSharesQuery,
   useReactCommentMutation,
-  useReactPostMutation,
   useSharePostMutation,
   useUploadPostMediaMutation,
   type Post,
@@ -52,7 +51,6 @@ export function useClientPostDetailController() {
   const commentsQuery = useInfinitePostCommentsQuery(normalizedPostId, 10);
   const friendsQuery = useAcceptedFriendsQuery();
 
-  const reactPostMutation = useReactPostMutation();
   const reactCommentMutation = useReactCommentMutation();
   const debouncedReaction = useDebouncedPostReaction();
   const bookmarkPostMutation = useBookmarkPostMutation();
