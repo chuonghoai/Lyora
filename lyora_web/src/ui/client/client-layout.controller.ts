@@ -19,9 +19,12 @@ import {
   updateFriendSuggestionStatus,
 } from "@/features/friends";
 import {
+  applyNotificationReadUpdate,
   useMarkAllNotificationsReadMutation,
   useMarkNotificationReadMutation,
   useNotificationsQuery,
+  upsertNotification,
+  type AppNotification,
 } from "@/features/notifications";
 import { friendsKeys } from "@/features/friends/hooks/friends.keys";
 import { notificationsKeys } from "@/features/notifications/hooks/notifications.keys";
@@ -78,6 +81,63 @@ function formatNotificationTime(createdAt: string): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} giờ trước`;
   return `${Math.floor(hours / 24)} ngày trước`;
+}
+
+function getRealtimeNotification(event: unknown): AppNotification | null {
+  if (
+    !event ||
+    typeof event !== "object" ||
+    !("payload" in event) ||
+    !event.payload ||
+    typeof event.payload !== "object"
+  ) {
+    return null;
+  }
+  const payload = event.payload;
+  if (
+    !("id" in payload) ||
+    !("actorId" in payload) ||
+    !("type" in payload) ||
+    !("title" in payload) ||
+    !("description" in payload) ||
+    !("isRead" in payload) ||
+    !("createdAt" in payload) ||
+    typeof payload.id !== "string" ||
+    typeof payload.actorId !== "string" ||
+    typeof payload.type !== "string" ||
+    typeof payload.title !== "string" ||
+    typeof payload.description !== "string" ||
+    typeof payload.isRead !== "boolean" ||
+    typeof payload.createdAt !== "string"
+  ) {
+    return null;
+  }
+  return payload as AppNotification;
+}
+
+function getRealtimeReadUpdate(
+  event: unknown,
+): { notificationId?: string; isRead?: boolean; allRead?: boolean } | null {
+  if (
+    !event ||
+    typeof event !== "object" ||
+    !("payload" in event) ||
+    !event.payload ||
+    typeof event.payload !== "object"
+  ) {
+    return null;
+  }
+  const payload = event.payload;
+  if ("allRead" in payload && payload.allRead === true) return { allRead: true };
+  if (
+    "notificationId" in payload &&
+    "isRead" in payload &&
+    typeof payload.notificationId === "string" &&
+    payload.isRead === true
+  ) {
+    return { notificationId: payload.notificationId, isRead: true };
+  }
+  return null;
 }
 
 export function useClientLayoutController() {
@@ -203,7 +263,12 @@ export function useClientLayoutController() {
     const unsubscribeNotification = webSocketService.subscribe(
       "notification.created",
       (event) => {
-        void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
+        const realtimeNotification = getRealtimeNotification(event);
+        if (realtimeNotification) {
+          upsertNotification(queryClient, realtimeNotification);
+        } else {
+          void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
+        }
         const notificationType =
           event &&
           typeof event === "object" &&
@@ -317,8 +382,13 @@ export function useClientLayoutController() {
     );
     const unsubscribeNotificationUpdated = webSocketService.subscribe(
       "notification.updated",
-      () => {
-        void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
+      (event) => {
+        const update = getRealtimeReadUpdate(event);
+        if (update) {
+          applyNotificationReadUpdate(queryClient, update);
+        } else {
+          void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
+        }
       },
     );
     const unsubscribeFriendship = webSocketService.subscribe(
@@ -600,6 +670,7 @@ export function useClientLayoutController() {
     notificationsQuery.data ?? []
   ).map((notification) => {
     const requester = receivedRequestById.get(notification.actorId);
+    const actor = notification.actor ?? requester ?? null;
     const isFriendRequest =
       notification.type === "FRIEND_REQUEST" && Boolean(requester);
     return {
@@ -615,9 +686,9 @@ export function useClientLayoutController() {
           : notification.targetPath === ROUTES.CLIENT.PROFILE
             ? "profile"
             : undefined,
-      actorName: requester?.fullName,
-      actorAvatarUrl: requester?.avatarUrl,
-      friendRequestUserId: isFriendRequest ? requester?.id : undefined,
+      actorName: actor?.fullName,
+      actorAvatarUrl: actor?.avatarUrl ?? null,
+      friendRequestUserId: isFriendRequest ? actor?.id : undefined,
     };
   });
 

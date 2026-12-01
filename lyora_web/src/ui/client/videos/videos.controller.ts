@@ -14,7 +14,6 @@ import {
   usePostReactionsQuery,
   usePostSharesQuery,
   useReactCommentMutation,
-  useReactPostMutation,
   useSharePostMutation,
   useUploadPostMediaMutation,
   type Post,
@@ -234,7 +233,6 @@ export function useVideosController() {
   });
   const createDirectConversationMutation = useCreateDirectConversationMutation();
 
-  const reactPostMutation = useReactPostMutation();
   const reactCommentMutation = useReactCommentMutation();
   const debouncedReaction = useDebouncedPostReaction();
   const sharePostMutation = useSharePostMutation();
@@ -1116,7 +1114,6 @@ export function useVideosController() {
       activeReactionsQuery.isLoading || activeReactionsQuery.isFetching,
     isReactionsError: activeReactionsQuery.isError,
     shareTargetPost,
-    isSharingPost: sharePostMutation.isPending,
     sharesModalPostId: sharesModalState?.postId ?? null,
     sharesModalPost,
     sharesData: postSharesQuery.data,

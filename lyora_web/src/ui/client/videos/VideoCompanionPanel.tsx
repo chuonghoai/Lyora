@@ -499,7 +499,8 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
               </p>
             </div>
           ) : (
-            <ul className="space-y-2.5">
+            <>
+              <ul className="space-y-2.5">
               {rootComments.map((root) => {
                 const replies = repliesByParentId.get(root.id) ?? [];
                 return (
@@ -525,93 +526,7 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
                   </li>
                 );
               })}
-            </ul>
-            <div className="space-y-2.5">
-              <ul className="space-y-2.5">
-                {visibleComments.map((comment) => (
-                  <li key={comment.id} className="flex items-start gap-2">
-                    <div className="relative mt-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => controller.handleOpenUserProfile(comment.author.id)}
-                        aria-label={`Xem hồ sơ của ${comment.author.fullName}`}
-                        className="block rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                      >
-                        <PostAvatarChip
-                          name={comment.author.fullName}
-                          avatarUrl={comment.author.avatarUrl}
-                          sizeClass="h-7 w-7 text-[11px]"
-                          avatarViolation={comment.author.avatarViolation}
-                        />
-                      </button>
-                      {comment.author.avatarViolation && (
-                        <AvatarViolationButton
-                          size="sm"
-                          onClick={() =>
-                            setViolationModalTarget({
-                              kind: 'AVATAR',
-                              subjectName: comment.author.fullName,
-                              reason: comment.author.avatarViolation!.reason,
-                              flaggedAt: comment.author.avatarViolation!.flaggedAt,
-                              evidenceUrl:
-                                comment.author.avatarViolation!.evidenceUrl ??
-                                comment.author.avatarUrl ??
-                                null,
-                            })
-                          }
-                        />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="inline-block max-w-full rounded-2xl border border-border bg-card px-3 py-1.5">
-                        <button
-                          type="button"
-                          onClick={() => controller.handleOpenUserProfile(comment.author.id)}
-                          className="text-xs font-semibold text-foreground hover:text-primary hover:underline cursor-pointer text-left block rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                        >
-                          {comment.author.fullName}
-                        </button>
-                        {comment.content && (
-                          <p className="text-xs sm:text-sm text-foreground break-words mt-0.5">
-                            {comment.content}
-                          </p>
-                        )}
-                        {comment.media && (
-                          <div className="mt-1.5">
-                            {comment.media.type === 'IMAGE' ? (
-                              <button
-                                type="button"
-                                onClick={() => controller.handleOpenLightbox([comment.media!], 0)}
-                                className="block overflow-hidden rounded-lg border border-border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                              >
-                                <AppImage
-                                  src={comment.media.url}
-                                  alt={comment.media.alt || 'Ảnh bình luận'}
-                                  className="max-h-36 w-auto max-w-full rounded-none object-cover"
-                                />
-                              </button>
-                            ) : (
-                              <video
-                                src={comment.media.url}
-                                controls
-                                playsInline
-                                preload="metadata"
-                                className="max-h-40 w-auto max-w-full rounded-lg border border-border bg-foreground/5"
-                              />
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      <div className="px-2 mt-0.5 text-[11px] text-muted">
-                        <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)}>
-                          {formatRelativeTime(comment.createdAt)}
-                        </time>
-                      </div>
-                    </div>
-                  </li>
-                ))}
               </ul>
-
               {isCurrentActivePost && controller.hasMoreComments && (
                 <div className="pt-1 text-center">
                   <button
@@ -626,7 +541,7 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
                   </button>
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
 

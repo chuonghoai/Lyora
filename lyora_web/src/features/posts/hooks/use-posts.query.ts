@@ -220,7 +220,7 @@ export function useUpdatePostMutation() {
   });
 }
 
-function patchPostInCachedPages(
+export function patchPostInCachedPages(
   queryClient: QueryClient,
   postId: string,
   updater: (post: Post) => Post,
@@ -243,7 +243,6 @@ function patchPostInCachedPages(
   );
 }
 
-function updatePostInCachedPages(
 export function updatePostInCachedPages(
   queryClient: ReturnType<typeof useQueryClient>,
   updatedPost: Post,
@@ -387,7 +386,7 @@ export function restoreReactionCacheSnapshot(
 export function applyOptimisticPostReactionToCache(
   queryClient: QueryClient,
   postId: string,
-  reactionType: ReactionType,
+  reactionType: ReactionType | null,
 ): void {
   patchPostInCachedPages(queryClient, postId, (post) => ({
     ...post,
@@ -405,27 +404,6 @@ export function applyOptimisticCommentReactionToCache(
     ...comment,
     ...applyOptimisticReaction(comment, reactionType),
   }));
-export function patchPostInCachedPages(
-  queryClient: ReturnType<typeof useQueryClient>,
-  postId: string,
-  updater: (post: Post) => Post,
-) {
-  queryClient.setQueryData<Post>(postKeys.detail(postId), (oldPost) =>
-    oldPost ? updater(oldPost) : oldPost,
-  );
-  queryClient.setQueriesData<InfiniteData<PaginatedPostsResult>>(
-    { queryKey: postKeys.lists() },
-    (oldData) => {
-      if (!oldData) return oldData;
-      return {
-        ...oldData,
-        pages: oldData.pages.map((page) => ({
-          ...page,
-          items: page.items.map((item) => (item.id === postId ? updater(item) : item)),
-        })),
-      };
-    },
-  );
 }
 
 export function useReactPostMutation() {
@@ -568,10 +546,6 @@ export function useReactCommentMutation() {
       if (burst.inFlight <= 0) {
         commentReactionBursts.delete(key);
       }
-    mutationFn: ({ postId, reactionType, mode }: ReactPostPayload) =>
-      postService.reactPost(postId, reactionType, mode),
-    onSuccess: (updatedPost) => {
-      updatePostInCachedPages(queryClient, updatedPost);
     },
   });
 }

@@ -25,4 +25,11 @@ export interface AppNotification {
   targetPath: string | null;
   isRead: boolean;
   createdAt: string;
+  actor: NotificationActor | null;
+}
+
+export interface NotificationActor {
+  id: string;
+  fullName: string;
+  avatarUrl: string | null;
 }

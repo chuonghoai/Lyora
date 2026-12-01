@@ -3,6 +3,7 @@ import { Repository } from 'typeorm';
 import { Notification, NotificationType } from './entities/notification.entity';
 import { NotificationsService } from './notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { User } from '../users/entities/user.entity';
 
 describe('NotificationsService', () => {
   let service: NotificationsService;
@@ -13,6 +14,7 @@ describe('NotificationsService', () => {
     >
   >;
   let realtimeGateway: jest.Mocked<Pick<RealtimeGateway, 'emitToUser'>>;
+  let userRepository: jest.Mocked<Pick<Repository<User>, 'find'>>;
 
   beforeEach(() => {
     notificationRepository = {
@@ -34,14 +36,25 @@ describe('NotificationsService', () => {
     realtimeGateway = {
       emitToUser: jest.fn(),
     };
+    userRepository = {
+      find: jest.fn().mockResolvedValue([]),
+    };
 
     service = new NotificationsService(
       notificationRepository as unknown as Repository<Notification>,
+      userRepository as unknown as Repository<User>,
       realtimeGateway as unknown as RealtimeGateway,
     );
   });
 
   it('lưu DB và phát notification.created qua Socket.IO cho lời mời kết bạn và chấp nhận kết bạn', async () => {
+    userRepository.find.mockResolvedValue([
+      {
+        id: 'user-a',
+        fullName: 'Nguyễn Văn A',
+        avatarUrl: 'https://example.test/a.png',
+      } as User,
+    ]);
     const req = await service.createFriendRequest(
       'user-b',
       'Nguyễn Văn A',
@@ -52,6 +65,11 @@ describe('NotificationsService', () => {
       'notification.created',
       req,
     );
+    expect(req.actor).toEqual({
+      id: 'user-a',
+      fullName: 'Nguyễn Văn A',
+      avatarUrl: 'https://example.test/a.png',
+    });
 
     const accepted = await service.createFriendRequestAccepted(
       'user-a',

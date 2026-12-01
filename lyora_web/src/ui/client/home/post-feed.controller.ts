@@ -19,7 +19,6 @@ import {
   usePostReactionsQuery,
   usePostSharesQuery,
   useReactCommentMutation,
-  useReactPostMutation,
   useSharePostMutation,
   useUnhidePostMutation,
   useUploadPostMediaMutation,
@@ -128,7 +127,6 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   const createPostMutation = useCreatePostMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
-  const reactPostMutation = useReactPostMutation();
   const reactCommentMutation = useReactCommentMutation();
   const debouncedReaction = useDebouncedPostReaction();
   const bookmarkPostMutation = useBookmarkPostMutation();
