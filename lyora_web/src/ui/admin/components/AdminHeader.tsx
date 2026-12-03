@@ -1,18 +1,30 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { formatRelativeTime } from '@/core';
-import type { AppNotification } from '@/features/notifications';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  formatRelativeTime,
+} from '@/core';
+import {
+  getNotificationTypeLabel,
+  resolveAdminNotificationRoute,
+  type AppNotification,
+} from '@/features/notifications';
 import { ROUTES } from '@/routes/paths';
 import webIconLockup from '@/core/assets/web_icon_lockup.svg';
 import type { AdminNavItem, AdminNavSearchEntry } from '../adminNav';
 import {
   AdminNavIcon,
+  ArrowRightIcon,
   BellIcon,
+  ChevronRightIcon,
   CloseIcon,
   MenuIcon,
   SearchIcon,
   SidebarToggleIcon,
 } from './AdminIcons';
+import { NotificationActorAvatar } from './AdminNotificationsModal';
 
 interface AdminHeaderProps {
   isSidebarCollapsed: boolean;
@@ -24,6 +36,7 @@ interface AdminHeaderProps {
   unreadNotificationsCount: number;
   isNotificationsOpen: boolean;
   isLoadingNotifications: boolean;
+  isNotificationsError: boolean;
   isMarkingAllNotificationsRead: boolean;
   notificationsRef: React.RefObject<HTMLDivElement | null>;
   onSearchOpen: () => void;
@@ -34,6 +47,8 @@ interface AdminHeaderProps {
   onToggleNotifications: () => void;
   onSelectNotification: (notification: AppNotification) => void;
   onMarkAllNotificationsRead: () => void;
+  onRetryNotifications: () => void;
+  onOpenAllNotificationsModal: () => void;
   onToggleSidebarCollapse: () => void;
   onOpenMobileSidebar: () => void;
 }
@@ -48,6 +63,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   unreadNotificationsCount,
   isNotificationsOpen,
   isLoadingNotifications,
+  isNotificationsError,
   isMarkingAllNotificationsRead,
   notificationsRef,
   onSearchOpen,
@@ -58,6 +74,8 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   onToggleNotifications,
   onSelectNotification,
   onMarkAllNotificationsRead,
+  onRetryNotifications,
+  onOpenAllNotificationsModal,
   onToggleSidebarCollapse,
   onOpenMobileSidebar,
 }) => {
@@ -208,7 +226,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           >
             <BellIcon className="w-4 h-4" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-1 -right-1 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-error px-1 text-[10px] font-bold text-on-primary tabular-nums">
+              <span className="absolute -top-1 -right-1 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-accent ring-2 ring-card px-1 text-[10px] font-bold text-on-primary tabular-nums">
                 {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
               </span>
             )}
@@ -218,18 +236,25 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
             <div
               role="region"
               aria-label="Danh sách thông báo quản trị"
-              className="absolute right-0 mt-1.5 w-80 sm:w-96 rounded-xl border border-border bg-card shadow-md overflow-hidden z-40"
+              className="absolute right-0 mt-1.5 w-[calc(100vw-1.5rem)] sm:w-[540px] md:w-[576px] rounded-xl border border-border bg-card shadow-md overflow-hidden z-40"
             >
-              <div className="px-3.5 py-2.5 border-b border-border bg-background/60 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-foreground">
-                  Thông báo quản trị
-                </span>
+              <div className="px-4 py-3 border-b border-border bg-background/60 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-sm font-semibold text-foreground truncate">
+                    Thông báo quản trị
+                  </span>
+                  {unreadNotificationsCount > 0 && (
+                    <span className="inline-flex items-center rounded-full border border-accent/25 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
+                      {unreadNotificationsCount} chưa đọc
+                    </span>
+                  )}
+                </div>
                 {unreadNotificationsCount > 0 && (
                   <button
                     type="button"
                     disabled={isMarkingAllNotificationsRead}
                     onClick={onMarkAllNotificationsRead}
-                    className="text-[11px] font-medium text-primary hover:underline cursor-pointer disabled:opacity-50"
+                    className="text-xs font-medium text-primary hover:text-primary-hover hover:underline cursor-pointer disabled:opacity-50 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded"
                   >
                     Đánh dấu tất cả đã đọc
                   </button>
@@ -237,51 +262,126 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
               </div>
 
               {isLoadingNotifications ? (
-                <div className="p-4 text-center text-xs text-muted">
-                  Đang tải thông báo...
+                <div className="p-3.5">
+                  <LoadingState
+                    compact
+                    variant="skeleton-list"
+                    count={3}
+                    label="Đang tải thông báo..."
+                  />
+                </div>
+              ) : isNotificationsError ? (
+                <div className="p-3.5">
+                  <ErrorState
+                    compact
+                    title="Không thể tải thông báo"
+                    description="Kết nối đến máy chủ bị gián đoạn. Vui lòng thử lại."
+                    onRetry={onRetryNotifications}
+                  />
                 </div>
               ) : notifications.length === 0 ? (
-                <div className="p-5 text-center space-y-1">
-                  <p className="text-xs font-medium text-foreground">
-                    Chưa có thông báo mới
-                  </p>
-                  <p className="text-[11px] text-muted">
-                    Các khiếu nại bài viết từ thành viên sẽ xuất hiện tại đây.
-                  </p>
+                <div className="p-3.5">
+                  <EmptyState
+                    compact
+                    icon={<BellIcon className="w-5 h-5" />}
+                    title="Chưa có thông báo mới"
+                    description="Các khiếu nại, kiểm duyệt bài viết và thông báo hệ thống sẽ xuất hiện tại đây."
+                  />
                 </div>
               ) : (
-                <ul className="max-h-80 overflow-y-auto divide-y divide-border/70">
-                  {notifications.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelectNotification(item)}
-                        className={`w-full px-3.5 py-2.5 text-left transition-colors hover:bg-background cursor-pointer flex items-start gap-2.5 ${
-                          item.isRead ? 'bg-card' : 'bg-secondary/25'
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${
-                            item.isRead ? 'bg-border' : 'bg-primary'
-                          }`}
-                        />
-                        <div className="min-w-0 flex-1 space-y-0.5">
+                <ul className="max-h-[min(480px,65vh)] overflow-y-auto divide-y divide-border/70">
+                  {notifications.map((item) => {
+                    const route = resolveAdminNotificationRoute(item);
+                    const typeLabel = getNotificationTypeLabel(item.type);
+                    const isRoutable = !route.isSystemFixed && Boolean(route.targetPath);
+
+                    const itemContent = (
+                      <>
+                        <NotificationActorAvatar notification={item} sizeClassName="h-9 w-9" />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {!item.isRead && (
+                                <span
+                                  aria-label="Chưa đọc"
+                                  className="h-2 w-2 rounded-full bg-accent shrink-0"
+                                />
+                              )}
+                              <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-foreground/85 truncate">
+                                {typeLabel}
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-muted tabular-nums shrink-0">
+                              {formatRelativeTime(item.createdAt)}
+                            </span>
+                          </div>
+
                           <p className="text-xs font-semibold text-foreground line-clamp-1">
                             {item.title}
                           </p>
                           <p className="text-xs text-muted line-clamp-2 leading-relaxed">
                             {item.description}
                           </p>
-                          <p className="text-[11px] text-muted tabular-nums">
-                            {formatRelativeTime(item.createdAt)}
-                          </p>
+
+                          <div className="pt-0.5 flex items-center justify-between gap-2">
+                            {isRoutable ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                                <span>{route.destinationLabel ?? 'Xem chi tiết'}</span>
+                                <ChevronRightIcon className="w-3.5 h-3.5" />
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted">
+                                Thông báo hệ thống
+                              </span>
+                            )}
+                            {!isRoutable && !item.isRead && (
+                              <span className="text-[11px] font-medium text-primary">
+                                Đánh dấu đã đọc
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </button>
-                    </li>
-                  ))}
+                      </>
+                    );
+
+                    const rowClassName = `w-full px-4 py-3 text-left transition-colors flex items-start gap-3 ${
+                      item.isRead ? 'bg-card' : 'bg-secondary/25'
+                    }`;
+
+                    return (
+                      <li key={item.id}>
+                        {isRoutable || !item.isRead ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectNotification(item)}
+                            className={`${rowClassName} hover:bg-background cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40`}
+                          >
+                            {itemContent}
+                          </button>
+                        ) : (
+                          <div className={rowClassName}>{itemContent}</div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
+
+              <div className="sticky bottom-0 border-t border-border bg-background/60 px-4 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-muted tabular-nums">
+                  {notifications.length > 0
+                    ? `Hiển thị ${notifications.length} thông báo gần nhất`
+                    : 'Trung tâm thông báo quản trị'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenAllNotificationsModal}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold text-primary-active hover:bg-secondary-strong/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <span>Xem tất cả</span>
+                  <ArrowRightIcon className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
         </div>

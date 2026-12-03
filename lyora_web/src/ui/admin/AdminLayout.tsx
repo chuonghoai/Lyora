@@ -2,6 +2,7 @@ import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { useAdminLayoutController } from './admin-layout.controller';
 import { AdminHeader } from './components/AdminHeader';
+import { AdminNotificationsModal } from './components/AdminNotificationsModal';
 import { AdminSidebar } from './components/AdminSidebar';
 
 export const AdminLayout: React.FC = () => {
@@ -19,6 +20,7 @@ export const AdminLayout: React.FC = () => {
         unreadNotificationsCount={ctrl.unreadNotificationsCount}
         isNotificationsOpen={ctrl.isNotificationsOpen}
         isLoadingNotifications={ctrl.isLoadingNotifications}
+        isNotificationsError={ctrl.isNotificationsError}
         isMarkingAllNotificationsRead={ctrl.isMarkingAllNotificationsRead}
         notificationsRef={ctrl.notificationsRef}
         onSearchOpen={ctrl.handleOpenSearch}
@@ -29,6 +31,8 @@ export const AdminLayout: React.FC = () => {
         onToggleNotifications={ctrl.handleToggleNotifications}
         onSelectNotification={(n) => void ctrl.handleSelectNotification(n)}
         onMarkAllNotificationsRead={() => void ctrl.handleMarkAllNotificationsRead()}
+        onRetryNotifications={ctrl.handleRetryNotifications}
+        onOpenAllNotificationsModal={ctrl.handleOpenAllNotificationsModal}
         onToggleSidebarCollapse={ctrl.handleToggleSidebarCollapse}
         onOpenMobileSidebar={ctrl.handleOpenMobileSidebar}
       />
@@ -51,6 +55,30 @@ export const AdminLayout: React.FC = () => {
           </div>
         </main>
       </div>
+
+      <AdminNotificationsModal
+        open={ctrl.isAllNotificationsModalOpen}
+        notifications={ctrl.allNotifications}
+        totalCount={ctrl.allNotificationsTotal}
+        unreadCount={ctrl.allNotificationsUnreadCount}
+        page={ctrl.allNotificationsPage}
+        totalPages={ctrl.allNotificationsTotalPages}
+        searchQuery={ctrl.allNotificationsSearch}
+        statusFilter={ctrl.allNotificationsStatus}
+        isLoading={ctrl.isLoadingAllNotifications}
+        isFetching={ctrl.isFetchingAllNotifications}
+        isError={ctrl.isAllNotificationsError}
+        isMarkingAllRead={ctrl.isMarkingAllNotificationsRead}
+        onClose={ctrl.handleCloseAllNotificationsModal}
+        onSearchChange={ctrl.handleAllNotificationsSearchChange}
+        onClearSearch={ctrl.handleClearAllNotificationsSearch}
+        onStatusChange={ctrl.handleAllNotificationsStatusChange}
+        onResetFilters={ctrl.handleResetAllNotificationsFilters}
+        onPageChange={ctrl.handleAllNotificationsPageChange}
+        onSelectNotification={(n) => void ctrl.handleSelectNotification(n)}
+        onMarkAllRead={() => void ctrl.handleMarkAllNotificationsRead()}
+        onRetry={ctrl.handleRetryAllNotifications}
+      />
     </div>
   );
 };
