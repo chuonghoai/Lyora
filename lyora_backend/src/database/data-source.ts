@@ -13,6 +13,10 @@ import { PostComment } from '../modules/posts/entities/post-comment.entity';
 import { PostReaction } from '../modules/posts/entities/post-reaction.entity';
 import { PostShare } from '../modules/posts/entities/post-share.entity';
 import { Post } from '../modules/posts/entities/post.entity';
+import { SupportConversationMember } from '../modules/support/entities/support-conversation-member.entity';
+import { SupportConversation } from '../modules/support/entities/support-conversation.entity';
+import { SupportRequestHistory } from '../modules/support/entities/support-request-history.entity';
+import { SupportRequest } from '../modules/support/entities/support-request.entity';
 import { User } from '../modules/users/entities/user.entity';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -39,6 +43,10 @@ export const AppDataSource = new DataSource({
     PostCommentReaction,
     PostShare,
     PostAppeal,
+    SupportConversation,
+    SupportConversationMember,
+    SupportRequest,
+    SupportRequestHistory,
   ],
   migrations: [path.join(__dirname, 'migrations/*{.ts,.js}')],
   synchronize: false,

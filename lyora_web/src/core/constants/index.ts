@@ -28,6 +28,12 @@ export const CORE_CONSTANTS = {
     FRIENDS: "/friends",
     NOTIFICATIONS: "/notifications",
     CONVERSATIONS: "/conversations",
+    SUPPORT_REQUESTS: "/support/requests",
+    SUPPORT_CONVERSATIONS: "/support/conversations",
+    ADMIN_SUPPORT_REQUESTS: "/admin/support/requests",
+    ADMIN_SUPPORT_CONVERSATIONS: "/admin/support/conversations",
+    ADMIN_SUPPORT_ADMINS: "/admin/support/admins",
+    ADMIN_SUPPORT_OUTREACH_APPEALS: "/admin/support/outreach/post-appeals",
   },
 } as const;
 

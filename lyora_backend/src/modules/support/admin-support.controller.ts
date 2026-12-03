@@ -1,0 +1,141 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { UserRole } from '../../common/enums/role.enum';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import { AddSupportMemberDto } from './dto/add-support-member.dto';
+import { CreateAdminDirectConversationDto } from './dto/create-admin-direct-conversation.dto';
+import { SearchAdminsQueryDto } from './dto/search-admins-query.dto';
+import { SupportConversationsQueryDto } from './dto/support-conversations-query.dto';
+import { SupportRequestsQueryDto } from './dto/support-requests-query.dto';
+import { UpdateSupportRequestStatusDto } from './dto/update-support-request-status.dto';
+import { SupportService } from './support.service';
+
+@Controller('admin/support')
+@UseGuards(RolesGuard)
+@Roles(UserRole.ADMIN)
+export class AdminSupportController {
+  constructor(private readonly supportService: SupportService) {}
+
+  @Get('requests/pending-count')
+  @ResponseMessage('Lấy thống kê yêu cầu hỗ trợ thành công')
+  async getPendingCount(@CurrentUser() adminUser: AuthenticatedUser) {
+    return this.supportService.getAdminPendingCount(adminUser);
+  }
+
+  @Get('requests')
+  @ResponseMessage('Lấy danh sách yêu cầu hỗ trợ quản trị thành công')
+  async findAdminRequests(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Query() query: SupportRequestsQueryDto,
+  ) {
+    return this.supportService.findAdminRequests(adminUser, query);
+  }
+
+  @Get('requests/:id')
+  @ResponseMessage('Lấy chi tiết yêu cầu hỗ trợ thành công')
+  async findAdminRequestDetail(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.supportService.findAdminRequestDetail(adminUser, id);
+  }
+
+  @Post('requests/:id/accept')
+  @ResponseMessage('Tiếp nhận yêu cầu hỗ trợ thành công')
+  async acceptSupportRequest(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.supportService.acceptSupportRequest(adminUser, id);
+  }
+
+  @Patch('requests/:id/status')
+  @ResponseMessage('Cập nhật trạng thái yêu cầu hỗ trợ thành công')
+  async updateSupportRequestStatus(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() dto: UpdateSupportRequestStatusDto,
+  ) {
+    return this.supportService.updateSupportRequestStatus(adminUser, id, dto);
+  }
+
+  @Get('admins')
+  @ResponseMessage('Tìm kiếm quản trị viên thành công')
+  async searchAdmins(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Query() query: SearchAdminsQueryDto,
+  ) {
+    return this.supportService.searchAdmins(adminUser, query);
+  }
+
+  @Get('conversations')
+  @ResponseMessage('Lấy danh sách hội thoại hỗ trợ quản trị thành công')
+  async findAdminConversations(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Query() query: SupportConversationsQueryDto,
+  ) {
+    return this.supportService.findAdminConversations(adminUser, query);
+  }
+
+  @Post('conversations/admin-direct')
+  @ResponseMessage('Khởi tạo hội thoại nội bộ quản trị thành công')
+  async createOrGetAdminDirectConversation(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Body() dto: CreateAdminDirectConversationDto,
+  ) {
+    return this.supportService.createOrGetAdminDirectConversation(
+      adminUser,
+      dto,
+    );
+  }
+
+  @Get('conversations/:id')
+  @ResponseMessage('Lấy chi tiết hội thoại hỗ trợ thành công')
+  async findAdminConversationDetail(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.supportService.findAdminConversationDetail(adminUser, id);
+  }
+
+  @Get('conversations/:id/members')
+  @ResponseMessage('Lấy danh sách thành viên hội thoại hỗ trợ thành công')
+  async getConversationMembers(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.supportService.getConversationMembers(adminUser, id);
+  }
+
+  @Post('conversations/:id/members')
+  @ResponseMessage('Thêm quản trị viên hỗ trợ thành công')
+  async addAdminCollaborator(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() dto: AddSupportMemberDto,
+  ) {
+    return this.supportService.addAdminCollaborator(adminUser, id, dto);
+  }
+
+  @Post('outreach/post-appeals/:appealId')
+  @ResponseMessage('Khởi tạo hội thoại trao đổi khiếu nại thành công')
+  async initiatePostAppealOutreach(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('appealId', VietnameseParseUUIDPipe) appealId: string,
+  ) {
+    return this.supportService.initiatePostAppealOutreach(adminUser, appealId);
+  }
+}

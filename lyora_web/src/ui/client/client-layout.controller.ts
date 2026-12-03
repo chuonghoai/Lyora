@@ -29,6 +29,7 @@ import {
 import { friendsKeys } from "@/features/friends/hooks/friends.keys";
 import { notificationsKeys } from "@/features/notifications/hooks/notifications.keys";
 import { postKeys, type PostsFeedFilter } from "@/features/posts";
+import { supportKeys } from "@/features/support";
 import {
   getClientProfilePath,
   isClientProfilePathname,
@@ -356,6 +357,9 @@ export function useClientLayoutController() {
           void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
           void queryClient.invalidateQueries({ queryKey: postKeys.details() });
         }
+        if (notificationType?.startsWith("SUPPORT_")) {
+          void queryClient.invalidateQueries({ queryKey: supportKeys.all });
+        }
         if (notificationType === "POST_VIOLATION_FLAGGED") {
           toast.error(
             notificationTitle ?? "Một bài viết của bạn vừa bị đánh dấu vi phạm.",
@@ -565,6 +569,7 @@ export function useClientLayoutController() {
   };
 
   const isMessagesRoute = location.pathname === ROUTES.CLIENT.MESSAGES;
+  const isSupportRoute = location.pathname === ROUTES.CLIENT.SUPPORT;
   const isFriendsRoute = location.pathname === ROUTES.CLIENT.FRIENDS;
   const isVideosRoute = location.pathname === ROUTES.CLIENT.VIDEOS;
   const isHomeRoute = location.pathname === ROUTES.CLIENT.ROOT;
@@ -601,6 +606,16 @@ export function useClientLayoutController() {
     if (location.pathname !== ROUTES.CLIENT.MESSAGES) {
       navigate(ROUTES.CLIENT.MESSAGES);
     }
+  };
+
+  const handleNavigateSupport = () => {
+    setIsAccountMenuOpen(false);
+    setAccountMenuPanel("main");
+    setIsNotificationOpen(false);
+    if (location.pathname !== ROUTES.CLIENT.SUPPORT) {
+      navigate(ROUTES.CLIENT.SUPPORT);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleNavigateFriends = () => {
@@ -705,6 +720,15 @@ export function useClientLayoutController() {
     handleCloseNotifications();
 
     const rawPath = item.targetPath?.trim();
+    if (
+      rawPath === ROUTES.CLIENT.SUPPORT ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.SUPPORT}?`) ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.SUPPORT}/`)
+    ) {
+      navigate(rawPath);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     if (rawPath?.startsWith("/post/")) {
       navigate(rawPath);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -792,6 +816,7 @@ export function useClientLayoutController() {
     isSearchSuggestionsError: discoveryQuery.isError,
     activeTab,
     isMessagesRoute,
+    isSupportRoute,
     isFriendsRoute,
     isVideosRoute,
     isHomeRoute,
@@ -826,6 +851,7 @@ export function useClientLayoutController() {
     handleToggleAccountMenu,
     handleNavigateAccountPanel,
     handleNavigateMessages,
+    handleNavigateSupport,
     handleNavigateFriends,
     handleNavigateVideos,
     handleOpenProfile,

@@ -5,6 +5,7 @@ export const ROUTES = {
     SEARCH: '/search',
     FRIENDS: '/friends',
     MESSAGES: '/messages',
+    SUPPORT: '/support',
     POST_DETAIL: '/post/:postId',
     PROFILE: '/me',
     PROFILE_DETAIL: '/:userId',
@@ -15,6 +16,7 @@ export const ROUTES = {
     USERS: '/admin/users',
     USER_DETAIL: '/admin/users/:userId',
     POSTS: '/admin/posts',
+    SUPPORT: '/admin/support',
   },
   AUTH: {
     LOGIN: '/login',
@@ -51,6 +53,7 @@ const RESERVED_TOP_LEVEL_PATHS = new Set<string>([
   ROUTES.CLIENT.SEARCH,
   ROUTES.CLIENT.FRIENDS,
   ROUTES.CLIENT.MESSAGES,
+  ROUTES.CLIENT.SUPPORT,
   ROUTES.ADMIN.ROOT,
   ROUTES.AUTH.LOGIN,
   ROUTES.AUTH.REGISTER,

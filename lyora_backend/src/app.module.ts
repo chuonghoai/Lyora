@@ -28,6 +28,7 @@ import { MailModule } from './modules/mail/mail.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PostsModule } from './modules/posts/posts.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
+import { SupportModule } from './modules/support/support.module';
 import { UsersModule } from './modules/users/users.module';
 
 import { RedisModule } from './redis/redis.module';
@@ -79,6 +80,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     RealtimeModule,
     ConversationsModule,
     PostsModule,
+    SupportModule,
   ],
   controllers: [AppController],
   providers: [
