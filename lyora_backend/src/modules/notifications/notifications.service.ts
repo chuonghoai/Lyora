@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Notification, NotificationType } from './entities/notification.entity';
+import { NotificationsQueryDto } from './dto/notifications-query.dto';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { User } from '../users/entities/user.entity';
 
@@ -13,6 +14,71 @@ export interface NotificationActor {
 
 export interface NotificationResponse extends Notification {
   actor: NotificationActor | null;
+}
+
+export interface NotificationListMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  unreadCount: number;
+}
+
+export interface PaginatedNotificationsResponse {
+  items: NotificationResponse[];
+  meta: NotificationListMeta;
+}
+
+export interface CreateSystemNoticeParams {
+  recipientId: string;
+  actorId: string;
+  title: string;
+  description: string;
+}
+
+const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
+  [NotificationType.SYSTEM_ANNOUNCEMENT]:
+    'thong bao he thong co dinh bao tri cap nhat system announcement notice fixed maintenance update',
+  [NotificationType.FRIEND_REQUEST]: 'loi moi ket ban ban be friend request',
+  [NotificationType.FRIEND_REQUEST_ACCEPTED]:
+    'chap nhan loi moi ket ban ban be friend request accepted',
+  [NotificationType.POST_HIDDEN]:
+    'bai viet bi an kiem duyet vi pham post hidden moderation',
+  [NotificationType.POST_RESTORED]:
+    'bai viet duoc khoi phuc khieu nai chap nhan post restored appeal approved',
+  [NotificationType.POST_REMOVED]:
+    'bai viet da bi xoa go bo kiem duyet post removed deleted moderation',
+  [NotificationType.COMMENT_REMOVED]:
+    'binh luan da bi xoa go bo kiem duyet comment removed deleted moderation',
+  [NotificationType.POST_VIOLATION_FLAGGED]:
+    'bai viet vi pham bao cao kiem duyet post violation flagged reported moderation',
+  [NotificationType.AVATAR_VIOLATION_FLAGGED]:
+    'anh dai dien avatar vi pham bao cao kiem duyet avatar violation flagged reported moderation',
+  [NotificationType.COVER_VIOLATION_FLAGGED]:
+    'anh bia cover vi pham bao cao kiem duyet cover violation flagged reported moderation',
+  [NotificationType.POST_REACTED]:
+    'bay to cam xuc thich bai viet tuong tac post reacted reaction like',
+  [NotificationType.POST_COMMENTED]:
+    'binh luan bai viet tuong tac post commented comment',
+  [NotificationType.COMMENT_REPLIED]:
+    'tra loi phan hoi binh luan comment replied reply',
+  [NotificationType.COMMENT_REACTED]:
+    'bay to cam xuc thich binh luan comment reacted reaction like',
+  [NotificationType.POST_SHARED]: 'chia se bai viet bang tin post shared share',
+  [NotificationType.POST_APPEAL_SUBMITTED]:
+    'khieu nai bai viet gui khieu nai cho duyet post appeal submitted review',
+  [NotificationType.POST_APPEAL_REJECTED]:
+    'tu choi khieu nai bai viet giu nguyen an post appeal rejected denied',
+};
+
+function normalizeSearchText(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export interface CreateModerationNoticeParams {
@@ -111,6 +177,19 @@ export class NotificationsService {
     });
   }
 
+  async createSystemNotice(
+    params: CreateSystemNoticeParams,
+  ): Promise<NotificationResponse> {
+    return this.createAndEmit({
+      recipientId: params.recipientId,
+      actorId: params.actorId,
+      type: NotificationType.SYSTEM_ANNOUNCEMENT,
+      title: params.title.slice(0, 255),
+      description: params.description.slice(0, 500),
+      targetPath: null,
+    });
+  }
+
   private async createAndEmit(params: {
     recipientId: string;
     actorId: string;
@@ -146,6 +225,66 @@ export class NotificationsService {
       take: 30,
     });
     return this.withActors(notifications);
+  }
+
+  async findMinePaginated(
+    recipientId: string,
+    query: NotificationsQueryDto,
+  ): Promise<PaginatedNotificationsResponse> {
+    const notifications = await this.notificationRepository.find({
+      where: { recipientId },
+      order: { createdAt: 'DESC' },
+    });
+    const hydrated = await this.withActors(notifications);
+    const unreadCount = hydrated.filter((item) => !item.isRead).length;
+
+    const status = query.status ?? 'ALL';
+    const statusFiltered = hydrated.filter((item) => {
+      if (status === 'UNREAD') return !item.isRead;
+      if (status === 'READ') return item.isRead;
+      return true;
+    });
+
+    const normalizedQuery = normalizeSearchText(query.search ?? '');
+    const tokens = normalizedQuery ? normalizedQuery.split(' ') : [];
+    const filtered =
+      tokens.length === 0
+        ? statusFiltered
+        : statusFiltered.filter((item) => {
+            const corpus = this.buildSearchCorpus(item);
+            return tokens.every((token) => corpus.includes(token));
+          });
+
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const startIndex = (page - 1) * limit;
+    const items = filtered.slice(startIndex, startIndex + limit);
+
+    return {
+      items,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages,
+        unreadCount,
+      },
+    };
+  }
+
+  private buildSearchCorpus(notification: NotificationResponse): string {
+    return normalizeSearchText(
+      [
+        notification.title,
+        notification.description,
+        notification.actor?.fullName ?? '',
+        notification.type.replace(/_/g, ' '),
+        notification.targetPath ?? '',
+        NOTIFICATION_TYPE_SEARCH_KEYWORDS[notification.type] ?? '',
+      ].join(' '),
+    );
   }
 
   async markRead(recipientId: string, notificationId: string): Promise<void> {

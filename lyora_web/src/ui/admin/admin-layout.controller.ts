@@ -1,18 +1,88 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useAuthStore, useClickOutside, toast, webSocketService } from '@/core';
+import {
+  useAuthStore,
+  useClickOutside,
+  useDebounce,
+  toast,
+  webSocketService,
+} from '@/core';
 import { useLogoutMutation } from '@/features/auth';
 import {
+  applyNotificationReadUpdate,
+  resolveAdminNotificationRoute,
+  upsertNotification,
   useMarkAllNotificationsReadMutation,
   useMarkNotificationReadMutation,
+  useNotificationsListQuery,
   useNotificationsQuery,
   type AppNotification,
+  type NotificationReadStatusFilter,
 } from '@/features/notifications';
 import { notificationsKeys } from '@/features/notifications/hooks/notifications.keys';
 import { postKeys } from '@/features/posts';
 import { ROUTES } from '@/routes/paths';
 import { filterAdminNavItems, type AdminNavItem } from './adminNav';
+
+function getRealtimeNotification(event: unknown): AppNotification | null {
+  if (
+    !event ||
+    typeof event !== 'object' ||
+    !('payload' in event) ||
+    !event.payload ||
+    typeof event.payload !== 'object'
+  ) {
+    return null;
+  }
+  const payload = event.payload;
+  if (
+    !('id' in payload) ||
+    !('actorId' in payload) ||
+    !('type' in payload) ||
+    !('title' in payload) ||
+    !('description' in payload) ||
+    !('isRead' in payload) ||
+    !('createdAt' in payload) ||
+    typeof payload.id !== 'string' ||
+    typeof payload.actorId !== 'string' ||
+    typeof payload.type !== 'string' ||
+    typeof payload.title !== 'string' ||
+    typeof payload.description !== 'string' ||
+    typeof payload.isRead !== 'boolean' ||
+    typeof payload.createdAt !== 'string'
+  ) {
+    return null;
+  }
+  return payload as AppNotification;
+}
+
+function getRealtimeReadUpdate(
+  event: unknown,
+): { notificationId?: string; isRead?: boolean; allRead?: boolean } | null {
+  if (
+    !event ||
+    typeof event !== 'object' ||
+    !('payload' in event) ||
+    !event.payload ||
+    typeof event.payload !== 'object'
+  ) {
+    return null;
+  }
+  const payload = event.payload;
+  if ('allRead' in payload && payload.allRead === true) {
+    return { allRead: true };
+  }
+  if (
+    'notificationId' in payload &&
+    'isRead' in payload &&
+    typeof payload.notificationId === 'string' &&
+    payload.isRead === true
+  ) {
+    return { notificationId: payload.notificationId, isRead: true };
+  }
+  return null;
+}
 
 export function useAdminLayoutController() {
   const location = useLocation();
@@ -34,6 +104,32 @@ export function useAdminLayoutController() {
   // Header Notifications popover
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
+  // All Notifications Modal
+  const [isAllNotificationsModalOpen, setIsAllNotificationsModalOpen] =
+    useState(false);
+  const [allNotificationsSearch, setAllNotificationsSearch] = useState('');
+  const [allNotificationsStatus, setAllNotificationsStatus] =
+    useState<NotificationReadStatusFilter>('ALL');
+  const [allNotificationsPage, setAllNotificationsPage] = useState(1);
+  const debouncedAllNotificationsSearch = useDebounce(
+    allNotificationsSearch,
+    250,
+  );
+
+  useEffect(() => {
+    setAllNotificationsPage(1);
+  }, [debouncedAllNotificationsSearch, allNotificationsStatus]);
+
+  const allNotificationsQuery = useNotificationsListQuery(
+    {
+      page: allNotificationsPage,
+      limit: 15,
+      search: debouncedAllNotificationsSearch.trim() || undefined,
+      status: allNotificationsStatus,
+    },
+    { enabled: isAllNotificationsModalOpen },
+  );
+
   // Sidebar collapse & mobile drawer
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -53,6 +149,18 @@ export function useAdminLayoutController() {
     [notifications],
   );
 
+  const allNotifications = useMemo(
+    () => allNotificationsQuery.data?.items ?? [],
+    [allNotificationsQuery.data?.items],
+  );
+  const allNotificationsTotal = allNotificationsQuery.data?.meta?.total ?? 0;
+  const allNotificationsTotalPages = Math.max(
+    1,
+    allNotificationsQuery.data?.meta?.totalPages ?? 1,
+  );
+  const allNotificationsUnreadCount =
+    allNotificationsQuery.data?.meta?.unreadCount ?? unreadNotificationsCount;
+
   const searchResults = useMemo(
     () => filterAdminNavItems(headerSearchQuery),
     [headerSearchQuery],
@@ -63,6 +171,7 @@ export function useAdminLayoutController() {
     setIsMobileSidebarOpen(false);
     setIsSearchOpen(false);
     setIsNotificationsOpen(false);
+    setIsAllNotificationsModalOpen(false);
   }, [location.pathname, location.search]);
 
   // Đóng nhanh các overlay bằng phím Escape
@@ -86,15 +195,29 @@ export function useAdminLayoutController() {
     }
 
     webSocketService.connect();
-    const unsubscribeCreated = webSocketService.subscribe('notification.created', () => {
-      void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
-      void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
-      void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
-      void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
-    });
-    const unsubscribeUpdated = webSocketService.subscribe('notification.updated', () => {
-      void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
-    });
+    const unsubscribeCreated = webSocketService.subscribe(
+      'notification.created',
+      (event) => {
+        const realtimeNotification = getRealtimeNotification(event);
+        if (realtimeNotification) {
+          upsertNotification(queryClient, realtimeNotification);
+        }
+        void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
+        void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
+        void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
+        void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
+      },
+    );
+    const unsubscribeUpdated = webSocketService.subscribe(
+      'notification.updated',
+      (event) => {
+        const update = getRealtimeReadUpdate(event);
+        if (update) {
+          applyNotificationReadUpdate(queryClient, update);
+        }
+        void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
+      },
+    );
 
     return () => {
       unsubscribeCreated();
@@ -163,7 +286,6 @@ export function useAdminLayoutController() {
   };
 
   const handleSelectNotification = async (notification: AppNotification) => {
-    setIsNotificationsOpen(false);
     if (!notification.isRead) {
       try {
         await markNotificationReadMutation.mutateAsync(notification.id);
@@ -171,13 +293,66 @@ export function useAdminLayoutController() {
         // Không chặn điều hướng nếu đánh dấu đọc thất bại tạm thời
       }
     }
-    const targetPath = notification.targetPath || `${ROUTES.ADMIN.POSTS}?tab=appeals`;
-    navigate(targetPath);
+    const route = resolveAdminNotificationRoute(notification);
+    if (route.isSystemFixed || !route.targetPath) {
+      return;
+    }
+    setIsNotificationsOpen(false);
+    setIsAllNotificationsModalOpen(false);
+    navigate(route.targetPath);
   };
 
   const handleMarkAllNotificationsRead = async () => {
-    if (unreadNotificationsCount === 0 || markAllReadMutation.isPending) return;
+    if (
+      (unreadNotificationsCount === 0 && allNotificationsUnreadCount === 0) ||
+      markAllReadMutation.isPending
+    ) {
+      return;
+    }
     await markAllReadMutation.mutateAsync();
+  };
+
+  const handleRetryNotifications = () => {
+    void notificationsQuery.refetch();
+  };
+
+  const handleOpenAllNotificationsModal = () => {
+    setIsNotificationsOpen(false);
+    setIsSearchOpen(false);
+    setIsAllNotificationsModalOpen(true);
+  };
+
+  const handleCloseAllNotificationsModal = () => {
+    setIsAllNotificationsModalOpen(false);
+  };
+
+  const handleAllNotificationsSearchChange = (value: string) => {
+    setAllNotificationsSearch(value);
+  };
+
+  const handleClearAllNotificationsSearch = () => {
+    setAllNotificationsSearch('');
+  };
+
+  const handleAllNotificationsStatusChange = (
+    status: NotificationReadStatusFilter,
+  ) => {
+    setAllNotificationsStatus(status);
+  };
+
+  const handleResetAllNotificationsFilters = () => {
+    setAllNotificationsSearch('');
+    setAllNotificationsStatus('ALL');
+    setAllNotificationsPage(1);
+  };
+
+  const handleAllNotificationsPageChange = (nextPage: number) => {
+    if (nextPage < 1 || nextPage > allNotificationsTotalPages) return;
+    setAllNotificationsPage(nextPage);
+  };
+
+  const handleRetryAllNotifications = () => {
+    void allNotificationsQuery.refetch();
   };
 
   return {
@@ -193,8 +368,20 @@ export function useAdminLayoutController() {
     unreadNotificationsCount,
     isNotificationsOpen,
     isLoadingNotifications: notificationsQuery.isLoading,
+    isNotificationsError: notificationsQuery.isError,
     isMarkingAllNotificationsRead: markAllReadMutation.isPending,
     notificationsRef,
+    isAllNotificationsModalOpen,
+    allNotifications,
+    allNotificationsTotal,
+    allNotificationsTotalPages,
+    allNotificationsUnreadCount,
+    allNotificationsPage,
+    allNotificationsSearch,
+    allNotificationsStatus,
+    isLoadingAllNotifications: allNotificationsQuery.isLoading,
+    isFetchingAllNotifications: allNotificationsQuery.isFetching,
+    isAllNotificationsError: allNotificationsQuery.isError,
     isSidebarCollapsed,
     isMobileSidebarOpen,
     handleLogout,
@@ -206,6 +393,15 @@ export function useAdminLayoutController() {
     handleToggleNotifications,
     handleSelectNotification,
     handleMarkAllNotificationsRead,
+    handleRetryNotifications,
+    handleOpenAllNotificationsModal,
+    handleCloseAllNotificationsModal,
+    handleAllNotificationsSearchChange,
+    handleClearAllNotificationsSearch,
+    handleAllNotificationsStatusChange,
+    handleResetAllNotificationsFilters,
+    handleAllNotificationsPageChange,
+    handleRetryAllNotifications,
     handleToggleSidebarCollapse,
     handleOpenMobileSidebar,
     handleCloseMobileSidebar,

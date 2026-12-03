@@ -14,7 +14,36 @@ export type NotificationKind =
   | "POST_COMMENTED"
   | "COMMENT_REPLIED"
   | "COMMENT_REACTED"
-  | "POST_SHARED";
+  | "POST_SHARED"
+  | "SYSTEM_ANNOUNCEMENT";
+
+export type NotificationReadStatusFilter = "ALL" | "UNREAD" | "READ";
+
+export interface NotificationsListQueryParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: NotificationReadStatusFilter;
+}
+
+export interface NotificationsListMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  unreadCount: number;
+}
+
+export interface PaginatedNotificationsResponse {
+  items: AppNotification[];
+  meta: NotificationsListMeta;
+}
+
+export interface AdminNotificationRouteResolution {
+  targetPath: string | null;
+  isSystemFixed: boolean;
+  destinationLabel: string | null;
+}
 
 export interface AppNotification {
   id: string;

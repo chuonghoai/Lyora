@@ -62,6 +62,7 @@ export function useAdminPostsController() {
 
   const activeMainTab: AdminPostsMainTab =
     searchParams.get('tab') === 'appeals' ? 'appeals' : 'posts';
+  const paramPostId = searchParams.get('postId')?.trim() || null;
 
   // Filter & Pagination States (Posts)
   const [searchQuery, setSearchQuery] = useState('');
@@ -146,6 +147,13 @@ export function useAdminPostsController() {
 
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (paramPostId) {
+      setDetailPostId(paramPostId);
+      setIsDetailModalOpen(true);
+    }
+  }, [paramPostId]);
   const [lightbox, setLightbox] = useState<AdminMediaLightboxState | null>(null);
   const detailQuery = useAdminPostDetailQuery(detailPostId);
   const appealHistoryQuery = useInfiniteAdminPostAppealsHistoryQuery(
@@ -437,7 +445,17 @@ export function useAdminPostsController() {
     setRemoveCommentError(null);
     setLightbox(null);
     setIsDetailModalOpen(false);
-  }, []);
+    if (searchParams.has('postId')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('postId');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [searchParams, setSearchParams]);
 
   const handleOpenLightbox = useCallback(
     (items: PostMediaItem[], index: number) => {
@@ -563,6 +581,16 @@ export function useAdminPostsController() {
       if (detailPostId === targetId) {
         setIsDetailModalOpen(false);
         setDetailPostId(null);
+        if (searchParams.has('postId')) {
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              next.delete('postId');
+              return next;
+            },
+            { replace: true },
+          );
+        }
       }
       toast.success('Đã gỡ bỏ bài viết khỏi hệ thống.');
       setModerationMode(null);

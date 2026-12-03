@@ -1,0 +1,277 @@
+import type {
+  AdminNotificationRouteResolution,
+  AppNotification,
+  NotificationKind,
+} from "../types/notification.types";
+
+export interface NotificationTypeMeta {
+  labelVi: string;
+  searchKeywords: string;
+}
+
+export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMeta> = {
+  FRIEND_REQUEST: {
+    labelVi: "Lời mời kết bạn",
+    searchKeywords: "loi moi ket ban friend request ban be",
+  },
+  FRIEND_REQUEST_ACCEPTED: {
+    labelVi: "Chấp nhận kết bạn",
+    searchKeywords: "chap nhan ket ban friend request accepted dong y ban be",
+  },
+  POST_HIDDEN: {
+    labelVi: "Bài viết bị ẩn",
+    searchKeywords: "bai viet bi an post hidden hide kiem duyet",
+  },
+  POST_RESTORED: {
+    labelVi: "Khôi phục bài viết",
+    searchKeywords: "khoi phuc bai viet post restored restore mo lai",
+  },
+  POST_REMOVED: {
+    labelVi: "Gỡ bài viết",
+    searchKeywords: "go bai viet xoa bai post removed remove delete",
+  },
+  COMMENT_REMOVED: {
+    labelVi: "Gỡ bình luận",
+    searchKeywords: "go binh luan xoa binh luan comment removed remove delete",
+  },
+  POST_APPEAL_SUBMITTED: {
+    labelVi: "Khiếu nại bài viết",
+    searchKeywords: "khieu nai bai viet gui khieu nai post appeal submitted review",
+  },
+  POST_APPEAL_REJECTED: {
+    labelVi: "Từ chối khiếu nại",
+    searchKeywords: "tu choi khieu nai post appeal rejected reject",
+  },
+  POST_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm bài viết",
+    searchKeywords: "canh bao vi pham bai viet bao cao post violation flagged report",
+  },
+  AVATAR_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm ảnh đại diện",
+    searchKeywords: "vi pham anh dai dien avatar violation flagged profile",
+  },
+  COVER_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm ảnh bìa",
+    searchKeywords: "vi pham anh bia cover violation flagged banner",
+  },
+  POST_REACTED: {
+    labelVi: "Cảm xúc bài viết",
+    searchKeywords: "cam xuc bai viet thich reaction reacted like",
+  },
+  POST_COMMENTED: {
+    labelVi: "Bình luận mới",
+    searchKeywords: "binh luan moi bai viet post commented comment",
+  },
+  COMMENT_REPLIED: {
+    labelVi: "Phản hồi bình luận",
+    searchKeywords: "phan hoi tra loi binh luan comment replied reply",
+  },
+  COMMENT_REACTED: {
+    labelVi: "Cảm xúc bình luận",
+    searchKeywords: "cam xuc binh luan comment reacted like reaction",
+  },
+  POST_SHARED: {
+    labelVi: "Chia sẻ bài viết",
+    searchKeywords: "chia se bai viet post shared share",
+  },
+  SYSTEM_ANNOUNCEMENT: {
+    labelVi: "Thông báo hệ thống",
+    searchKeywords: "thong bao he thong co dinh system announcement notice",
+  },
+};
+
+const USER_RELATED_TYPES = new Set<NotificationKind>([
+  "AVATAR_VIOLATION_FLAGGED",
+  "COVER_VIOLATION_FLAGGED",
+  "FRIEND_REQUEST",
+  "FRIEND_REQUEST_ACCEPTED",
+]);
+
+const POST_AND_COMMENT_TYPES = new Set<NotificationKind>([
+  "POST_HIDDEN",
+  "POST_RESTORED",
+  "POST_REMOVED",
+  "COMMENT_REMOVED",
+  "POST_VIOLATION_FLAGGED",
+  "POST_REACTED",
+  "POST_COMMENTED",
+  "COMMENT_REPLIED",
+  "COMMENT_REACTED",
+  "POST_SHARED",
+]);
+
+export function normalizeNotificationSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function getNotificationTypeLabel(type: NotificationKind): string {
+  return NOTIFICATION_TYPE_META[type]?.labelVi ?? "Thông báo";
+}
+
+export function matchesNotificationSearch(
+  notification: AppNotification,
+  rawQuery: string,
+): boolean {
+  const normalizedQuery = normalizeNotificationSearchText(rawQuery);
+  if (!normalizedQuery) return true;
+
+  const tokens = normalizedQuery.split(" ").filter(Boolean);
+  if (tokens.length === 0) return true;
+
+  const typeMeta = NOTIFICATION_TYPE_META[notification.type];
+  const corpus = normalizeNotificationSearchText(
+    [
+      notification.title,
+      notification.description,
+      notification.actor?.fullName ?? "",
+      notification.type,
+      notification.type.replace(/_/g, " "),
+      notification.targetPath ?? "",
+      typeMeta?.labelVi ?? "",
+      typeMeta?.searchKeywords ?? "",
+    ].join(" "),
+  );
+
+  return tokens.every((token) => corpus.includes(token));
+}
+
+function safeDecodePathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+export function resolveAdminNotificationRoute(
+  notification: AppNotification,
+): AdminNotificationRouteResolution {
+  if (notification.type === "SYSTEM_ANNOUNCEMENT") {
+    return { targetPath: null, isSystemFixed: true, destinationLabel: null };
+  }
+
+  const rawPath = notification.targetPath?.trim();
+  if (!rawPath) {
+    return { targetPath: null, isSystemFixed: true, destinationLabel: null };
+  }
+
+  if (!rawPath.startsWith("/") || rawPath.startsWith("//") || rawPath.startsWith("/\\")) {
+    return { targetPath: null, isSystemFixed: true, destinationLabel: null };
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawPath, "https://lyora.local");
+  } catch {
+    return { targetPath: null, isSystemFixed: true, destinationLabel: null };
+  }
+
+  const pathname = parsedUrl.pathname.replace(/\/+$/, "") || "/";
+
+  if (rawPath.startsWith("/admin")) {
+    if (pathname === "/admin/posts") {
+      if (parsedUrl.searchParams.get("tab") === "appeals") {
+        return {
+          targetPath: rawPath,
+          isSystemFixed: false,
+          destinationLabel: "Khiếu nại bài viết",
+        };
+      }
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel:
+          parsedUrl.searchParams.has("postId") || rawPath.includes("postId=")
+            ? "Chi tiết bài viết"
+            : "Quản lý bài viết",
+      };
+    }
+
+    if (/^\/admin\/users\/[^/]+$/.test(pathname)) {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Hồ sơ người dùng",
+      };
+    }
+
+    if (pathname === "/admin/users") {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Quản lý người dùng",
+      };
+    }
+
+    return {
+      targetPath: rawPath,
+      isSystemFixed: false,
+      destinationLabel: "Bảng điều khiển",
+    };
+  }
+
+  const postMatch = pathname.match(/^\/posts?\/([^/]+)$/);
+  if (postMatch) {
+    const postId = safeDecodePathSegment(postMatch[1]).trim();
+    if (postId) {
+      return {
+        targetPath: `/admin/posts?postId=${encodeURIComponent(postId)}`,
+        isSystemFixed: false,
+        destinationLabel: "Chi tiết bài viết",
+      };
+    }
+  }
+
+  if (
+    notification.type === "POST_APPEAL_SUBMITTED" ||
+    notification.type === "POST_APPEAL_REJECTED"
+  ) {
+    return {
+      targetPath: "/admin/posts?tab=appeals",
+      isSystemFixed: false,
+      destinationLabel: "Khiếu nại bài viết",
+    };
+  }
+
+  if (
+    USER_RELATED_TYPES.has(notification.type) ||
+    pathname === "/friends" ||
+    pathname.startsWith("/friends/") ||
+    pathname === "/me" ||
+    pathname.startsWith("/me/")
+  ) {
+    const actorId = notification.actorId?.trim();
+    if (actorId) {
+      return {
+        targetPath: `/admin/users/${encodeURIComponent(actorId)}`,
+        isSystemFixed: false,
+        destinationLabel: "Hồ sơ người dùng",
+      };
+    }
+    return {
+      targetPath: "/admin/users",
+      isSystemFixed: false,
+      destinationLabel: "Quản lý người dùng",
+    };
+  }
+
+  if (POST_AND_COMMENT_TYPES.has(notification.type)) {
+    return {
+      targetPath: "/admin/posts",
+      isSystemFixed: false,
+      destinationLabel: "Quản lý bài viết",
+    };
+  }
+
+  return {
+    targetPath: "/admin",
+    isSystemFixed: false,
+    destinationLabel: "Bảng điều khiển",
+  };
+}

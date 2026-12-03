@@ -206,4 +206,161 @@ describe('NotificationsService', () => {
     });
     expect(shareNotice.type).toBe(NotificationType.POST_SHARED);
   });
+
+  it('tạo thông báo hệ thống cố định với targetPath null và phát notification.created', async () => {
+    userRepository.find.mockResolvedValue([
+      {
+        id: 'system-1',
+        fullName: 'Hệ thống Lyora',
+        avatarUrl: null,
+      } as User,
+    ]);
+
+    const notice = await service.createSystemNotice({
+      recipientId: 'admin-1',
+      actorId: 'system-1',
+      title: 'Bảo trì hệ thống định kỳ',
+      description: 'Hệ thống sẽ nâng cấp lúc 02:00 ngày mai.',
+    });
+
+    expect(notice.type).toBe(NotificationType.SYSTEM_ANNOUNCEMENT);
+    expect(notice.targetPath).toBeNull();
+    expect(notificationRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: 'admin-1',
+        actorId: 'system-1',
+        type: NotificationType.SYSTEM_ANNOUNCEMENT,
+        targetPath: null,
+        isRead: false,
+      }),
+    );
+    expect(realtimeGateway.emitToUser).toHaveBeenCalledWith(
+      'admin-1',
+      'notification.created',
+      notice,
+    );
+  });
+
+  it('hỗ trợ phân trang, lọc trạng thái, đếm chưa đọc và tìm kiếm tiếng Việt không dấu lẫn tiếng Anh', async () => {
+    const sampleNotifications = [
+      {
+        id: 'noti-1',
+        recipientId: 'admin-1',
+        actorId: 'client-1',
+        type: NotificationType.POST_APPEAL_SUBMITTED,
+        title: 'Có khiếu nại mới',
+        description: 'Người dùng gửi khiếu nại bài viết đã bị ẩn',
+        targetPath: '/admin/posts?tab=appeals',
+        isRead: false,
+        createdAt: new Date('2026-12-03T08:00:00.000Z'),
+      },
+      {
+        id: 'noti-2',
+        recipientId: 'admin-1',
+        actorId: 'system-1',
+        type: NotificationType.SYSTEM_ANNOUNCEMENT,
+        title: 'Thông báo hệ thống: Nâng cấp máy chủ',
+        description: 'Scheduled maintenance tonight for database indexing.',
+        targetPath: null,
+        isRead: true,
+        createdAt: new Date('2026-12-03T07:00:00.000Z'),
+      },
+      {
+        id: 'noti-3',
+        recipientId: 'admin-1',
+        actorId: 'client-2',
+        type: NotificationType.POST_VIOLATION_FLAGGED,
+        title: 'Phát hiện vi phạm bài viết',
+        description: 'Nội dung chứa từ khóa nhạy cảm cần kiểm duyệt',
+        targetPath: '/post/post-99',
+        isRead: false,
+        createdAt: new Date('2026-12-03T06:00:00.000Z'),
+      },
+    ] as Notification[];
+
+    notificationRepository.find.mockResolvedValue(sampleNotifications);
+    userRepository.find.mockResolvedValue([
+      {
+        id: 'client-1',
+        fullName: 'Nguyễn Minh Anh',
+        avatarUrl: null,
+      } as User,
+      {
+        id: 'system-1',
+        fullName: 'Đội ngũ Lyora',
+        avatarUrl: null,
+      } as User,
+      {
+        id: 'client-2',
+        fullName: 'Trần Hoàng Nam',
+        avatarUrl: null,
+      } as User,
+    ]);
+
+    const page1 = await service.findMinePaginated('admin-1', {
+      page: 1,
+      limit: 2,
+    });
+    expect(page1.items.map((item) => item.id)).toEqual(['noti-1', 'noti-2']);
+    expect(page1.meta).toEqual({
+      page: 1,
+      limit: 2,
+      total: 3,
+      totalPages: 2,
+      unreadCount: 2,
+    });
+
+    const page2 = await service.findMinePaginated('admin-1', {
+      page: 2,
+      limit: 2,
+    });
+    expect(page2.items.map((item) => item.id)).toEqual(['noti-3']);
+
+    const unreadOnly = await service.findMinePaginated('admin-1', {
+      status: 'UNREAD',
+    });
+    expect(unreadOnly.items.map((item) => item.id)).toEqual([
+      'noti-1',
+      'noti-3',
+    ]);
+    expect(unreadOnly.meta.unreadCount).toBe(2);
+
+    const readOnly = await service.findMinePaginated('admin-1', {
+      status: 'READ',
+    });
+    expect(readOnly.items.map((item) => item.id)).toEqual(['noti-2']);
+    expect(readOnly.meta.unreadCount).toBe(2);
+
+    const viNoAccent = await service.findMinePaginated('admin-1', {
+      search: 'khieu nai',
+    });
+    expect(viNoAccent.items.map((item) => item.id)).toEqual(['noti-1']);
+
+    const englishKeyword = await service.findMinePaginated('admin-1', {
+      search: 'appeal',
+    });
+    expect(englishKeyword.items.map((item) => item.id)).toEqual(['noti-1']);
+
+    const englishSystem = await service.findMinePaginated('admin-1', {
+      search: 'system maintenance',
+    });
+    expect(englishSystem.items.map((item) => item.id)).toEqual(['noti-2']);
+
+    const actorSearch = await service.findMinePaginated('admin-1', {
+      search: 'doi ngu lyora',
+    });
+    expect(actorSearch.items.map((item) => item.id)).toEqual(['noti-2']);
+
+    const emptySearch = await service.findMinePaginated('admin-1', {
+      search: 'khong ton tai',
+    });
+    expect(emptySearch.items).toEqual([]);
+    expect(emptySearch.meta).toEqual({
+      page: 1,
+      limit: 20,
+      total: 0,
+      totalPages: 1,
+      unreadCount: 2,
+    });
+  });
 });
