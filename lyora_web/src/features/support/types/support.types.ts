@@ -15,7 +15,10 @@ export type SupportRequestStatus =
 export type SupportConversationType =
   | 'SUPPORT'
   | 'ADMIN_OUTREACH'
-  | 'ADMIN_DIRECT';
+  | 'ADMIN_DIRECT'
+  | 'ADMIN_GROUP';
+
+export type SupportConversationAudience = 'CLIENT' | 'ADMIN';
 
 export type SupportConversationStatus = 'ACTIVE' | 'CLOSED';
 
@@ -28,9 +31,15 @@ export type SupportHistoryAction =
   | 'CREATED'
   | 'ACCEPTED'
   | 'ADMIN_ADDED'
+  | 'ADMIN_REMOVED'
   | 'STATUS_CHANGED'
   | 'OUTREACH_INITIATED'
-  | 'ADMIN_DIRECT_CREATED';
+  | 'ADMIN_DIRECT_CREATED'
+  | 'ADMIN_GROUP_CREATED'
+  | 'ADMIN_GROUP_UPDATED'
+  | 'ADMIN_GROUP_MEMBER_LEFT'
+  | 'CONVERSATION_LOCKED'
+  | 'CONVERSATION_UNLOCKED';
 
 export type SupportRelatedEntityType = 'SUPPORT_REQUEST' | 'POST_APPEAL';
 
@@ -79,6 +88,16 @@ export interface SupportRequestSummaryRef {
   createdAt: string;
 }
 
+export interface SupportConversationMediaItem {
+  id: string;
+  type: 'IMAGE' | 'VIDEO';
+  url: string;
+  thumbnailUrl: string | null;
+  fileName: string | null;
+  createdAt: string;
+  senderName: string | null;
+}
+
 export interface SupportConversationSummary {
   id: string;
   type: SupportConversationType;
@@ -96,11 +115,18 @@ export interface SupportConversationSummary {
   primaryAdmin: SupportUserSummary | null;
   members: SupportConversationMember[];
   requestId: string | null;
+  activeRequestCount: number;
+  totalRequestCount: number;
+  canSendMessage: boolean;
+  isLocked: boolean;
+  lockReason: string | null;
 }
 
 export interface SupportConversationDetail extends SupportConversationSummary {
   histories: SupportHistoryItem[];
   request: SupportRequestSummaryRef | null;
+  requests: SupportRequestSummaryRef[];
+  mediaItems: SupportConversationMediaItem[];
 }
 
 export interface SupportRequestConversationRef {
@@ -185,6 +211,7 @@ export interface AdminSupportRequestsQueryParams {
 export interface AdminSupportConversationsQueryParams {
   page?: number;
   limit?: number;
+  audience?: SupportConversationAudience;
   type?: SupportConversationType | 'ALL';
   status?: SupportConversationStatus | 'ALL';
   search?: string;
@@ -207,9 +234,29 @@ export interface AddSupportMemberPayload {
   adminId: string;
 }
 
+export interface RemoveSupportMemberPayload {
+  conversationId: string;
+  adminId: string;
+}
+
 export interface CreateAdminDirectConversationPayload {
   targetAdminId: string;
   subject?: string;
+}
+
+export interface CreateAdminGroupConversationPayload {
+  subject: string;
+  memberIds: string[];
+}
+
+export interface UpdateAdminGroupSubjectPayload {
+  conversationId: string;
+  subject: string;
+}
+
+export interface LeaveAdminGroupResponse {
+  conversationId: string;
+  left: boolean;
 }
 
 export interface PaginatedSupportResult<T> {

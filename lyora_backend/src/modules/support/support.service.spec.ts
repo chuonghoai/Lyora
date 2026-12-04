@@ -120,6 +120,16 @@ describe('SupportService', () => {
     isOnline: false,
   } as User;
 
+  const adminCEntity = {
+    id: adminC.id,
+    fullName: 'Quản trị viên C',
+    email: adminC.email,
+    avatarUrl: null,
+    role: UserRole.ADMIN,
+    isActive: true,
+    isOnline: true,
+  } as User;
+
   beforeEach(() => {
     supportRequestRepo = {
       create: jest.fn((data: Partial<SupportRequest>) => data),
@@ -297,11 +307,28 @@ describe('SupportService', () => {
         'my_member.conversationId = conv.id AND my_member.userId = :userId AND my_member.isActive = true AND my_member.deletedAt IS NULL',
         { userId: clientUser.id },
       );
-      expect(qb.where).toHaveBeenCalledWith('conv.type != :adminDirectType', {
-        adminDirectType: SupportConversationType.ADMIN_DIRECT,
-      });
+      expect(qb.where).toHaveBeenCalledWith(
+        'conv.type IN (:...clientAllowedTypes)',
+        {
+          clientAllowedTypes: [
+            SupportConversationType.SUPPORT,
+            SupportConversationType.ADMIN_OUTREACH,
+          ],
+        },
+      );
       expect(res.items).toEqual([]);
       expect(res.meta.totalItems).toBe(0);
+    });
+
+    it('chặn client truy cập hội thoại ADMIN_GROUP', async () => {
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-admin-group',
+        type: SupportConversationType.ADMIN_GROUP,
+      });
+
+      await expect(
+        service.findClientConversationDetail(clientUser, 'conv-admin-group'),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -353,6 +380,8 @@ describe('SupportService', () => {
         getOne: jest.fn().mockResolvedValue(lockedRequest),
       });
       supportRequestRepo.createQueryBuilder.mockReturnValueOnce(lockQb);
+      supportConvRepo.findOne.mockResolvedValueOnce(null);
+      supportMemberRepo.findOne.mockResolvedValue(null);
       supportConvRepo.find.mockResolvedValueOnce([
         {
           id: 'conv-1',
@@ -370,23 +399,101 @@ describe('SupportService', () => {
       expect(result.primaryAdminId).toBe(adminA.id);
       expect(result.conversationId).toBe('conv-1');
       expect(supportMemberRepo.save).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({
-            userId: clientUser.id,
-            memberRole: SupportConversationMemberRole.CLIENT,
-          }),
-          expect.objectContaining({
-            userId: adminA.id,
-            memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
-          }),
-        ]),
+        expect.objectContaining({
+          userId: clientUser.id,
+          memberRole: SupportConversationMemberRole.CLIENT,
+        }),
+      );
+      expect(supportMemberRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: adminA.id,
+          memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
+        }),
       );
       expect(notificationsService.createSupportNotice).toHaveBeenCalledWith(
         expect.objectContaining({
           recipientId: clientUser.id,
           actorId: adminA.id,
           type: NotificationType.SUPPORT_REQUEST_ACCEPTED,
-          targetPath: '/support?conversationId=conv-1',
+          targetPath: '/messages?tab=support&conversationId=conv-1',
+        }),
+      );
+    });
+
+    it('tái sử dụng và tự động mở khóa hội thoại chung khi admin tiếp nhận yêu cầu mới từ cùng client', async () => {
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      const secondRequest = {
+        id: 'req-2',
+        clientId: clientUser.id,
+        title: 'Thắc mắc bảo mật lần 2',
+        description: 'Chi tiết lần 2',
+        category: SupportRequestCategory.ACCOUNT_SUPPORT,
+        status: SupportRequestStatus.PENDING,
+        primaryAdminId: null,
+        conversationId: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as SupportRequest;
+
+      const existingClosedConv = {
+        id: 'conv-shared',
+        type: SupportConversationType.SUPPORT,
+        subject: 'Yêu cầu trước đó',
+        status: SupportConversationStatus.CLOSED,
+        clientId: clientUser.id,
+        primaryAdminId: adminA.id,
+        closedAt: new Date('2026-12-01T00:00:00.000Z'),
+      } as SupportConversation;
+
+      supportRequestRepo.createQueryBuilder.mockReturnValueOnce(
+        makeQueryBuilderMock({
+          getOne: jest.fn().mockResolvedValue(secondRequest),
+        }),
+      );
+      supportConvRepo.findOne.mockResolvedValueOnce(existingClosedConv);
+      supportConvRepo.save.mockResolvedValueOnce({
+        ...existingClosedConv,
+        status: SupportConversationStatus.ACTIVE,
+        closedAt: null,
+      });
+      supportMemberRepo.findOne
+        .mockResolvedValueOnce({
+          id: 'm-client',
+          conversationId: 'conv-shared',
+          userId: clientUser.id,
+          memberRole: SupportConversationMemberRole.CLIENT,
+          isActive: true,
+        })
+        .mockResolvedValueOnce({
+          id: 'm-admin',
+          conversationId: 'conv-shared',
+          userId: adminA.id,
+          memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
+          isActive: true,
+        });
+      supportConvRepo.find.mockResolvedValueOnce([
+        {
+          ...existingClosedConv,
+          status: SupportConversationStatus.ACTIVE,
+          closedAt: null,
+        },
+      ]);
+      userRepo.find.mockResolvedValue([clientEntity, adminAEntity]);
+
+      const result = await service.acceptSupportRequest(adminA, 'req-2');
+
+      expect(result.conversationId).toBe('conv-shared');
+      expect(supportConvRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'conv-shared',
+          status: SupportConversationStatus.ACTIVE,
+          closedAt: null,
+        }),
+      );
+      expect(supportHistoryRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: SupportHistoryAction.CONVERSATION_UNLOCKED,
+          conversationId: 'conv-shared',
         }),
       );
     });
@@ -428,6 +535,17 @@ describe('SupportService', () => {
         getOne: jest.fn().mockResolvedValue(activeRequest),
       });
       supportRequestRepo.createQueryBuilder.mockReturnValueOnce(lockQb);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-1',
+        type: SupportConversationType.SUPPORT,
+        status: SupportConversationStatus.ACTIVE,
+      });
+      supportRequestRepo.find.mockResolvedValueOnce([
+        {
+          ...activeRequest,
+          status: SupportRequestStatus.CLOSED,
+        },
+      ]);
 
       const res = await service.updateSupportRequestStatus(adminA, 'req-1', {
         status: SupportRequestStatus.CLOSED,
@@ -449,6 +567,80 @@ describe('SupportService', () => {
             toStatus: SupportRequestStatus.CLOSED,
             note: 'Đã xử lý xong',
           },
+        }),
+      );
+      expect(supportHistoryRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: SupportHistoryAction.CONVERSATION_LOCKED,
+          conversationId: 'conv-1',
+        }),
+      );
+    });
+
+    it('tự động khóa khi yêu cầu cuối cùng chuyển sang RESOLVED, giữ mở nếu còn yêu cầu IN_PROGRESS, và mở khóa lại khi RESOLVED -> IN_PROGRESS', async () => {
+      // 1. Keep unlocked if another request is still IN_PROGRESS
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      const req1 = {
+        id: 'req-1',
+        clientId: clientUser.id,
+        title: 'Yêu cầu 1',
+        description: 'Chi tiết',
+        category: SupportRequestCategory.TECHNICAL_ISSUE,
+        status: SupportRequestStatus.IN_PROGRESS,
+        primaryAdminId: adminA.id,
+        conversationId: 'conv-shared',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as SupportRequest;
+      supportRequestRepo.createQueryBuilder.mockReturnValueOnce(
+        makeQueryBuilderMock({ getOne: jest.fn().mockResolvedValue(req1) }),
+      );
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-shared',
+        type: SupportConversationType.SUPPORT,
+        status: SupportConversationStatus.ACTIVE,
+      });
+      supportRequestRepo.find.mockResolvedValueOnce([
+        { ...req1, status: SupportRequestStatus.RESOLVED },
+        { id: 'req-2', status: SupportRequestStatus.IN_PROGRESS },
+      ]);
+
+      await service.updateSupportRequestStatus(adminA, 'req-1', {
+        status: SupportRequestStatus.RESOLVED,
+      });
+      expect(supportConvRepo.update).not.toHaveBeenCalled();
+
+      // 2. Reopen RESOLVED -> IN_PROGRESS unlocks CLOSED conversation
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      const resolvedReq = {
+        ...req1,
+        status: SupportRequestStatus.RESOLVED,
+      } as SupportRequest;
+      supportRequestRepo.createQueryBuilder.mockReturnValueOnce(
+        makeQueryBuilderMock({
+          getOne: jest.fn().mockResolvedValue(resolvedReq),
+        }),
+      );
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-shared',
+        type: SupportConversationType.SUPPORT,
+        status: SupportConversationStatus.CLOSED,
+      });
+      supportRequestRepo.find.mockResolvedValueOnce([
+        { ...resolvedReq, status: SupportRequestStatus.IN_PROGRESS },
+      ]);
+
+      await service.updateSupportRequestStatus(adminA, 'req-1', {
+        status: SupportRequestStatus.IN_PROGRESS,
+      });
+      expect(supportConvRepo.update).toHaveBeenCalledWith('conv-shared', {
+        status: SupportConversationStatus.ACTIVE,
+        closedAt: null,
+      });
+      expect(supportHistoryRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: SupportHistoryAction.CONVERSATION_UNLOCKED,
+          conversationId: 'conv-shared',
         }),
       );
     });
@@ -720,7 +912,7 @@ describe('SupportService', () => {
           recipientId: clientUser.id,
           actorId: adminA.id,
           type: NotificationType.SUPPORT_OUTREACH_INITIATED,
-          targetPath: '/support?conversationId=conv-1',
+          targetPath: '/messages?tab=support&conversationId=conv-1',
         }),
       );
 
@@ -766,6 +958,182 @@ describe('SupportService', () => {
       await expect(
         service.initiatePostAppealOutreach(adminA, 'missing-appeal'),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('cho phép primary admin xóa admin cộng tác viên khỏi yêu cầu/hội thoại hỗ trợ và chặn admin không phải phụ trách chính', async () => {
+      // Non-primary admin cannot remove collaborator
+      userRepo.findOne
+        .mockResolvedValueOnce(adminBEntity)
+        .mockResolvedValueOnce(adminCEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-1',
+        type: SupportConversationType.SUPPORT,
+        primaryAdminId: adminA.id,
+      });
+
+      await expect(
+        service.removeAdminCollaborator(adminB, 'conv-1', adminC.id),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Primary admin removes collaborator cleanly
+      userRepo.findOne
+        .mockResolvedValueOnce(adminAEntity)
+        .mockResolvedValueOnce(adminBEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-1',
+        type: SupportConversationType.SUPPORT,
+        subject: 'Hỗ trợ tài khoản',
+        status: SupportConversationStatus.ACTIVE,
+        clientId: clientUser.id,
+        primaryAdminId: adminA.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      supportMemberRepo.findOne.mockResolvedValueOnce({
+        id: 'mem-b',
+        conversationId: 'conv-1',
+        userId: adminB.id,
+        memberRole: SupportConversationMemberRole.ADMIN_COLLABORATOR,
+        isActive: true,
+      });
+      supportRequestRepo.findOne.mockResolvedValueOnce({
+        id: 'req-1',
+        conversationId: 'conv-1',
+      });
+
+      await service.removeAdminCollaborator(adminA, 'conv-1', adminB.id);
+
+      expect(supportMemberRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'mem-b',
+          isActive: false,
+        }),
+      );
+      expect(supportHistoryRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: SupportHistoryAction.ADMIN_REMOVED,
+          conversationId: 'conv-1',
+        }),
+      );
+      expect(notificationsService.createSupportNotice).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientId: adminB.id,
+          type: NotificationType.SUPPORT_ADMIN_REMOVED,
+        }),
+      );
+    });
+
+    it('tạo nhóm ADMIN_GROUP chỉ với các admin hoạt động và chặn tạo nhóm có client', async () => {
+      // Reject client in memberIds
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      userRepo.find.mockResolvedValueOnce([adminBEntity, clientEntity]);
+
+      await expect(
+        service.createAdminGroupConversation(adminA, {
+          subject: 'Nhóm nội bộ',
+          memberIds: [adminB.id, clientUser.id],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Succeed with active admins only
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      userRepo.find
+        .mockResolvedValueOnce([adminBEntity, adminCEntity])
+        .mockResolvedValueOnce([adminAEntity, adminBEntity, adminCEntity])
+        .mockResolvedValueOnce([adminAEntity]);
+
+      const group = await service.createAdminGroupConversation(adminA, {
+        subject: 'Nhóm điều phối kiểm duyệt',
+        memberIds: [adminB.id, adminC.id],
+      });
+
+      expect(group.type).toBe(SupportConversationType.ADMIN_GROUP);
+      expect(group.subject).toBe('Nhóm điều phối kiểm duyệt');
+      expect(group.requests).toEqual([]);
+      expect(supportHistoryRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: SupportHistoryAction.ADMIN_GROUP_CREATED,
+        }),
+      );
+      expect(notificationsService.createSupportNotice).toHaveBeenCalledTimes(2);
+    });
+
+    it('hỗ trợ đổi tên nhóm ADMIN_GROUP và rời nhóm có chuyển quyền primary admin', async () => {
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Tên cũ',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      supportMemberRepo.findOne.mockResolvedValueOnce({
+        id: 'mem-a',
+        conversationId: 'conv-group-1',
+        userId: adminA.id,
+        isActive: true,
+      });
+      supportConvRepo.save.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Tên mới',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      const renamed = await service.updateAdminGroupSubject(
+        adminA,
+        'conv-group-1',
+        { subject: 'Tên mới' },
+      );
+      expect(renamed.subject).toBe('Tên mới');
+
+      // Leave group as primary admin -> transfers ownership to adminB
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Tên mới',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+      });
+      supportMemberRepo.findOne.mockResolvedValueOnce({
+        id: 'mem-a',
+        conversationId: 'conv-group-1',
+        userId: adminA.id,
+        memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
+        isActive: true,
+      });
+      const nextMember = {
+        id: 'mem-b',
+        conversationId: 'conv-group-1',
+        userId: adminB.id,
+        memberRole: SupportConversationMemberRole.ADMIN_COLLABORATOR,
+        isActive: true,
+      };
+      supportMemberRepo.find.mockResolvedValueOnce([nextMember]);
+
+      const leftRes = await service.leaveAdminGroupConversation(
+        adminA,
+        'conv-group-1',
+      );
+      expect(leftRes).toEqual({ conversationId: 'conv-group-1', left: true });
+      expect(supportMemberRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'mem-b',
+          memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
+        }),
+      );
+      expect(supportConvRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'conv-group-1',
+          primaryAdminId: adminB.id,
+        }),
+      );
     });
   });
 

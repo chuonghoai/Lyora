@@ -75,6 +75,8 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
     'yeu cau ho tro duoc tiep nhan quan tri vien support request accepted assigned',
   [NotificationType.SUPPORT_ADMIN_ADDED]:
     'them quan tri vien ho tro hoi thoai support admin added collaborator conversation',
+  [NotificationType.SUPPORT_ADMIN_REMOVED]:
+    'xoa go quan tri vien khoi hoi thoai ho tro support admin removed collaborator',
   [NotificationType.SUPPORT_ADMIN_ASSIGNED]:
     'duoc phan cong tham gia ho tro hoi thoai support admin assigned collaborator',
   [NotificationType.SUPPORT_OUTREACH_INITIATED]:
@@ -130,6 +132,7 @@ export interface CreateSupportNoticeParams {
     | NotificationType.SUPPORT_REQUEST_CREATED
     | NotificationType.SUPPORT_REQUEST_ACCEPTED
     | NotificationType.SUPPORT_ADMIN_ADDED
+    | NotificationType.SUPPORT_ADMIN_REMOVED
     | NotificationType.SUPPORT_ADMIN_ASSIGNED
     | NotificationType.SUPPORT_OUTREACH_INITIATED;
   title: string;

@@ -721,6 +721,15 @@ export function useClientLayoutController() {
 
     const rawPath = item.targetPath?.trim();
     if (
+      rawPath === ROUTES.CLIENT.MESSAGES ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.MESSAGES}?`) ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.MESSAGES}/`)
+    ) {
+      navigate(rawPath);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (
       rawPath === ROUTES.CLIENT.SUPPORT ||
       rawPath?.startsWith(`${ROUTES.CLIENT.SUPPORT}?`) ||
       rawPath?.startsWith(`${ROUTES.CLIENT.SUPPORT}/`)

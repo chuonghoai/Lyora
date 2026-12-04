@@ -15,9 +15,12 @@ import type {
   ClientSupportConversationsQueryParams,
   ClientSupportRequestsQueryParams,
   CreateAdminDirectConversationPayload,
+  CreateAdminGroupConversationPayload,
   CreateSupportRequestPayload,
+  RemoveSupportMemberPayload,
   SupportConversationDetail,
   SupportRequestDetail,
+  UpdateAdminGroupSubjectPayload,
   UpdateSupportRequestStatusPayload,
 } from '../types/support.types';
 import { supportKeys } from './support.keys';
@@ -247,6 +250,44 @@ export function useCreateAdminDirectConversationMutation() {
   });
 }
 
+export function useCreateAdminGroupConversationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateAdminGroupConversationPayload) =>
+      supportService.createAdminGroupConversation(payload),
+    onSuccess: (data) => {
+      primeAdminConversationCaches(queryClient, data);
+    },
+  });
+}
+
+export function useUpdateAdminGroupSubjectMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conversationId, subject }: UpdateAdminGroupSubjectPayload) =>
+      supportService.updateAdminGroupSubject(conversationId, subject),
+    onSuccess: (data) => {
+      primeAdminConversationCaches(queryClient, data);
+    },
+  });
+}
+
+export function useLeaveAdminGroupConversationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (conversationId: string) =>
+      supportService.leaveAdminGroupConversation(conversationId),
+    onSuccess: (_, conversationId) => {
+      queryClient.removeQueries({
+        queryKey: supportKeys.adminConversationDetail(conversationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: supportKeys.adminConversations(),
+      });
+    },
+  });
+}
+
 export function useAddSupportCollaboratorMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -254,6 +295,20 @@ export function useAddSupportCollaboratorMutation() {
       supportService.addAdminCollaborator(conversationId, adminId),
     onSuccess: (data) => {
       primeAdminConversationCaches(queryClient, data);
+    },
+  });
+}
+
+export function useRemoveSupportCollaboratorMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conversationId, adminId }: RemoveSupportMemberPayload) =>
+      supportService.removeAdminCollaborator(conversationId, adminId),
+    onSuccess: (data) => {
+      primeAdminConversationCaches(queryClient, data);
+      void queryClient.invalidateQueries({
+        queryKey: supportKeys.adminRequests(),
+      });
     },
   });
 }

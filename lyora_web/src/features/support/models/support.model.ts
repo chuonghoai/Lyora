@@ -66,6 +66,26 @@ export type CreateSupportRequestFormValues = z.infer<
   typeof createSupportRequestSchema
 >;
 
+export const createAdminGroupSchema = z.object({
+  subject: z
+    .string()
+    .trim()
+    .min(2, 'Tên nhóm hội thoại tối thiểu 2 ký tự')
+    .max(120, 'Tên nhóm hội thoại tối đa 120 ký tự'),
+  memberIds: z
+    .array(z.string().uuid('Mã quản trị viên không hợp lệ'))
+    .min(1, 'Vui lòng chọn ít nhất 1 quản trị viên khác')
+    .max(50, 'Chỉ có thể thêm tối đa 50 quản trị viên khi tạo nhóm'),
+});
+
+export const updateAdminGroupSubjectSchema = z.object({
+  subject: z
+    .string()
+    .trim()
+    .min(2, 'Tên nhóm hội thoại tối thiểu 2 ký tự')
+    .max(120, 'Tên nhóm hội thoại tối đa 120 ký tự'),
+});
+
 export const SUPPORT_CATEGORY_LABELS: Record<SupportRequestCategory, string> = {
   ACCOUNT_SUPPORT: 'Hỗ trợ tài khoản',
   CONTENT_MODERATION: 'Kiểm duyệt & nội dung',
@@ -84,9 +104,10 @@ export const SUPPORT_CONVERSATION_TYPE_LABELS: Record<
   SupportConversationType,
   string
 > = {
-  SUPPORT: 'Hỗ trợ Client',
+  SUPPORT: 'Hỗ trợ',
   ADMIN_OUTREACH: 'Liên hệ khiếu nại',
   ADMIN_DIRECT: 'Nội bộ Admin',
+  ADMIN_GROUP: 'Nhóm nội bộ Admin',
 };
 
 export const SUPPORT_CONVERSATION_STATUS_LABELS: Record<
@@ -110,9 +131,15 @@ export const SUPPORT_HISTORY_ACTION_LABELS: Record<SupportHistoryAction, string>
   CREATED: 'Tạo yêu cầu',
   ACCEPTED: 'Tiếp nhận yêu cầu',
   ADMIN_ADDED: 'Thêm Admin hỗ trợ',
+  ADMIN_REMOVED: 'Xóa Admin hỗ trợ',
   STATUS_CHANGED: 'Cập nhật trạng thái',
   OUTREACH_INITIATED: 'Khởi tạo liên hệ',
   ADMIN_DIRECT_CREATED: 'Tạo hội thoại nội bộ',
+  ADMIN_GROUP_CREATED: 'Tạo nhóm quản trị',
+  ADMIN_GROUP_UPDATED: 'Đổi tên nhóm quản trị',
+  ADMIN_GROUP_MEMBER_LEFT: 'Rời nhóm quản trị',
+  CONVERSATION_LOCKED: 'Khóa hội thoại hỗ trợ',
+  CONVERSATION_UNLOCKED: 'Mở khóa hội thoại hỗ trợ',
 };
 
 export function getSupportCategoryLabel(category: SupportRequestCategory): string {

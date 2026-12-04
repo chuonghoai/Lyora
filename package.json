@@ -21,6 +21,7 @@
     "backend:lint": "npm run lint --workspace=lyora_backend",
     "backend:seed": "npm run seed:create --workspace=lyora_backend",
     "backend:db:reset": "npm run seed:reset --workspace=lyora_backend",
+    "migration:run": "npm run migration:run --workspace=lyora_backend",
 
     "web:install": "npm ci --workspace=lyora_web --include-workspace-root=false",
     "web:dev": "npm run dev --workspace=lyora_web",

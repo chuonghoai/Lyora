@@ -17,6 +17,7 @@ export const ROUTES = {
     USER_DETAIL: '/admin/users/:userId',
     POSTS: '/admin/posts',
     SUPPORT: '/admin/support',
+    MESSAGES: '/admin/messages',
   },
   AUTH: {
     LOGIN: '/login',

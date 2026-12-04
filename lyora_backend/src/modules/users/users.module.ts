@@ -8,10 +8,7 @@ import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([User, Friendship]),
-    NotificationsModule,
-  ],
+  imports: [TypeOrmModule.forFeature([User, Friendship]), NotificationsModule],
   controllers: [UsersController],
   providers: [UsersService, ProfileMediaService],
   exports: [UsersService],

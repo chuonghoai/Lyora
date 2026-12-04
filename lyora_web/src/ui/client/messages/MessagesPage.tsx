@@ -9,11 +9,16 @@ import { NewDirectChatModal } from './components/NewDirectChatModal';
 import { NewGroupChatModal } from './components/NewGroupChatModal';
 import { OwnerLeaveGroupModal } from './components/OwnerLeaveGroupModal';
 import { RenameGroupModal } from './components/RenameGroupModal';
+import { SupportConversationInfoPanel } from './components/SupportConversationInfoPanel';
+import { SupportConversationWorkspace } from './components/SupportConversationWorkspace';
 import { TransferOwnershipModal } from './components/TransferOwnershipModal';
 import { useMessagesController } from './messages.controller';
 
 export const MessagesPage: React.FC = () => {
   const controller = useMessagesController();
+  const hasAnySelection = Boolean(
+    controller.selectedConversationId || controller.selectedSupportConversationId,
+  );
 
   return (
     <div className="flex h-[calc(100vh-4rem)] w-full overflow-hidden bg-background">
@@ -36,6 +41,13 @@ export const MessagesPage: React.FC = () => {
           onSearchChange={controller.setSearchQuery}
           onOpenDirectModal={controller.handleOpenDirectModal}
           onOpenGroupModal={controller.handleOpenGroupModal}
+          supportConversations={controller.supportConversations}
+          selectedSupportId={controller.selectedSupportConversationId}
+          onSelectSupport={controller.handleSelectSupportConversation}
+          isLoadingSupport={controller.isLoadingSupportConversations}
+          isSupportError={controller.isSupportConversationsError}
+          onRetrySupport={controller.handleRetrySupportConversations}
+          onOpenSupportPage={() => controller.handleNavigateToSupport()}
         />
       </div>
 
@@ -45,8 +57,17 @@ export const MessagesPage: React.FC = () => {
           controller.activeView === 'list' ? 'hidden md:flex' : 'flex'
         } h-full flex-1 min-w-0`}
       >
-        {controller.selectedConversationId ? (
+        {controller.selectedSupportConversationId ? (
+          <SupportConversationWorkspace controller={controller} />
+        ) : controller.selectedConversationId ? (
           <ConversationWorkspace controller={controller} />
+        ) : controller.filterType === 'SUPPORT' ? (
+          <ConversationEmptyState
+            title="Chưa chọn hội thoại hỗ trợ"
+            description="Hãy chọn một hội thoại hỗ trợ với Quản trị viên ở danh sách bên trái hoặc đi tới trang Liên hệ hỗ trợ để gửi yêu cầu mới."
+            actionText="Đi tới Liên hệ hỗ trợ"
+            onAction={() => controller.handleNavigateToSupport()}
+          />
         ) : (
           <ConversationEmptyState
             title="Chưa chọn cuộc hội thoại"
@@ -58,9 +79,13 @@ export const MessagesPage: React.FC = () => {
       </div>
 
       {/* 3. Right Info Panel: Collapsible on desktop, full modal on mobile if open */}
-      {controller.isInfoPanelOpen && controller.selectedConversationId && (
+      {controller.isInfoPanelOpen && hasAnySelection && (
         <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-80 lg:static lg:z-auto lg:w-80 shrink-0 shadow-lg lg:shadow-none bg-card">
-          <ConversationInfoPanel controller={controller} />
+          {controller.selectedSupportConversationId ? (
+            <SupportConversationInfoPanel controller={controller} />
+          ) : (
+            <ConversationInfoPanel controller={controller} />
+          )}
         </div>
       )}
 

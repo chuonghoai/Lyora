@@ -4,6 +4,7 @@ import {
   type AppNotification,
 } from '@/features/notifications';
 import {
+  createAdminGroupSchema,
   createSupportRequestSchema,
   getSupportCategoryLabel,
   getSupportConversationStatusLabel,
@@ -14,6 +15,7 @@ import {
   normalizeQueryParams,
   supportKeys,
   SupportService,
+  updateAdminGroupSubjectSchema,
   type PaginatedSupportApiResponse,
   type SupportConversationSummary,
   type SupportRepository,
@@ -64,6 +66,11 @@ function createSupportConversationSample(
     primaryAdmin: null,
     members: [],
     requestId: 'req-1',
+    activeRequestCount: 1,
+    totalRequestCount: 1,
+    canSendMessage: true,
+    isLocked: false,
+    lockReason: null,
     ...overrides,
   };
 }
@@ -127,12 +134,43 @@ describe('createSupportRequestSchema & support labels', () => {
     expect(getSupportConversationTypeLabel('ADMIN_OUTREACH')).toBe(
       'Liên hệ khiếu nại',
     );
+    expect(getSupportConversationTypeLabel('ADMIN_GROUP')).toBe(
+      'Nhóm nội bộ Admin',
+    );
     expect(getSupportConversationStatusLabel('ACTIVE')).toBe('Đang hoạt động');
     expect(getSupportMemberRoleLabel('PRIMARY_ADMIN')).toBe('Phụ trách chính');
     expect(getSupportMemberRoleLabel('ADMIN_COLLABORATOR')).toBe('Hỗ trợ');
     expect(getSupportHistoryActionLabel('OUTREACH_INITIATED')).toBe(
       'Khởi tạo liên hệ',
     );
+    expect(getSupportHistoryActionLabel('ADMIN_REMOVED')).toBe(
+      'Xóa Admin hỗ trợ',
+    );
+    expect(getSupportHistoryActionLabel('ADMIN_GROUP_CREATED')).toBe(
+      'Tạo nhóm quản trị',
+    );
+    expect(getSupportHistoryActionLabel('CONVERSATION_LOCKED')).toBe(
+      'Khóa hội thoại hỗ trợ',
+    );
+  });
+
+  it('kiểm tra schema tạo nhóm Admin và đổi tên nhóm Admin', () => {
+    const validGroup = createAdminGroupSchema.safeParse({
+      subject: '  Nhóm điều phối  ',
+      memberIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
+    });
+    expect(validGroup.success).toBe(true);
+
+    const invalidGroup = createAdminGroupSchema.safeParse({
+      subject: 'A',
+      memberIds: [],
+    });
+    expect(invalidGroup.success).toBe(false);
+
+    const validRename = updateAdminGroupSubjectSchema.safeParse({
+      subject: 'Nhóm hỗ trợ ca tối',
+    });
+    expect(validRename.success).toBe(true);
   });
 });
 
@@ -272,6 +310,21 @@ describe('resolveAdminNotificationRoute cho /admin/support', () => {
       targetPath: '/admin/support?requestId=req-42',
       isSystemFixed: false,
       destinationLabel: 'Chi tiết yêu cầu hỗ trợ',
+    });
+  });
+
+  it('nhận diện đường dẫn /admin/messages là Hội thoại quản trị', () => {
+    expect(
+      resolveAdminNotificationRoute(
+        createNotification({
+          type: 'SUPPORT_ADMIN_ASSIGNED',
+          targetPath: '/admin/messages?tab=admin&conversationId=conv-1',
+        }),
+      ),
+    ).toEqual({
+      targetPath: '/admin/messages?tab=admin&conversationId=conv-1',
+      isSystemFixed: false,
+      destinationLabel: 'Hội thoại quản trị',
     });
   });
 

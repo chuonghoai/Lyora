@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
@@ -16,10 +16,12 @@ import { PostAppeal } from '../posts/entities/post-appeal.entity';
 import { User } from '../users/entities/user.entity';
 import { AddSupportMemberDto } from './dto/add-support-member.dto';
 import { CreateAdminDirectConversationDto } from './dto/create-admin-direct-conversation.dto';
+import { CreateAdminGroupConversationDto } from './dto/create-admin-group-conversation.dto';
 import { CreateSupportRequestDto } from './dto/create-support-request.dto';
 import { SearchAdminsQueryDto } from './dto/search-admins-query.dto';
 import { SupportConversationsQueryDto } from './dto/support-conversations-query.dto';
 import { SupportRequestsQueryDto } from './dto/support-requests-query.dto';
+import { UpdateAdminGroupSubjectDto } from './dto/update-admin-group-subject.dto';
 import { UpdateSupportRequestStatusDto } from './dto/update-support-request-status.dto';
 import { SupportConversationMember } from './entities/support-conversation-member.entity';
 import { SupportConversation } from './entities/support-conversation.entity';
@@ -42,6 +44,7 @@ import {
   SupportHistoryItemResponse,
   SupportRequestDetailResponse,
   SupportRequestItemResponse,
+  SupportRequestSummaryRef,
   SupportUserSummary,
 } from './interfaces/support.interface';
 
@@ -243,8 +246,11 @@ export class SupportService {
         'my_member.conversationId = conv.id AND my_member.userId = :userId AND my_member.isActive = true AND my_member.deletedAt IS NULL',
         { userId: clientUser.id },
       )
-      .where('conv.type != :adminDirectType', {
-        adminDirectType: SupportConversationType.ADMIN_DIRECT,
+      .where('conv.type IN (:...clientAllowedTypes)', {
+        clientAllowedTypes: [
+          SupportConversationType.SUPPORT,
+          SupportConversationType.ADMIN_OUTREACH,
+        ],
       });
 
     this.applyConversationFilters(qb, query);
@@ -273,7 +279,10 @@ export class SupportService {
       throw new NotFoundException('Không tìm thấy hội thoại hỗ trợ');
     }
 
-    if (conversation.type === SupportConversationType.ADMIN_DIRECT) {
+    if (
+      conversation.type !== SupportConversationType.SUPPORT &&
+      conversation.type !== SupportConversationType.ADMIN_OUTREACH
+    ) {
       throw new ForbiddenException('Bạn không có quyền truy cập hội thoại này');
     }
 
@@ -419,45 +428,61 @@ export class SupportService {
         }
 
         const now = new Date();
-        const savedConv = await convRepo.save(
-          convRepo.create({
+        let targetConv = await convRepo.findOne({
+          where: {
             type: SupportConversationType.SUPPORT,
-            subject: request.title.slice(0, 200),
-            status: SupportConversationStatus.ACTIVE,
             clientId: request.clientId,
-            relatedEntityType: SupportRelatedEntityType.SUPPORT_REQUEST,
-            relatedEntityId: request.id,
-            directPairKey: null,
-            createdBy: adminUser.id,
             primaryAdminId: adminUser.id,
-            closedAt: null,
-          }),
-        );
+          },
+        });
+        let wasUnlocked = false;
 
-        await memberRepo.save([
-          memberRepo.create({
-            conversationId: savedConv.id,
-            userId: request.clientId,
-            memberRole: SupportConversationMemberRole.CLIENT,
-            joinedAt: now,
-            addedBy: adminUser.id,
-            leftAt: null,
-            isActive: true,
-          }),
-          memberRepo.create({
-            conversationId: savedConv.id,
-            userId: adminUser.id,
-            memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
-            joinedAt: now,
-            addedBy: adminUser.id,
-            leftAt: null,
-            isActive: true,
-          }),
-        ]);
+        if (!targetConv) {
+          targetConv = await convRepo.save(
+            convRepo.create({
+              type: SupportConversationType.SUPPORT,
+              subject: request.title.slice(0, 200),
+              status: SupportConversationStatus.ACTIVE,
+              clientId: request.clientId,
+              relatedEntityType: SupportRelatedEntityType.SUPPORT_REQUEST,
+              relatedEntityId: request.id,
+              directPairKey: null,
+              createdBy: adminUser.id,
+              primaryAdminId: adminUser.id,
+              closedAt: null,
+            }),
+          );
+        } else if (targetConv.status !== SupportConversationStatus.ACTIVE) {
+          targetConv.status = SupportConversationStatus.ACTIVE;
+          targetConv.closedAt = null;
+          targetConv.updatedAt = now;
+          targetConv = await convRepo.save(targetConv);
+          wasUnlocked = true;
+        } else {
+          targetConv.updatedAt = now;
+          targetConv = await convRepo.save(targetConv);
+        }
+
+        await this.ensureSupportMembershipActive(
+          memberRepo,
+          targetConv.id,
+          request.clientId,
+          SupportConversationMemberRole.CLIENT,
+          adminUser.id,
+          now,
+        );
+        await this.ensureSupportMembershipActive(
+          memberRepo,
+          targetConv.id,
+          adminUser.id,
+          SupportConversationMemberRole.PRIMARY_ADMIN,
+          adminUser.id,
+          now,
+        );
 
         request.status = SupportRequestStatus.IN_PROGRESS;
         request.primaryAdminId = adminUser.id;
-        request.conversationId = savedConv.id;
+        request.conversationId = targetConv.id;
         request.acceptedAt = now;
 
         const updatedRequest = await requestRepo.save(request);
@@ -465,7 +490,7 @@ export class SupportService {
         await historyRepo.save(
           historyRepo.create({
             requestId: updatedRequest.id,
-            conversationId: savedConv.id,
+            conversationId: targetConv.id,
             actorId: adminUser.id,
             action: SupportHistoryAction.ACCEPTED,
             detail: `Quản trị viên ${adminEntity.fullName} đã tiếp nhận yêu cầu hỗ trợ`,
@@ -475,7 +500,22 @@ export class SupportService {
           }),
         );
 
-        return { updatedRequest, conversationId: savedConv.id };
+        if (wasUnlocked) {
+          await historyRepo.save(
+            historyRepo.create({
+              requestId: updatedRequest.id,
+              conversationId: targetConv.id,
+              actorId: adminUser.id,
+              action: SupportHistoryAction.CONVERSATION_UNLOCKED,
+              detail: `Hội thoại hỗ trợ đã được mở khóa lại khi tiếp nhận yêu cầu "${updatedRequest.title}"`,
+              metadata: {
+                requestId: updatedRequest.id,
+              },
+            }),
+          );
+        }
+
+        return { updatedRequest, conversationId: targetConv.id };
       },
     );
 
@@ -485,7 +525,7 @@ export class SupportService {
       type: NotificationType.SUPPORT_REQUEST_ACCEPTED,
       title: 'Yêu cầu hỗ trợ đã được tiếp nhận',
       description: `Quản trị viên ${adminEntity.fullName} đã tiếp nhận yêu cầu "${acceptedResult.updatedRequest.title}".`,
-      targetPath: `/support?conversationId=${acceptedResult.conversationId}`,
+      targetPath: `/messages?tab=support&conversationId=${acceptedResult.conversationId}`,
     });
 
     return this.buildRequestDetail(acceptedResult.updatedRequest);
@@ -501,7 +541,6 @@ export class SupportService {
     const updatedRequest = await this.dataSource.transaction(
       async (manager) => {
         const requestRepo = manager.getRepository(SupportRequest);
-        const convRepo = manager.getRepository(SupportConversation);
         const memberRepo = manager.getRepository(SupportConversationMember);
         const historyRepo = manager.getRepository(SupportRequestHistory);
 
@@ -567,16 +606,6 @@ export class SupportService {
 
         const savedRequest = await requestRepo.save(request);
 
-        if (
-          dto.status === SupportRequestStatus.CLOSED &&
-          savedRequest.conversationId
-        ) {
-          await convRepo.update(savedRequest.conversationId, {
-            status: SupportConversationStatus.CLOSED,
-            closedAt: now,
-          });
-        }
-
         const noteSuffix = dto.note?.trim() ? ` (${dto.note.trim()})` : '';
         await historyRepo.save(
           historyRepo.create({
@@ -596,6 +625,16 @@ export class SupportService {
             },
           }),
         );
+
+        if (savedRequest.conversationId) {
+          await this.syncSupportConversationLockState(
+            manager,
+            savedRequest.conversationId,
+            adminUser.id,
+            adminEntity.fullName,
+            now,
+          );
+        }
 
         return savedRequest;
       },
@@ -932,6 +971,7 @@ export class SupportService {
 
         const linkedRequest = await requestRepo.findOne({
           where: { conversationId: conversation.id },
+          order: { createdAt: 'DESC' },
         });
 
         await historyRepo.save(
@@ -952,6 +992,12 @@ export class SupportService {
       },
     );
 
+    const adminTab =
+      updatedConversation.type === SupportConversationType.ADMIN_GROUP ||
+      updatedConversation.type === SupportConversationType.ADMIN_DIRECT
+        ? 'admin'
+        : 'client';
+
     const notificationTasks: Promise<unknown>[] = [
       this.notificationsService.createSupportNotice({
         recipientId: targetAdmin.id,
@@ -959,7 +1005,7 @@ export class SupportService {
         type: NotificationType.SUPPORT_ADMIN_ASSIGNED,
         title: 'Bạn được phân công hỗ trợ hội thoại mới',
         description: `${currentAdmin.fullName} đã thêm bạn vào hội thoại "${updatedConversation.subject}".`,
-        targetPath: `/admin/support?tab=conversations&conversationId=${updatedConversation.id}`,
+        targetPath: `/admin/messages?tab=${adminTab}&conversationId=${updatedConversation.id}`,
       }),
     ];
 
@@ -971,7 +1017,7 @@ export class SupportService {
           type: NotificationType.SUPPORT_ADMIN_ADDED,
           title: 'Có thêm quản trị viên tham gia hỗ trợ',
           description: `Quản trị viên ${targetAdmin.fullName} đã được thêm vào hội thoại "${updatedConversation.subject}".`,
-          targetPath: `/support?conversationId=${updatedConversation.id}`,
+          targetPath: `/messages?tab=support&conversationId=${updatedConversation.id}`,
         }),
       );
     }
@@ -979,6 +1025,367 @@ export class SupportService {
     await Promise.all(notificationTasks);
 
     return this.buildConversationDetail(updatedConversation);
+  }
+
+  async removeAdminCollaborator(
+    adminUser: AuthenticatedUser,
+    conversationId: string,
+    targetAdminId: string,
+  ): Promise<SupportConversationDetailResponse> {
+    const currentAdmin = await this.requireActiveAdmin(adminUser.id);
+    const targetAdmin = await this.userRepository.findOne({
+      where: { id: targetAdminId },
+    });
+
+    const updatedConversation = await this.dataSource.transaction(
+      async (manager) => {
+        const convRepo = manager.getRepository(SupportConversation);
+        const memberRepo = manager.getRepository(SupportConversationMember);
+        const requestRepo = manager.getRepository(SupportRequest);
+        const historyRepo = manager.getRepository(SupportRequestHistory);
+
+        const conversation = await convRepo.findOne({
+          where: { id: conversationId },
+        });
+        if (!conversation) {
+          throw new NotFoundException('Không tìm thấy hội thoại hỗ trợ');
+        }
+
+        if (conversation.type === SupportConversationType.ADMIN_DIRECT) {
+          throw new BadRequestException(
+            'Không thể xóa thành viên khỏi hội thoại trực tiếp 1-1',
+          );
+        }
+
+        if (conversation.primaryAdminId !== adminUser.id) {
+          throw new ForbiddenException(
+            'Chỉ quản trị viên phụ trách chính mới có quyền xóa quản trị viên hỗ trợ khỏi yêu cầu này',
+          );
+        }
+
+        if (targetAdminId === adminUser.id) {
+          throw new BadRequestException(
+            'Không thể tự xóa quản trị viên phụ trách chính khỏi hội thoại',
+          );
+        }
+
+        const targetMembership = await memberRepo.findOne({
+          where: {
+            conversationId: conversation.id,
+            userId: targetAdminId,
+            isActive: true,
+          },
+        });
+        if (!targetMembership) {
+          throw new NotFoundException(
+            'Quản trị viên này hiện không phải thành viên hoạt động của hội thoại',
+          );
+        }
+
+        if (
+          targetMembership.memberRole !==
+          SupportConversationMemberRole.ADMIN_COLLABORATOR
+        ) {
+          throw new BadRequestException(
+            'Chỉ có thể xóa quản trị viên hỗ trợ được thêm vào hội thoại',
+          );
+        }
+
+        const now = new Date();
+        targetMembership.isActive = false;
+        targetMembership.leftAt = now;
+        await memberRepo.save(targetMembership);
+
+        const linkedRequest = await requestRepo.findOne({
+          where: { conversationId: conversation.id },
+          order: { createdAt: 'DESC' },
+        });
+
+        const targetDisplayName = targetAdmin?.fullName ?? 'Quản trị viên';
+        await historyRepo.save(
+          historyRepo.create({
+            requestId: linkedRequest?.id ?? null,
+            conversationId: conversation.id,
+            actorId: adminUser.id,
+            action: SupportHistoryAction.ADMIN_REMOVED,
+            detail: `Quản trị viên ${currentAdmin.fullName} đã xóa ${targetDisplayName} khỏi hội thoại`,
+            metadata: {
+              removedAdminId: targetAdminId,
+              primaryAdminId: conversation.primaryAdminId,
+            },
+          }),
+        );
+
+        return conversation;
+      },
+    );
+
+    if (targetAdmin && targetAdmin.role === UserRole.ADMIN) {
+      await this.notificationsService.createSupportNotice({
+        recipientId: targetAdmin.id,
+        actorId: adminUser.id,
+        type: NotificationType.SUPPORT_ADMIN_REMOVED,
+        title: 'Bạn đã được gỡ khỏi hội thoại hỗ trợ',
+        description: `${currentAdmin.fullName} đã cập nhật lại danh sách quản trị viên trong hội thoại "${updatedConversation.subject}".`,
+        targetPath: '/admin/support',
+      });
+    }
+
+    return this.buildConversationDetail(updatedConversation);
+  }
+
+  async createAdminGroupConversation(
+    adminUser: AuthenticatedUser,
+    dto: CreateAdminGroupConversationDto,
+  ): Promise<SupportConversationDetailResponse> {
+    const currentAdmin = await this.requireActiveAdmin(adminUser.id);
+
+    const uniqueTargetIds = [...new Set(dto.memberIds)].filter(
+      (id) => id !== adminUser.id,
+    );
+    if (uniqueTargetIds.length === 0) {
+      throw new BadRequestException(
+        'Vui lòng chọn ít nhất 1 quản trị viên khác để tạo nhóm',
+      );
+    }
+
+    const targetUsers = await this.userRepository.find({
+      where: { id: In(uniqueTargetIds) },
+    });
+    if (targetUsers.length !== uniqueTargetIds.length) {
+      throw new NotFoundException(
+        'Một hoặc nhiều tài khoản quản trị viên được chọn không tồn tại',
+      );
+    }
+
+    const hasNonAdminOrInactive = targetUsers.some(
+      (user) => user.role !== UserRole.ADMIN || !user.isActive,
+    );
+    if (hasNonAdminOrInactive) {
+      throw new BadRequestException(
+        'Chỉ được phép tạo nhóm với các quản trị viên đang hoạt động, không được phép thêm người dùng (Client)',
+      );
+    }
+
+    const subject = dto.subject.trim().slice(0, 120);
+    const savedConversation = await this.dataSource.transaction(
+      async (manager) => {
+        const convRepo = manager.getRepository(SupportConversation);
+        const memberRepo = manager.getRepository(SupportConversationMember);
+        const historyRepo = manager.getRepository(SupportRequestHistory);
+
+        const now = new Date();
+        const createdConv = await convRepo.save(
+          convRepo.create({
+            type: SupportConversationType.ADMIN_GROUP,
+            subject,
+            status: SupportConversationStatus.ACTIVE,
+            clientId: null,
+            relatedEntityType: null,
+            relatedEntityId: null,
+            directPairKey: null,
+            createdBy: adminUser.id,
+            primaryAdminId: adminUser.id,
+            closedAt: null,
+          }),
+        );
+
+        await memberRepo.save([
+          memberRepo.create({
+            conversationId: createdConv.id,
+            userId: adminUser.id,
+            memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
+            joinedAt: now,
+            addedBy: adminUser.id,
+            leftAt: null,
+            isActive: true,
+          }),
+          ...targetUsers.map((admin) =>
+            memberRepo.create({
+              conversationId: createdConv.id,
+              userId: admin.id,
+              memberRole: SupportConversationMemberRole.ADMIN_COLLABORATOR,
+              joinedAt: now,
+              addedBy: adminUser.id,
+              leftAt: null,
+              isActive: true,
+            }),
+          ),
+        ]);
+
+        await historyRepo.save(
+          historyRepo.create({
+            requestId: null,
+            conversationId: createdConv.id,
+            actorId: adminUser.id,
+            action: SupportHistoryAction.ADMIN_GROUP_CREATED,
+            detail: `${currentAdmin.fullName} đã tạo nhóm quản trị "${subject}" với ${targetUsers.length + 1} thành viên`,
+            metadata: {
+              memberIds: [adminUser.id, ...uniqueTargetIds],
+            },
+          }),
+        );
+
+        return createdConv;
+      },
+    );
+
+    await Promise.all(
+      targetUsers.map((admin) =>
+        this.notificationsService.createSupportNotice({
+          recipientId: admin.id,
+          actorId: adminUser.id,
+          type: NotificationType.SUPPORT_ADMIN_ASSIGNED,
+          title: `Bạn được thêm vào nhóm quản trị "${subject}"`,
+          description: `${currentAdmin.fullName} đã tạo nhóm hội thoại quản trị mới.`,
+          targetPath: `/admin/messages?tab=admin&conversationId=${savedConversation.id}`,
+        }),
+      ),
+    );
+
+    return this.buildConversationDetail(savedConversation);
+  }
+
+  async updateAdminGroupSubject(
+    adminUser: AuthenticatedUser,
+    conversationId: string,
+    dto: UpdateAdminGroupSubjectDto,
+  ): Promise<SupportConversationDetailResponse> {
+    const currentAdmin = await this.requireActiveAdmin(adminUser.id);
+
+    const updatedConv = await this.dataSource.transaction(async (manager) => {
+      const convRepo = manager.getRepository(SupportConversation);
+      const memberRepo = manager.getRepository(SupportConversationMember);
+      const historyRepo = manager.getRepository(SupportRequestHistory);
+
+      const conversation = await convRepo.findOne({
+        where: { id: conversationId },
+      });
+      if (!conversation) {
+        throw new NotFoundException('Không tìm thấy hội thoại nhóm quản trị');
+      }
+      if (conversation.type !== SupportConversationType.ADMIN_GROUP) {
+        throw new BadRequestException(
+          'Chỉ có thể đổi tên đối với hội thoại nhóm quản trị',
+        );
+      }
+
+      const membership = await memberRepo.findOne({
+        where: {
+          conversationId: conversation.id,
+          userId: adminUser.id,
+          isActive: true,
+        },
+      });
+      if (!membership) {
+        throw new ForbiddenException(
+          'Bạn không phải thành viên của nhóm quản trị này',
+        );
+      }
+
+      const nextSubject = dto.subject.trim().slice(0, 120);
+      const previousSubject = conversation.subject;
+      conversation.subject = nextSubject;
+      const saved = await convRepo.save(conversation);
+
+      await historyRepo.save(
+        historyRepo.create({
+          requestId: null,
+          conversationId: saved.id,
+          actorId: adminUser.id,
+          action: SupportHistoryAction.ADMIN_GROUP_UPDATED,
+          detail: `${currentAdmin.fullName} đã đổi tên nhóm từ "${previousSubject}" thành "${nextSubject}"`,
+          metadata: {
+            previousSubject,
+            nextSubject,
+          },
+        }),
+      );
+
+      return saved;
+    });
+
+    return this.buildConversationDetail(updatedConv);
+  }
+
+  async leaveAdminGroupConversation(
+    adminUser: AuthenticatedUser,
+    conversationId: string,
+  ): Promise<{ conversationId: string; left: boolean }> {
+    const currentAdmin = await this.requireActiveAdmin(adminUser.id);
+
+    await this.dataSource.transaction(async (manager) => {
+      const convRepo = manager.getRepository(SupportConversation);
+      const memberRepo = manager.getRepository(SupportConversationMember);
+      const historyRepo = manager.getRepository(SupportRequestHistory);
+
+      const conversation = await convRepo.findOne({
+        where: { id: conversationId },
+      });
+      if (!conversation) {
+        throw new NotFoundException('Không tìm thấy hội thoại nhóm quản trị');
+      }
+      if (conversation.type !== SupportConversationType.ADMIN_GROUP) {
+        throw new BadRequestException(
+          'Chỉ hỗ trợ rời khỏi hội thoại nhóm quản trị',
+        );
+      }
+
+      const membership = await memberRepo.findOne({
+        where: {
+          conversationId: conversation.id,
+          userId: adminUser.id,
+          isActive: true,
+        },
+      });
+      if (!membership) {
+        throw new ForbiddenException(
+          'Bạn không phải thành viên của nhóm quản trị này',
+        );
+      }
+
+      const now = new Date();
+      membership.isActive = false;
+      membership.leftAt = now;
+      await memberRepo.save(membership);
+
+      const remainingMembers = await memberRepo.find({
+        where: { conversationId: conversation.id, isActive: true },
+        order: { joinedAt: 'ASC' },
+      });
+
+      if (
+        conversation.primaryAdminId === adminUser.id ||
+        membership.memberRole === SupportConversationMemberRole.PRIMARY_ADMIN
+      ) {
+        if (remainingMembers.length > 0) {
+          const nextOwner = remainingMembers[0];
+          nextOwner.memberRole = SupportConversationMemberRole.PRIMARY_ADMIN;
+          await memberRepo.save(nextOwner);
+          conversation.primaryAdminId = nextOwner.userId;
+        } else {
+          conversation.status = SupportConversationStatus.CLOSED;
+          conversation.closedAt = now;
+        }
+        await convRepo.save(conversation);
+      }
+
+      await historyRepo.save(
+        historyRepo.create({
+          requestId: null,
+          conversationId: conversation.id,
+          actorId: adminUser.id,
+          action: SupportHistoryAction.ADMIN_GROUP_MEMBER_LEFT,
+          detail: `${currentAdmin.fullName} đã rời khỏi nhóm quản trị`,
+          metadata: {
+            remainingCount: remainingMembers.length,
+            newPrimaryAdminId: conversation.primaryAdminId,
+          },
+        }),
+      );
+    });
+
+    return { conversationId, left: true };
   }
 
   async initiatePostAppealOutreach(
@@ -1083,7 +1490,7 @@ export class SupportService {
         type: NotificationType.SUPPORT_OUTREACH_INITIATED,
         title: 'Quản trị viên đã mở hội thoại trao đổi về khiếu nại',
         description: `Quản trị viên ${currentAdmin.fullName} đã khởi tạo kênh trao đổi cho đơn khiếu nại bài viết của bạn.`,
-        targetPath: `/support?conversationId=${savedOutreach.id}`,
+        targetPath: `/messages?tab=support&conversationId=${savedOutreach.id}`,
       });
 
       return this.buildConversationDetail(savedOutreach);
@@ -1101,6 +1508,113 @@ export class SupportService {
         }
       }
       throw error;
+    }
+  }
+
+  private async ensureSupportMembershipActive(
+    memberRepo: Repository<SupportConversationMember>,
+    conversationId: string,
+    userId: string,
+    memberRole: SupportConversationMemberRole,
+    addedBy: string,
+    now: Date,
+  ): Promise<void> {
+    const existing = await memberRepo.findOne({
+      where: { conversationId, userId },
+    });
+    if (existing) {
+      if (!existing.isActive || existing.memberRole !== memberRole) {
+        existing.isActive = true;
+        existing.leftAt = null;
+        existing.memberRole = memberRole;
+        existing.addedBy = addedBy;
+        await memberRepo.save(existing);
+      }
+      return;
+    }
+
+    await memberRepo.save(
+      memberRepo.create({
+        conversationId,
+        userId,
+        memberRole,
+        joinedAt: now,
+        addedBy,
+        leftAt: null,
+        isActive: true,
+      }),
+    );
+  }
+
+  private async syncSupportConversationLockState(
+    manager: EntityManager,
+    conversationId: string,
+    actorId: string,
+    actorName: string,
+    now: Date,
+  ): Promise<void> {
+    const convRepo = manager.getRepository(SupportConversation);
+    const requestRepo = manager.getRepository(SupportRequest);
+    const historyRepo = manager.getRepository(SupportRequestHistory);
+
+    const conversation = await convRepo.findOne({
+      where: { id: conversationId },
+    });
+    if (
+      !conversation ||
+      conversation.type !== SupportConversationType.SUPPORT
+    ) {
+      return;
+    }
+
+    const linkedRequests = await requestRepo.find({
+      where: { conversationId },
+    });
+    const hasActiveRequests = linkedRequests.some(
+      (req) =>
+        req.status === SupportRequestStatus.PENDING ||
+        req.status === SupportRequestStatus.IN_PROGRESS,
+    );
+
+    if (
+      hasActiveRequests &&
+      conversation.status !== SupportConversationStatus.ACTIVE
+    ) {
+      await convRepo.update(conversation.id, {
+        status: SupportConversationStatus.ACTIVE,
+        closedAt: null,
+      });
+      await historyRepo.save(
+        historyRepo.create({
+          requestId: null,
+          conversationId: conversation.id,
+          actorId,
+          action: SupportHistoryAction.CONVERSATION_UNLOCKED,
+          detail: `Hội thoại hỗ trợ đã được mở khóa do vẫn còn yêu cầu đang xử lý (${actorName})`,
+          metadata: null,
+        }),
+      );
+      return;
+    }
+
+    if (
+      !hasActiveRequests &&
+      conversation.status !== SupportConversationStatus.CLOSED
+    ) {
+      await convRepo.update(conversation.id, {
+        status: SupportConversationStatus.CLOSED,
+        closedAt: now,
+      });
+      await historyRepo.save(
+        historyRepo.create({
+          requestId: null,
+          conversationId: conversation.id,
+          actorId,
+          action: SupportHistoryAction.CONVERSATION_LOCKED,
+          detail: `Hội thoại đã tự động khóa vì toàn bộ yêu cầu hỗ trợ liên kết đã được xử lý xong (${actorName})`,
+          metadata: null,
+        }),
+      );
     }
   }
 
@@ -1173,6 +1687,21 @@ export class SupportService {
     qb: ReturnType<Repository<SupportConversation>['createQueryBuilder']>,
     query: SupportConversationsQueryDto,
   ): void {
+    if (query.audience === 'CLIENT') {
+      qb.andWhere('conv.type IN (:...audienceClientTypes)', {
+        audienceClientTypes: [
+          SupportConversationType.SUPPORT,
+          SupportConversationType.ADMIN_OUTREACH,
+        ],
+      });
+    } else if (query.audience === 'ADMIN') {
+      qb.andWhere('conv.type IN (:...audienceAdminTypes)', {
+        audienceAdminTypes: [
+          SupportConversationType.ADMIN_DIRECT,
+          SupportConversationType.ADMIN_GROUP,
+        ],
+      });
+    }
     if (query.type) {
       qb.andWhere('conv.type = :type', { type: query.type });
     }
@@ -1181,7 +1710,18 @@ export class SupportService {
     }
     const keyword = query.search?.trim();
     if (keyword) {
-      qb.andWhere('conv.subject ILIKE :kw', { kw: `%${keyword}%` });
+      qb.andWhere(
+        `(conv.subject ILIKE :kw OR EXISTS (
+          SELECT 1
+          FROM support_conversation_members sm
+          INNER JOIN users su ON su.id = sm.user_id
+          WHERE sm.conversation_id = conv.id
+            AND sm.is_active = true
+            AND sm."deletedAt" IS NULL
+            AND (su.full_name ILIKE :kw OR su.email ILIKE :kw)
+        ))`,
+        { kw: `%${keyword}%` },
+      );
     }
   }
 
@@ -1337,13 +1877,16 @@ export class SupportService {
       }),
       this.supportRequestRepository.find({
         where: { conversationId: In(conversationIds) },
+        order: { createdAt: 'DESC' },
       }),
     ]);
 
-    const requestByConvId = new Map<string, SupportRequest>();
+    const requestsByConvId = new Map<string, SupportRequest[]>();
     for (const req of linkedRequests) {
       if (req.conversationId) {
-        requestByConvId.set(req.conversationId, req);
+        const list = requestsByConvId.get(req.conversationId) ?? [];
+        list.push(req);
+        requestsByConvId.set(req.conversationId, list);
       }
     }
 
@@ -1374,7 +1917,32 @@ export class SupportService {
     }
 
     return conversations.map((conv) => {
-      const linkedReq = requestByConvId.get(conv.id) ?? null;
+      const convRequests = requestsByConvId.get(conv.id) ?? [];
+      const activeRequestCount = convRequests.filter(
+        (r) =>
+          r.status === SupportRequestStatus.PENDING ||
+          r.status === SupportRequestStatus.IN_PROGRESS,
+      ).length;
+      const totalRequestCount = convRequests.length;
+      const primaryRequest = convRequests[0] ?? null;
+
+      let isLocked = conv.status === SupportConversationStatus.CLOSED;
+      let lockReason: string | null = isLocked
+        ? 'Hội thoại này đã đóng, chỉ có thể xem lại lịch sử.'
+        : null;
+
+      if (conv.type === SupportConversationType.SUPPORT) {
+        isLocked =
+          activeRequestCount === 0 ||
+          conv.status === SupportConversationStatus.CLOSED;
+        lockReason = isLocked
+          ? 'Tất cả yêu cầu hỗ trợ liên quan đã được xử lý xong. Hội thoại bị khóa gửi tin nhắn mới và chỉ cho phép xem lại lịch sử.'
+          : null;
+      } else if (conv.type === SupportConversationType.ADMIN_OUTREACH) {
+        isLocked = conv.status === SupportConversationStatus.CLOSED;
+        lockReason = isLocked ? 'Hội thoại trao đổi khiếu nại đã đóng.' : null;
+      }
+
       return {
         id: conv.id,
         type: conv.type,
@@ -1393,7 +1961,12 @@ export class SupportService {
           ? (usersMap.get(conv.primaryAdminId) ?? null)
           : null,
         members: membersByConv.get(conv.id) ?? [],
-        requestId: linkedReq?.id ?? null,
+        requestId: primaryRequest?.id ?? null,
+        activeRequestCount,
+        totalRequestCount,
+        canSendMessage: !isLocked,
+        isLocked,
+        lockReason,
       };
     });
   }
@@ -1402,10 +1975,17 @@ export class SupportService {
     conversation: SupportConversation,
   ): Promise<SupportConversationDetailResponse> {
     const [summary] = await this.hydrateConversations([conversation]);
-    const [linkedRequest, histories] = await Promise.all([
-      this.supportRequestRepository.findOne({
-        where: { conversationId: conversation.id },
-      }),
+    const isClientSupportConversation =
+      conversation.type === SupportConversationType.SUPPORT ||
+      conversation.type === SupportConversationType.ADMIN_OUTREACH;
+
+    const [linkedRequests, histories] = await Promise.all([
+      isClientSupportConversation
+        ? this.supportRequestRepository.find({
+            where: { conversationId: conversation.id },
+            order: { createdAt: 'DESC' },
+          })
+        : Promise.resolve<SupportRequest[]>([]),
       this.supportHistoryRepository.find({
         where: { conversationId: conversation.id },
         order: { createdAt: 'ASC' },
@@ -1413,24 +1993,27 @@ export class SupportService {
     ]);
 
     const usersMap = await this.loadUsersMap(histories.map((h) => h.actorId));
+    const mappedRequests: SupportRequestSummaryRef[] = linkedRequests.map(
+      (req) => ({
+        id: req.id,
+        title: req.title,
+        description: req.description,
+        category: req.category,
+        status: req.status,
+        acceptedAt: req.acceptedAt ?? null,
+        resolvedAt: req.resolvedAt ?? null,
+        closedAt: req.closedAt ?? null,
+        createdAt: req.createdAt,
+      }),
+    );
 
     return {
       ...summary,
-      requestId: linkedRequest?.id ?? summary.requestId,
+      requestId: mappedRequests[0]?.id ?? summary.requestId,
       histories: this.mapHistories(histories, usersMap),
-      request: linkedRequest
-        ? {
-            id: linkedRequest.id,
-            title: linkedRequest.title,
-            description: linkedRequest.description,
-            category: linkedRequest.category,
-            status: linkedRequest.status,
-            acceptedAt: linkedRequest.acceptedAt ?? null,
-            resolvedAt: linkedRequest.resolvedAt ?? null,
-            closedAt: linkedRequest.closedAt ?? null,
-            createdAt: linkedRequest.createdAt,
-          }
-        : null,
+      request: mappedRequests[0] ?? null,
+      requests: mappedRequests,
+      mediaItems: [],
     };
   }
 

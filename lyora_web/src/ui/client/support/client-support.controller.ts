@@ -1,22 +1,18 @@
-import { useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast } from '@/core';
 import {
   createSupportRequestSchema,
-  useClientSupportConversationDetailQuery,
-  useClientSupportConversationsQuery,
   useClientSupportRequestDetailQuery,
   useClientSupportRequestsQuery,
   useCreateSupportRequestMutation,
   useSupportCacheActions,
-  type SupportConversationStatus,
   type SupportRequestCategory,
   type SupportRequestStatus,
 } from '@/features/support';
+import { ROUTES } from '@/routes/paths';
 
-export type ClientSupportTab = 'requests' | 'conversations';
 export type ClientSupportStatusFilter = 'ALL' | SupportRequestStatus;
-export type ClientConversationStatusFilter = 'ALL' | SupportConversationStatus;
 
 export interface CreateSupportRequestFormErrors {
   title?: string;
@@ -27,28 +23,27 @@ export interface CreateSupportRequestFormErrors {
 const PAGE_LIMIT = 10;
 
 export function useClientSupportController() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const rawTab = searchParams.get('tab');
   const selectedRequestId = searchParams.get('requestId')?.trim() || null;
-  const selectedConversationId =
+  const legacyConversationId =
     searchParams.get('conversationId')?.trim() || null;
 
-  const activeTab: ClientSupportTab =
-    rawTab === 'conversations'
-      ? 'conversations'
-      : rawTab === 'requests'
-        ? 'requests'
-        : selectedConversationId
-          ? 'conversations'
-          : 'requests';
+  // Redirect legacy /support?tab=conversations or /support?conversationId=... to /messages?tab=support
+  useEffect(() => {
+    if (rawTab === 'conversations' || legacyConversationId) {
+      const target = legacyConversationId
+        ? `${ROUTES.CLIENT.MESSAGES}?tab=support&conversationId=${encodeURIComponent(legacyConversationId)}`
+        : `${ROUTES.CLIENT.MESSAGES}?tab=support`;
+      navigate(target, { replace: true });
+    }
+  }, [rawTab, legacyConversationId, navigate]);
 
   const [requestStatusFilter, setRequestStatusFilter] =
     useState<ClientSupportStatusFilter>('ALL');
-  const [conversationStatusFilter, setConversationStatusFilter] =
-    useState<ClientConversationStatusFilter>('ALL');
   const [requestsPage, setRequestsPage] = useState(1);
-  const [conversationsPage, setConversationsPage] = useState(1);
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -59,45 +54,20 @@ export function useClientSupportController() {
     {},
   );
 
-  const requestsQuery = useClientSupportRequestsQuery(
-    {
-      page: requestsPage,
-      limit: PAGE_LIMIT,
-      status: requestStatusFilter,
-    },
-    { enabled: activeTab === 'requests' },
-  );
+  const requestsQuery = useClientSupportRequestsQuery({
+    page: requestsPage,
+    limit: PAGE_LIMIT,
+    status: requestStatusFilter,
+  });
 
   const requestDetailQuery = useClientSupportRequestDetailQuery(
     selectedRequestId,
-    { enabled: activeTab === 'requests' && Boolean(selectedRequestId) },
-  );
-
-  const conversationsQuery = useClientSupportConversationsQuery(
-    {
-      page: conversationsPage,
-      limit: PAGE_LIMIT,
-      status: conversationStatusFilter,
-    },
-    { enabled: activeTab === 'conversations' },
-  );
-
-  const targetConversationId =
-    activeTab === 'conversations'
-      ? selectedConversationId
-      : (requestDetailQuery.data?.conversationId ?? null);
-
-  const conversationDetailQuery = useClientSupportConversationDetailQuery(
-    targetConversationId,
-    { enabled: Boolean(targetConversationId) },
+    { enabled: Boolean(selectedRequestId) },
   );
 
   const createRequestMutation = useCreateSupportRequestMutation();
-  const {
-    prefetchClientRequestDetail,
-    prefetchClientConversationDetail,
-    prefetchClientConversations,
-  } = useSupportCacheActions();
+  const { prefetchClientRequestDetail, prefetchClientConversationDetail } =
+    useSupportCacheActions();
 
   const handlePrefetchRequest = (id: string) => {
     void prefetchClientRequestDetail(id);
@@ -109,37 +79,16 @@ export function useClientSupportController() {
     }
   };
 
-  const handlePrefetchConversation = (id: string) => {
-    void prefetchClientConversationDetail(id);
-  };
-
-  const handlePrefetchConversationsTab = () => {
-    void prefetchClientConversations({
-      page: conversationsPage,
-      limit: PAGE_LIMIT,
-      status: conversationStatusFilter,
-    });
-  };
-
-  const handleTabChange = (tab: ClientSupportTab) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('tab', tab);
-      if (tab === 'requests') {
-        next.delete('conversationId');
-      } else {
-        next.delete('requestId');
-      }
-      return next;
-    });
+  const handlePrefetchConversation = (conversationId: string) => {
+    void prefetchClientConversationDetail(conversationId);
   };
 
   const handleSelectRequest = (requestId: string) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.set('tab', 'requests');
-      next.set('requestId', requestId);
+      next.delete('tab');
       next.delete('conversationId');
+      next.set('requestId', requestId);
       return next;
     });
   };
@@ -152,22 +101,14 @@ export function useClientSupportController() {
     });
   };
 
-  const handleSelectConversation = (conversationId: string) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('tab', 'conversations');
-      next.set('conversationId', conversationId);
-      next.delete('requestId');
-      return next;
-    });
+  const handleOpenSupportConversation = (conversationId: string) => {
+    navigate(
+      `${ROUTES.CLIENT.MESSAGES}?tab=support&conversationId=${encodeURIComponent(conversationId)}`,
+    );
   };
 
-  const handleClearSelectedConversation = () => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.delete('conversationId');
-      return next;
-    });
+  const handleOpenSupportMessagesTab = () => {
+    navigate(`${ROUTES.CLIENT.MESSAGES}?tab=support`);
   };
 
   const handleRequestStatusFilterChange = (
@@ -177,21 +118,9 @@ export function useClientSupportController() {
     setRequestsPage(1);
   };
 
-  const handleConversationStatusFilterChange = (
-    status: ClientConversationStatusFilter,
-  ) => {
-    setConversationStatusFilter(status);
-    setConversationsPage(1);
-  };
-
   const handleRequestsPageChange = (nextPage: number) => {
     if (nextPage < 1) return;
     setRequestsPage(nextPage);
-  };
-
-  const handleConversationsPageChange = (nextPage: number) => {
-    if (nextPage < 1) return;
-    setConversationsPage(nextPage);
   };
 
   const resetCreateForm = () => {
@@ -269,7 +198,6 @@ export function useClientSupportController() {
       setRequestsPage(1);
       setSearchParams(() => {
         const next = new URLSearchParams();
-        next.set('tab', 'requests');
         next.set('requestId', created.id);
         return next;
       });
@@ -283,13 +211,9 @@ export function useClientSupportController() {
   };
 
   return {
-    activeTab,
     selectedRequestId,
-    selectedConversationId,
     requestStatusFilter,
-    conversationStatusFilter,
     requestsPage,
-    conversationsPage,
     requests: requestsQuery.data?.items ?? [],
     requestsMeta: requestsQuery.data?.meta,
     isLoadingRequests: requestsQuery.isLoading,
@@ -298,29 +222,18 @@ export function useClientSupportController() {
     requestDetail: requestDetailQuery.data ?? null,
     isLoadingRequestDetail: requestDetailQuery.isLoading,
     isRequestDetailError: requestDetailQuery.isError,
-    conversations: conversationsQuery.data?.items ?? [],
-    conversationsMeta: conversationsQuery.data?.meta,
-    isLoadingConversations: conversationsQuery.isLoading,
-    isFetchingConversations: conversationsQuery.isFetching,
-    isConversationsError: conversationsQuery.isError,
-    conversationDetail: conversationDetailQuery.data ?? null,
-    isLoadingConversationDetail: conversationDetailQuery.isLoading,
-    isConversationDetailError: conversationDetailQuery.isError,
     isCreateModalOpen,
     title,
     category,
     description,
     formErrors,
     isSubmittingRequest: createRequestMutation.isPending,
-    handleTabChange,
     handleSelectRequest,
     handleClearSelectedRequest,
-    handleSelectConversation,
-    handleClearSelectedConversation,
+    handleOpenSupportConversation,
+    handleOpenSupportMessagesTab,
     handleRequestStatusFilterChange,
-    handleConversationStatusFilterChange,
     handleRequestsPageChange,
-    handleConversationsPageChange,
     handleOpenCreateModal,
     handleCloseCreateModal,
     handleTitleChange,
@@ -329,11 +242,8 @@ export function useClientSupportController() {
     handleSubmitCreateRequest,
     handlePrefetchRequest,
     handlePrefetchConversation,
-    handlePrefetchConversationsTab,
     retryRequests: () => void requestsQuery.refetch(),
     retryRequestDetail: () => void requestDetailQuery.refetch(),
-    retryConversations: () => void conversationsQuery.refetch(),
-    retryConversationDetail: () => void conversationDetailQuery.refetch(),
   };
 }
 

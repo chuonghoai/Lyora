@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -17,9 +18,11 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
 import { AddSupportMemberDto } from './dto/add-support-member.dto';
 import { CreateAdminDirectConversationDto } from './dto/create-admin-direct-conversation.dto';
+import { CreateAdminGroupConversationDto } from './dto/create-admin-group-conversation.dto';
 import { SearchAdminsQueryDto } from './dto/search-admins-query.dto';
 import { SupportConversationsQueryDto } from './dto/support-conversations-query.dto';
 import { SupportRequestsQueryDto } from './dto/support-requests-query.dto';
+import { UpdateAdminGroupSubjectDto } from './dto/update-admin-group-subject.dto';
 import { UpdateSupportRequestStatusDto } from './dto/update-support-request-status.dto';
 import { SupportService } from './support.service';
 
@@ -102,6 +105,15 @@ export class AdminSupportController {
     );
   }
 
+  @Post('conversations/admin-group')
+  @ResponseMessage('Tạo nhóm hội thoại quản trị thành công')
+  async createAdminGroupConversation(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Body() dto: CreateAdminGroupConversationDto,
+  ) {
+    return this.supportService.createAdminGroupConversation(adminUser, dto);
+  }
+
   @Get('conversations/:id')
   @ResponseMessage('Lấy chi tiết hội thoại hỗ trợ thành công')
   async findAdminConversationDetail(
@@ -109,6 +121,25 @@ export class AdminSupportController {
     @Param('id', VietnameseParseUUIDPipe) id: string,
   ) {
     return this.supportService.findAdminConversationDetail(adminUser, id);
+  }
+
+  @Patch('conversations/:id/subject')
+  @ResponseMessage('Cập nhật tên nhóm quản trị thành công')
+  async updateAdminGroupSubject(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() dto: UpdateAdminGroupSubjectDto,
+  ) {
+    return this.supportService.updateAdminGroupSubject(adminUser, id, dto);
+  }
+
+  @Post('conversations/:id/leave')
+  @ResponseMessage('Rời khỏi nhóm quản trị thành công')
+  async leaveAdminGroupConversation(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.supportService.leaveAdminGroupConversation(adminUser, id);
   }
 
   @Get('conversations/:id/members')
@@ -128,6 +159,16 @@ export class AdminSupportController {
     @Body() dto: AddSupportMemberDto,
   ) {
     return this.supportService.addAdminCollaborator(adminUser, id, dto);
+  }
+
+  @Delete('conversations/:id/members/:adminId')
+  @ResponseMessage('Xóa quản trị viên khỏi hội thoại thành công')
+  async removeAdminCollaborator(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Param('adminId', VietnameseParseUUIDPipe) adminId: string,
+  ) {
+    return this.supportService.removeAdminCollaborator(adminUser, id, adminId);
   }
 
   @Post('outreach/post-appeals/:appealId')

@@ -12,7 +12,9 @@ import type {
   ClientSupportConversationsQueryParams,
   ClientSupportRequestsQueryParams,
   CreateAdminDirectConversationPayload,
+  CreateAdminGroupConversationPayload,
   CreateSupportRequestPayload,
+  LeaveAdminGroupResponse,
   PaginatedSupportResult,
   SupportConversationDetail,
   SupportConversationMember,
@@ -149,6 +151,35 @@ export class SupportService {
     return response.data;
   }
 
+  async createAdminGroupConversation(
+    payload: CreateAdminGroupConversationPayload,
+  ): Promise<SupportConversationDetail> {
+    const response = await this.repository.createAdminGroupConversation(
+      payload,
+    );
+    return response.data;
+  }
+
+  async updateAdminGroupSubject(
+    conversationId: string,
+    subject: string,
+  ): Promise<SupportConversationDetail> {
+    const response = await this.repository.updateAdminGroupSubject(
+      conversationId,
+      subject,
+    );
+    return response.data;
+  }
+
+  async leaveAdminGroupConversation(
+    conversationId: string,
+  ): Promise<LeaveAdminGroupResponse> {
+    const response = await this.repository.leaveAdminGroupConversation(
+      conversationId,
+    );
+    return response.data;
+  }
+
   async getAdminConversationDetail(
     id: string,
   ): Promise<SupportConversationDetail> {
@@ -168,6 +199,17 @@ export class SupportService {
     adminId: string,
   ): Promise<SupportConversationDetail> {
     const response = await this.repository.addAdminCollaborator(
+      conversationId,
+      adminId,
+    );
+    return response.data;
+  }
+
+  async removeAdminCollaborator(
+    conversationId: string,
+    adminId: string,
+  ): Promise<SupportConversationDetail> {
+    const response = await this.repository.removeAdminCollaborator(
       conversationId,
       adminId,
     );

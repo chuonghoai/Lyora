@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
-import { getClientProfilePath } from '@/routes/paths';
+import { getClientProfilePath, ROUTES } from '@/routes/paths';
 import {
   useAddGroupMembersMutation,
   useConversationDetailQuery,
@@ -17,9 +17,14 @@ import {
   type ConversationSummary,
   type ConversationType,
 } from '@/features/conversations';
+import {
+  useClientSupportConversationDetailQuery,
+  useClientSupportConversationsQuery,
+  type SupportConversationSummary,
+} from '@/features/support';
 import type { ChatMessageItem } from './components/ChatMessageList';
 
-export type MessagesFilterType = 'ALL' | ConversationType;
+export type MessagesFilterType = 'ALL' | ConversationType | 'SUPPORT';
 export type MessagesActiveView = 'list' | 'detail';
 
 export function useMessagesController() {
@@ -28,10 +33,14 @@ export function useMessagesController() {
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
   >(null);
+  const [selectedSupportConversationId, setSelectedSupportConversationId] =
+    useState<string | null>(null);
   const [transferTargetUserId, setTransferTargetUserId] = useState<
     string | null
   >(null);
-  const [filterType, setFilterType] = useState<MessagesFilterType>('ALL');
+  const [filterType, setFilterType] = useState<MessagesFilterType>(() =>
+    searchParams.get('tab') === 'support' ? 'SUPPORT' : 'ALL',
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [activeView, setActiveView] = useState<MessagesActiveView>('list');
   const [isInfoPanelOpen, setIsInfoPanelOpen] = useState(false);
@@ -61,9 +70,12 @@ export function useMessagesController() {
 
   const debouncedSearch = useDebounce(searchQuery.trim(), 300);
 
-  // Queries
+  // Social Queries
   const conversationsQuery = useConversationsQuery({
-    type: filterType === 'ALL' ? undefined : filterType,
+    type:
+      filterType === 'ALL' || filterType === 'SUPPORT'
+        ? undefined
+        : filterType,
     search: debouncedSearch || undefined,
   });
 
@@ -73,11 +85,48 @@ export function useMessagesController() {
 
   const friendsQuery = useConversationFriendsQuery();
 
+  // Support Conversations Queries
+  const supportConversationsQuery = useClientSupportConversationsQuery(
+    {
+      page: 1,
+      limit: 50,
+      search: debouncedSearch || undefined,
+    },
+    {
+      enabled:
+        filterType === 'SUPPORT' || Boolean(selectedSupportConversationId),
+    },
+  );
+
+  const activeSupportConversationQuery =
+    useClientSupportConversationDetailQuery(selectedSupportConversationId, {
+      enabled: Boolean(selectedSupportConversationId),
+    });
+
   useEffect(() => {
+    const requestedTab = searchParams.get('tab');
     const requestedConversationId = searchParams.get('conversationId');
+
+    if (requestedTab === 'support') {
+      setFilterType('SUPPORT');
+      if (requestedConversationId) {
+        setSelectedSupportConversationId(requestedConversationId);
+        setSelectedConversationId(null);
+        setActiveView('detail');
+      } else {
+        setSelectedConversationId(null);
+      }
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tab');
+      nextParams.delete('conversationId');
+      setSearchParams(nextParams, { replace: true });
+      return;
+    }
+
     if (!requestedConversationId) return;
 
     setSelectedConversationId(requestedConversationId);
+    setSelectedSupportConversationId(null);
     setActiveView('detail');
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('conversationId');
@@ -98,13 +147,39 @@ export function useMessagesController() {
     return conversationsQuery.data ?? [];
   }, [conversationsQuery.data]);
 
+  const supportConversations = useMemo<SupportConversationSummary[]>(() => {
+    return supportConversationsQuery.data?.items ?? [];
+  }, [supportConversationsQuery.data?.items]);
+
   const friends = useMemo(() => {
     return friendsQuery.data ?? [];
   }, [friendsQuery.data]);
 
-  // Select conversation
+  // Filter change handler (isolating social vs support selections)
+  const handleFilterChange = useCallback((nextFilter: MessagesFilterType) => {
+    setFilterType(nextFilter);
+    setComposerText('');
+    if (nextFilter === 'SUPPORT') {
+      setSelectedConversationId(null);
+      setIsInfoPanelOpen(false);
+    } else {
+      setSelectedSupportConversationId(null);
+      setIsInfoPanelOpen(false);
+    }
+  }, []);
+
+  // Select social conversation
   const handleSelectConversation = useCallback((id: string) => {
     setSelectedConversationId(id);
+    setSelectedSupportConversationId(null);
+    setActiveView('detail');
+    setComposerText('');
+  }, []);
+
+  // Select support conversation
+  const handleSelectSupportConversation = useCallback((id: string) => {
+    setSelectedSupportConversationId(id);
+    setSelectedConversationId(null);
     setActiveView('detail');
     setComposerText('');
   }, []);
@@ -149,6 +224,7 @@ export function useMessagesController() {
         });
         toast.success(`Đã mở cuộc trò chuyện với ${conversation.title}`);
         setSelectedConversationId(conversation.id);
+        setSelectedSupportConversationId(null);
         setActiveView('detail');
         setIsNewDirectModalOpen(false);
       } catch (error: unknown) {
@@ -175,6 +251,7 @@ export function useMessagesController() {
         });
         toast.success(`Đã tạo nhóm "${group.title}" thành công!`);
         setSelectedConversationId(group.id);
+        setSelectedSupportConversationId(null);
         setActiveView('detail');
         setIsNewGroupModalOpen(false);
       } catch (error: unknown) {
@@ -440,6 +517,17 @@ export function useMessagesController() {
     [navigate, currentUser?.id],
   );
 
+  const handleNavigateToSupport = useCallback(
+    (requestId?: string) => {
+      const target = requestId
+        ? `${ROUTES.CLIENT.SUPPORT}?requestId=${encodeURIComponent(requestId)}`
+        : ROUTES.CLIENT.SUPPORT;
+      navigate(target);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [navigate],
+  );
+
   const handleRetryConversations = useCallback(() => {
     void conversationsQuery.refetch();
   }, [conversationsQuery]);
@@ -447,6 +535,14 @@ export function useMessagesController() {
   const handleRetryActiveConversation = useCallback(() => {
     void activeConversationQuery.refetch();
   }, [activeConversationQuery]);
+
+  const handleRetrySupportConversations = useCallback(() => {
+    void supportConversationsQuery.refetch();
+  }, [supportConversationsQuery]);
+
+  const handleRetryActiveSupportConversation = useCallback(() => {
+    void activeSupportConversationQuery.refetch();
+  }, [activeSupportConversationQuery]);
 
   const handleRetryFriends = useCallback(() => {
     void friendsQuery.refetch();
@@ -462,6 +558,7 @@ export function useMessagesController() {
     handleComposerKeyDown,
     // State
     selectedConversationId,
+    selectedSupportConversationId,
     filterType,
     searchQuery,
     activeView,
@@ -478,12 +575,18 @@ export function useMessagesController() {
     // Data
     conversations,
     activeConversation: activeConversationQuery.data ?? null,
+    supportConversations,
+    activeSupportConversation: activeSupportConversationQuery.data ?? null,
     friends,
     // Loading & error states
     isLoadingConversations: conversationsQuery.isLoading,
     isConversationsError: conversationsQuery.isError,
     isLoadingActiveConversation: activeConversationQuery.isLoading,
     isActiveConversationError: activeConversationQuery.isError,
+    isLoadingSupportConversations: supportConversationsQuery.isLoading,
+    isSupportConversationsError: supportConversationsQuery.isError,
+    isLoadingActiveSupportConversation: activeSupportConversationQuery.isLoading,
+    isActiveSupportConversationError: activeSupportConversationQuery.isError,
     isLoadingFriends: friendsQuery.isLoading,
     isFriendsError: friendsQuery.isError,
     isCreatingDirect: createDirectMutation.isPending,
@@ -495,9 +598,10 @@ export function useMessagesController() {
     isLeavingGroup: leaveGroupMutation.isPending,
     isDissolvingGroup: dissolveGroupMutation.isPending,
     // Actions
-    setFilterType,
+    setFilterType: handleFilterChange,
     setSearchQuery,
     handleSelectConversation,
+    handleSelectSupportConversation,
     handleBackToList,
     handleToggleInfoPanel,
     handleCloseInfoPanel,
@@ -508,8 +612,11 @@ export function useMessagesController() {
     handleCreateDirect,
     handleCreateGroup,
     handleOpenUserProfile,
+    handleNavigateToSupport,
     handleRetryConversations,
     handleRetryActiveConversation,
+    handleRetrySupportConversations,
+    handleRetryActiveSupportConversation,
     handleRetryFriends,
     // Group Management Actions
     handleOpenRenameGroupModal,

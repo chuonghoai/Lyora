@@ -1,0 +1,105 @@
+{
+  "todotree": {
+    "tree": [
+      {
+        "key": 1796370949857,
+        "children": [],
+        "todo": {
+          "content": "Fix Lỗi tạo nhóm admin: Admin chỉ có thể tạo nhóm khi chọn ít nhất 2 admin trở lên (kể cả chính bản thân người tạo nhóm nữa là 3), không cho phép tạo nhóm chỉ có 2 thành viên",
+          "id": 1796370949857,
+          "level": "default",
+          "done": false,
+          "start": 1796370949857
+        }
+      },
+      {
+        "key": 1796371026848,
+        "children": [],
+        "todo": {
+          "content": "Fix UI hiển thị ở chi tiết hội thoại admin: Chi tiết hội thoại nhắn tin nội bộ của admin phải hiển thị text khác với client, hiện tại chi tiết hội thoại admin vẫn đang hiển thị ở phần \"Thành viên\" là \"Phụ trách chính\", \"Hỗ trợ\", sửa lại: Trong nhóm nhắn tin admin, hiển thị danh sách thành viên, ghi rõ ai là trưởng nhóm (người tạo nhóm), trong hội thoại admin 1-1, không hiển thị danh sách thành viên.",
+          "id": 1796371026848,
+          "level": "default",
+          "done": false,
+          "start": 1796371026848
+        }
+      },
+      {
+        "key": 1796371129840,
+        "children": [],
+        "todo": {
+          "content": "Admin: Trong nhóm nhắn tin, đưa các nút tính năng \"thêm admin\", \"đổi tên nhóm\", \"xóa nhóm\" vào 1 icon button setting ở góc trên bên phải màn hình",
+          "id": 1796371129840,
+          "level": "default",
+          "done": false,
+          "start": 1796371129840
+        }
+      },
+      {
+        "key": 1796371184097,
+        "children": [],
+        "todo": {
+          "content": "Admin: Trong icon button setting, bổ sung tính năng \"Trao quyền trưởng nhóm\", chỉ hiển thị cho trưởng nhóm, cho phép chọn 1 thành viên trong nhóm để trao quyền trưởng nhóm.",
+          "id": 1796371184097,
+          "level": "default",
+          "done": false,
+          "start": 1796371184097
+        }
+      },
+      {
+        "key": 1796371231712,
+        "children": [],
+        "todo": {
+          "content": "Admin: Trong chi tiết hội thoại, bên phải tên nhóm có 1 icon button cây bút nhỏ, khi bấm vào, hiển thị modal cho phép sửa tên nhóm và avatar nhóm (modal này có thể hiển thị thông qua icon button cây bút nhỏ hoặc button \"đổi tên nhóm\")",
+          "id": 1796371231712,
+          "level": "default",
+          "done": false,
+          "start": 1796371231712
+        }
+      },
+      {
+        "key": 1796371326161,
+        "children": [],
+        "todo": {
+          "content": "Fix chi tiết hội thoại yêu cầu hỗ trợ admin - client: Trong phần lịch sử hội thoại, đang hiển thị text là \"Quản trị viên Quản Trị Viên Hệ Thống đã chuyển trạng thái từ IN_PROGRESS sang RESOLVED\", bắt buộc sửa lại để hiển thị chuẩn tiếng việt",
+          "id": 1796371326161,
+          "level": "default",
+          "done": false,
+          "start": 1796371326161
+        }
+      },
+      {
+        "key": 1796371378025,
+        "children": [],
+        "todo": {
+          "content": "Fix client: trong phần danh sách hội thoại hỗ trợ, không cho phép hiển thị badge online/offline bên cạnh avatar. Client không cần thiết phải quan tâm admin có online hay không",
+          "id": 1796371378025,
+          "level": "default",
+          "done": false,
+          "start": 1796371378025
+        }
+      },
+      {
+        "key": 1796371454360,
+        "children": [],
+        "todo": {
+          "content": "Fix danh sách hội thoại admin - client: Khi bấm tạo nhóm, luồng data flow bị khựng (admin: Khi bấm tạo nhóm, danh sách ko hiển thị nhóm mới, client: Khi bấm tạo nhóm, danh sách có nhóm mới, nhưng không thể bấm vào để mở màn hình nhắn tin nhóm), phải refresh lại thì mọi thứ mới hoạt động ổn định. Bắt buộc kiểm tra luồng data chảy qua tanstack query để sửa và tối ưu hợp lý",
+          "id": 1796371454360,
+          "level": "default",
+          "done": false,
+          "start": 1796371454360
+        }
+      }
+    ],
+    "expandKeys": [],
+    "add_mode": "bottom",
+    "virtual": false,
+    "showLine": false,
+    "playFontSize": 24,
+    "title": "chat",
+    "autoSort": false,
+    "showEndTime": false,
+    "simpleMode": false,
+    "lang": "en",
+    "version": "1796371539118"
+  }
+}

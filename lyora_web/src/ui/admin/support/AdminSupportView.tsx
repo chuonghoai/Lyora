@@ -1,8 +1,12 @@
 import React from 'react';
 import { Button } from '@/core';
-import { RefreshIcon, UserPlusIcon } from '../components/AdminIcons';
+import {
+  CloseIcon,
+  MessageSquareIcon,
+  RefreshIcon,
+} from '../components/AdminIcons';
+import { AdminDialog } from '../posts/AdminDialog';
 import { AdminSearchPickerModal } from './AdminSearchPickerModal';
-import { AdminSupportConversationsTab } from './AdminSupportConversationsTab';
 import { AdminSupportRequestsTab } from './AdminSupportRequestsTab';
 import { useAdminSupportController } from './admin-support.controller';
 
@@ -18,7 +22,7 @@ export const AdminSupportView: React.FC = () => {
             Hỗ trợ người dùng
           </h1>
           <p className="text-sm text-muted">
-            Tiếp nhận yêu cầu hỗ trợ, điều phối quản trị viên cộng tác và chuẩn bị không gian hội thoại hỗ trợ.
+            Tiếp nhận, xử lý yêu cầu hỗ trợ từ người dùng và phân công quản trị viên cộng tác.
           </p>
         </div>
 
@@ -39,11 +43,11 @@ export const AdminSupportView: React.FC = () => {
           <Button
             type="button"
             variant="primary"
-            onClick={ctrl.handleOpenAdminDirectModal}
+            onClick={ctrl.handleNavigateMessagesPage}
             className="h-9 px-3.5 py-1.5 text-xs gap-1.5"
           >
-            <UserPlusIcon className="w-3.5 h-3.5" />
-            <span>Liên hệ Admin khác</span>
+            <MessageSquareIcon className="w-3.5 h-3.5" />
+            <span>Mở hội thoại</span>
           </Button>
         </div>
       </header>
@@ -68,7 +72,6 @@ export const AdminSupportView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                ctrl.handleSelectTab('requests');
                 ctrl.handleSelectRequestScope('ALL');
                 ctrl.handleSelectRequestStatus('PENDING');
               }}
@@ -86,7 +89,6 @@ export const AdminSupportView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                ctrl.handleSelectTab('requests');
                 ctrl.handleSelectRequestScope('ALL');
                 ctrl.handleSelectRequestStatus('IN_PROGRESS');
               }}
@@ -97,14 +99,13 @@ export const AdminSupportView: React.FC = () => {
                 {ctrl.stats.inProgress.toLocaleString('vi-VN')}
               </p>
               <p className="text-xs text-muted">
-                Đã khởi tạo hội thoại hỗ trợ
+                Đã liên kết kênh hội thoại hỗ trợ
               </p>
             </button>
 
             <button
               type="button"
               onClick={() => {
-                ctrl.handleSelectTab('requests');
                 ctrl.handleSelectRequestScope('MINE');
                 ctrl.handleSelectRequestStatus('ALL');
               }}
@@ -122,7 +123,6 @@ export const AdminSupportView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                ctrl.handleSelectTab('requests');
                 ctrl.handleSelectRequestScope('ALL');
                 ctrl.handleSelectRequestStatus('RESOLVED');
               }}
@@ -145,66 +145,8 @@ export const AdminSupportView: React.FC = () => {
         </section>
       )}
 
-      {/* Main Navigation Tabs */}
-      <div
-        role="tablist"
-        aria-label="Phân khu hỗ trợ người dùng"
-        className="flex items-center gap-6 border-b border-border overflow-x-auto"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={ctrl.activeTab === 'requests'}
-          onClick={() => ctrl.handleSelectTab('requests')}
-          className={`relative inline-flex items-center gap-2 pb-3 text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-t-md ${
-            ctrl.activeTab === 'requests'
-              ? 'text-primary font-semibold'
-              : 'text-muted font-medium hover:text-foreground'
-          }`}
-        >
-          <span>Yêu cầu hỗ trợ</span>
-          {ctrl.stats.pending > 0 && (
-            <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-on-primary tabular-nums">
-              {ctrl.stats.pending > 99 ? '99+' : ctrl.stats.pending}
-            </span>
-          )}
-          {ctrl.activeTab === 'requests' && (
-            <span
-              aria-hidden="true"
-              className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
-            />
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={ctrl.activeTab === 'conversations'}
-          onClick={() => ctrl.handleSelectTab('conversations')}
-          onMouseEnter={ctrl.handlePrefetchConversationsTab}
-          onFocus={ctrl.handlePrefetchConversationsTab}
-          className={`relative inline-flex items-center gap-2 pb-3 text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-t-md ${
-            ctrl.activeTab === 'conversations'
-              ? 'text-primary font-semibold'
-              : 'text-muted font-medium hover:text-foreground'
-          }`}
-        >
-          <span>Hội thoại quản trị</span>
-          {ctrl.activeTab === 'conversations' && (
-            <span
-              aria-hidden="true"
-              className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
-            />
-          )}
-        </button>
-      </div>
-
-      {/* Active Tab Content */}
-      {ctrl.activeTab === 'requests' ? (
-        <AdminSupportRequestsTab controller={ctrl} />
-      ) : (
-        <AdminSupportConversationsTab controller={ctrl} />
-      )}
+      {/* Requests Workbench */}
+      <AdminSupportRequestsTab controller={ctrl} />
 
       {/* Admin Search Picker Modal */}
       <AdminSearchPickerModal
@@ -221,6 +163,69 @@ export const AdminSupportView: React.FC = () => {
         onSelectAdmin={(admin) => void ctrl.handleConfirmPickAdmin(admin)}
         onClose={ctrl.handleClosePickerModal}
       />
+
+      {/* Confirm Remove Collaborator Dialog */}
+      <AdminDialog
+        open={Boolean(ctrl.pendingRemoveMember)}
+        onClose={ctrl.handleCancelRemoveCollaborator}
+        labelledBy="admin-remove-collaborator-title"
+        maxWidthClassName="max-w-md"
+        disableDismiss={ctrl.isRemovingCollaborator}
+      >
+        <div className="rounded-2xl bg-card overflow-hidden">
+          <header className="flex items-center justify-between border-b border-border px-5 py-4">
+            <h2
+              id="admin-remove-collaborator-title"
+              className="text-base font-semibold text-foreground"
+            >
+              Xóa quản trị viên hỗ trợ
+            </h2>
+            <button
+              type="button"
+              disabled={ctrl.isRemovingCollaborator}
+              onClick={ctrl.handleCancelRemoveCollaborator}
+              aria-label="Đóng hộp thoại xác nhận"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted hover:bg-background hover:text-foreground cursor-pointer"
+            >
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          </header>
+
+          <div className="p-5 space-y-2">
+            <p className="text-sm text-foreground leading-relaxed">
+              Bạn có chắc chắn muốn xóa{' '}
+              <strong>
+                {ctrl.pendingRemoveMember?.user?.fullName || 'quản trị viên này'}
+              </strong>{' '}
+              khỏi danh sách hỗ trợ yêu cầu này không?
+            </p>
+            <p className="text-xs text-muted leading-relaxed">
+              Quản trị viên bị xóa sẽ không còn quyền tham gia hoặc theo dõi hội thoại hỗ trợ này.
+            </p>
+          </div>
+
+          <footer className="flex items-center justify-end gap-2.5 border-t border-border px-5 py-3.5 bg-background/40">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={ctrl.isRemovingCollaborator}
+              onClick={ctrl.handleCancelRemoveCollaborator}
+              className="h-9 px-3.5 text-xs"
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              isLoading={ctrl.isRemovingCollaborator}
+              onClick={() => void ctrl.handleConfirmRemoveCollaborator()}
+              className="h-9 px-3.5 text-xs"
+            >
+              Xóa quản trị viên
+            </Button>
+          </footer>
+        </div>
+      </AdminDialog>
     </div>
   );
 };

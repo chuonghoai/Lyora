@@ -90,6 +90,10 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Thêm quản trị viên hỗ trợ",
     searchKeywords: "them quan tri vien ho tro support admin added collaborator",
   },
+  SUPPORT_ADMIN_REMOVED: {
+    labelVi: "Gỡ quản trị viên khỏi hội thoại",
+    searchKeywords: "go xoa quan tri vien hoi thoai support admin removed",
+  },
   SUPPORT_ADMIN_ASSIGNED: {
     labelVi: "Phân công hỗ trợ",
     searchKeywords: "phan cong ho tro support admin assigned duoc them hoi thoai",
@@ -124,6 +128,7 @@ const SUPPORT_TYPES = new Set<NotificationKind>([
   "SUPPORT_REQUEST_CREATED",
   "SUPPORT_REQUEST_ACCEPTED",
   "SUPPORT_ADMIN_ADDED",
+  "SUPPORT_ADMIN_REMOVED",
   "SUPPORT_ADMIN_ASSIGNED",
   "SUPPORT_OUTREACH_INITIATED",
 ]);
@@ -234,6 +239,14 @@ export function resolveAdminNotificationRoute(
         targetPath: rawPath,
         isSystemFixed: false,
         destinationLabel: "Quản lý người dùng",
+      };
+    }
+
+    if (pathname === "/admin/messages") {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Hội thoại quản trị",
       };
     }
 

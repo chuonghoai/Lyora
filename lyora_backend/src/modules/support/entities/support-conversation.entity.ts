@@ -23,13 +23,22 @@ import { SupportRequestHistory } from './support-request-history.entity';
   {
     unique: true,
     where:
-      '"related_entity_type" IS NOT NULL AND "related_entity_id" IS NOT NULL AND "deletedAt" IS NULL',
+      '"related_entity_type" = \'POST_APPEAL\' AND "related_entity_id" IS NOT NULL AND "deletedAt" IS NULL',
   },
 )
 @Index('UQ_support_conversations_admin_direct_pair', ['directPairKey'], {
   unique: true,
   where: '"type" = \'ADMIN_DIRECT\' AND "deletedAt" IS NULL',
 })
+@Index(
+  'UQ_support_conversations_support_client_admin',
+  ['clientId', 'primaryAdminId'],
+  {
+    unique: true,
+    where:
+      '"type" = \'SUPPORT\' AND "client_id" IS NOT NULL AND "primary_admin_id" IS NOT NULL AND "deletedAt" IS NULL',
+  },
+)
 @Index('IDX_support_conversations_type_status', ['type', 'status', 'updatedAt'])
 @Index('IDX_support_conversations_client', ['clientId'], {
   where: '"client_id" IS NOT NULL',

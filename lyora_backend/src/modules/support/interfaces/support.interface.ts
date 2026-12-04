@@ -55,6 +55,16 @@ export interface SupportRequestSummaryRef {
   createdAt: Date;
 }
 
+export interface SupportConversationMediaItem {
+  id: string;
+  type: 'IMAGE' | 'VIDEO';
+  url: string;
+  thumbnailUrl: string | null;
+  fileName: string | null;
+  createdAt: Date;
+  senderName: string | null;
+}
+
 export interface SupportConversationSummaryResponse {
   id: string;
   type: SupportConversationType;
@@ -72,11 +82,18 @@ export interface SupportConversationSummaryResponse {
   primaryAdmin: SupportUserSummary | null;
   members: SupportConversationMemberResponse[];
   requestId: string | null;
+  activeRequestCount: number;
+  totalRequestCount: number;
+  canSendMessage: boolean;
+  isLocked: boolean;
+  lockReason: string | null;
 }
 
 export interface SupportConversationDetailResponse extends SupportConversationSummaryResponse {
   histories: SupportHistoryItemResponse[];
   request: SupportRequestSummaryRef | null;
+  requests: SupportRequestSummaryRef[];
+  mediaItems: SupportConversationMediaItem[];
 }
 
 export interface SupportRequestConversationRef {

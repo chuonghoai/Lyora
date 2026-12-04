@@ -5,7 +5,6 @@ import {
   JoinColumn,
   ManyToOne,
   OneToMany,
-  OneToOne,
 } from 'typeorm';
 import { AbstractBaseEntity } from '../../../common/entities/base.entity';
 import { User } from '../../users/entities/user.entity';
@@ -20,6 +19,7 @@ import { SupportRequestHistory } from './support-request-history.entity';
 @Index('IDX_support_requests_client_created', ['clientId', 'createdAt'])
 @Index('IDX_support_requests_status_created', ['status', 'createdAt'])
 @Index('IDX_support_requests_primary_admin', ['primaryAdminId'])
+@Index('IDX_support_requests_conversation', ['conversationId'])
 export class SupportRequest extends AbstractBaseEntity {
   @Column({ type: 'uuid', name: 'client_id' })
   clientId: string;
@@ -54,12 +54,14 @@ export class SupportRequest extends AbstractBaseEntity {
   @Column({
     type: 'uuid',
     nullable: true,
-    unique: true,
     name: 'conversation_id',
   })
   conversationId: string | null;
 
-  @OneToOne(() => SupportConversation, { onDelete: 'SET NULL', nullable: true })
+  @ManyToOne(() => SupportConversation, {
+    onDelete: 'SET NULL',
+    nullable: true,
+  })
   @JoinColumn({ name: 'conversation_id' })
   conversation?: SupportConversation | null;
 

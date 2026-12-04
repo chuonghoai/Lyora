@@ -356,7 +356,7 @@ export function useAdminPostsController() {
         `Đã mở hội thoại liên hệ với ${appeal.appellant.fullName}.`,
       );
       navigate(
-        `${ROUTES.ADMIN.SUPPORT}?tab=conversations&conversationId=${encodeURIComponent(conversation.id)}`,
+        `${ROUTES.ADMIN.MESSAGES}?tab=client&conversationId=${encodeURIComponent(conversation.id)}`,
       );
     } catch (err) {
       toast.error(

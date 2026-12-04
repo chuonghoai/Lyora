@@ -12,7 +12,9 @@ import type {
   ClientSupportConversationsQueryParams,
   ClientSupportRequestsQueryParams,
   CreateAdminDirectConversationPayload,
+  CreateAdminGroupConversationPayload,
   CreateSupportRequestPayload,
+  LeaveAdminGroupResponse,
   SupportConversationDetail,
   SupportConversationMember,
   SupportConversationSummary,
@@ -176,6 +178,42 @@ export class SupportRepository {
     );
   }
 
+  createAdminGroupConversation(
+    payload: CreateAdminGroupConversationPayload,
+  ): Promise<ApiResponse<SupportConversationDetail>> {
+    return apiClient.post<
+      ApiResponse<SupportConversationDetail>,
+      ApiResponse<SupportConversationDetail>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/admin-group`,
+      payload,
+    );
+  }
+
+  updateAdminGroupSubject(
+    conversationId: string,
+    subject: string,
+  ): Promise<ApiResponse<SupportConversationDetail>> {
+    return apiClient.patch<
+      ApiResponse<SupportConversationDetail>,
+      ApiResponse<SupportConversationDetail>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/${encodeURIComponent(conversationId)}/subject`,
+      { subject },
+    );
+  }
+
+  leaveAdminGroupConversation(
+    conversationId: string,
+  ): Promise<ApiResponse<LeaveAdminGroupResponse>> {
+    return apiClient.post<
+      ApiResponse<LeaveAdminGroupResponse>,
+      ApiResponse<LeaveAdminGroupResponse>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/${encodeURIComponent(conversationId)}/leave`,
+    );
+  }
+
   getAdminConversationDetail(
     id: string,
   ): Promise<ApiResponse<SupportConversationDetail>> {
@@ -208,6 +246,18 @@ export class SupportRepository {
     >(
       `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/${encodeURIComponent(conversationId)}/members`,
       { adminId },
+    );
+  }
+
+  removeAdminCollaborator(
+    conversationId: string,
+    adminId: string,
+  ): Promise<ApiResponse<SupportConversationDetail>> {
+    return apiClient.delete<
+      ApiResponse<SupportConversationDetail>,
+      ApiResponse<SupportConversationDetail>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/${encodeURIComponent(conversationId)}/members/${encodeURIComponent(adminId)}`,
     );
   }
 

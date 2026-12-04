@@ -16,6 +16,7 @@ import {
 import {
   CheckCircleIcon,
   CloseIcon,
+  MessageSquareIcon,
   SearchIcon,
   SupportHeadsetIcon,
   UserPlusIcon,
@@ -538,6 +539,33 @@ export const AdminSupportRequestsTab: React.FC<AdminSupportRequestsTabProps> = (
                       <span>Thêm Admin hỗ trợ</span>
                     </Button>
                   )}
+
+                {canOpenConversationFromRequest &&
+                  selectedRequest.conversationId && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      onClick={() =>
+                        controller.handleOpenConversationMessages(
+                          selectedRequest.conversationId as string,
+                        )
+                      }
+                      onMouseEnter={() =>
+                        controller.handlePrefetchConversation(
+                          selectedRequest.conversationId as string,
+                        )
+                      }
+                      onFocus={() =>
+                        controller.handlePrefetchConversation(
+                          selectedRequest.conversationId as string,
+                        )
+                      }
+                      className="h-9 px-3.5 text-xs gap-1.5"
+                    >
+                      <MessageSquareIcon className="w-3.5 h-3.5" />
+                      <span>Nhắn tin</span>
+                    </Button>
+                  )}
               </div>
 
               {selectedRequest.status !== 'PENDING' &&
@@ -559,7 +587,7 @@ export const AdminSupportRequestsTab: React.FC<AdminSupportRequestsTabProps> = (
                       type="button"
                       variant="outline"
                       onClick={() =>
-                        controller.handleSelectConversation(
+                        controller.handleOpenConversationMessages(
                           selectedRequest.conversationId as string,
                         )
                       }
@@ -573,9 +601,10 @@ export const AdminSupportRequestsTab: React.FC<AdminSupportRequestsTabProps> = (
                           selectedRequest.conversationId as string,
                         )
                       }
-                      className="h-8 px-3 py-1 text-xs"
+                      className="h-8 px-3 py-1 text-xs gap-1.5"
                     >
-                      Mở hội thoại quản trị
+                      <MessageSquareIcon className="w-3.5 h-3.5 text-primary" />
+                      <span>Nhắn tin</span>
                     </Button>
                   ) : undefined
                 }
@@ -586,6 +615,10 @@ export const AdminSupportRequestsTab: React.FC<AdminSupportRequestsTabProps> = (
                 members={selectedRequest.members}
                 title="Thành viên hỗ trợ"
                 emptyText="Yêu cầu đang chờ tiếp nhận, chưa có thành viên hội thoại."
+                canRemoveCollaborator={controller.isPrimaryAdminOfSelectedRequest}
+                isRemoving={controller.isRemovingCollaborator}
+                removingUserId={controller.pendingRemoveMember?.userId ?? null}
+                onRemoveCollaborator={controller.handleRequestRemoveCollaborator}
               />
 
               {/* History */}
