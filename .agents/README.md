@@ -54,6 +54,7 @@ Mọi thay đổi do AI Agent thực hiện phải tuân thủ các tài liệu 
     ├── lya-newFeature/                     # Phân tích yêu cầu và lập kế hoạch tính năng mới
     ├── lya-newTesting/                     # Quy chuẩn viết Integration Test Backend (Jest runner)
     ├── lya-newWeeklyReport/                # Tự động hóa audit codebase & lập 4 file báo cáo tiến độ tuần
+    ├── lya-optimize/                       # Thay đổi cơ chế, nghiệp vụ và logic chức năng hiện có đồng bộ đa layer
     ├── lya-review-code/                    # Review code branch hiện tại so với main
     ├── lya-reviewPR/                       # Tổng hợp: Review toàn diện và Merge PR
     └── lya-reviewSecurityPerformance/      # Đánh giá an toàn, bảo mật và hiệu năng
@@ -67,6 +68,7 @@ Mọi thay đổi do AI Agent thực hiện phải tuân thủ các tài liệu 
 | :--- | :--- | :--- | :---: | :---: | :---: |
 | `/lya-newFeature` | Phân tích và lập kế hoạch tính năng mới (`lyora_web` / `lyora_backend`) | Mô tả tính năng | Có (khi user cho phép) | Không | **Có** (cho Implementation Plan) |
 | `/lya-fixbug` | Phân tích root cause và lập kế hoạch sửa bug | Mô tả lỗi | Có (khi user cho phép) | Không | **Có** (cho Implementation Plan) |
+| `/lya-optimize` | Thay đổi cơ chế, nghiệp vụ, logic hoạt động của chức năng hiện có đồng bộ đa layer | Yêu cầu thay đổi nghiệp vụ | Có (khi yêu cầu rõ ràng) | Không | **Có** (nếu yêu cầu mơ hồ hoặc ảnh hưởng kiến trúc/scope) |
 | `/lya-analyzeTask` | Phân tích scope, rủi ro và tác động kiến trúc | Mô tả task | Không | Không | Không |
 | `/lya-review-code` | Review branch hiện tại so với `main` (Functional, Arch, Quality, Design) | Branch name / Không | Không | Không | Không |
 | `/lya-reviewPR` | **Tổng hợp:** Review toàn diện và Merge PR vào `main` | Branch name | Không | Có (merge, xóa branch) | **CÓ** (trước khi Merge) |
