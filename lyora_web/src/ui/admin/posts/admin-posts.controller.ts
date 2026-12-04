@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useDebounce } from '@/core';
+import { useInitiatePostAppealOutreachMutation } from '@/features/support';
+import { ROUTES } from '@/routes/paths';
 import {
   createPostSchema,
   hidePostModerationSchema,
@@ -58,6 +60,7 @@ export interface AdminMediaLightboxState {
 
 export function useAdminPostsController() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const activeMainTab: AdminPostsMainTab =
@@ -90,6 +93,8 @@ export function useAdminPostsController() {
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [appealHistoryTarget, setAppealHistoryTarget] =
     useState<AdminPostAppealItem | null>(null);
+  const [initiatingOutreachAppealId, setInitiatingOutreachAppealId] =
+    useState<string | null>(null);
 
   useEffect(() => {
     setAppealPage(1);
@@ -167,6 +172,7 @@ export function useAdminPostsController() {
   const removeCommentMutation = useRemoveAdminCommentMutation();
   const restoreAppealMutation = useRestoreAdminPostAppealMutation();
   const rejectAppealMutation = useRejectAdminPostAppealMutation();
+  const initiateAppealOutreachMutation = useInitiatePostAppealOutreachMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
   const createPostMutation = useCreatePostMutation({
     onSuccess: () => {
@@ -337,6 +343,30 @@ export function useAdminPostsController() {
 
   const handleOpenAppealHistoryModal = (appeal: AdminPostAppealItem) => {
     setAppealHistoryTarget(appeal);
+  };
+
+  const handleInitiateAppealOutreach = async (appeal: AdminPostAppealItem) => {
+    if (initiateAppealOutreachMutation.isPending) return;
+    setInitiatingOutreachAppealId(appeal.id);
+    try {
+      const conversation = await initiateAppealOutreachMutation.mutateAsync(
+        appeal.id,
+      );
+      toast.success(
+        `Đã mở hội thoại liên hệ với ${appeal.appellant.fullName}.`,
+      );
+      navigate(
+        `${ROUTES.ADMIN.MESSAGES}?tab=client&conversationId=${encodeURIComponent(conversation.id)}`,
+      );
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể khởi tạo hội thoại liên hệ người khiếu nại lúc này.',
+      );
+    } finally {
+      setInitiatingOutreachAppealId(null);
+    }
   };
 
   const handleCloseAppealHistoryModal = useCallback(() => {
@@ -1028,6 +1058,8 @@ export function useAdminPostsController() {
     evidenceError,
     isRejectingAppeal: rejectAppealMutation.isPending,
     appealHistoryTarget,
+    initiatingOutreachAppealId,
+    isInitiatingAppealOutreach: initiateAppealOutreachMutation.isPending,
     appealHistoryItems,
     appealHistoryTotalItems,
     isAppealHistoryLoading: appealHistoryQuery.isLoading,
@@ -1109,6 +1141,7 @@ export function useAdminPostsController() {
     handleEvidenceTextChange,
     handleConfirmRejectAppeal,
     handleOpenAppealHistoryModal,
+    handleInitiateAppealOutreach,
     handleCloseAppealHistoryModal,
     handleRetryAppealHistory,
     handleLoadMoreAppealHistory,

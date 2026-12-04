@@ -16,6 +16,7 @@ interface AdminSidebarProps {
   pathname: string;
   userEmail?: string;
   userName?: string;
+  pendingSupportCount?: number;
   isCollapsed: boolean;
   isMobileOpen: boolean;
   isLoggingOut: boolean;
@@ -26,8 +27,9 @@ interface AdminSidebarProps {
 const SidebarNavContent: React.FC<{
   pathname: string;
   collapsed: boolean;
+  pendingSupportCount?: number;
   onNavigate?: () => void;
-}> = ({ pathname, collapsed, onNavigate }) => {
+}> = ({ pathname, collapsed, pendingSupportCount = 0, onNavigate }) => {
   return (
     <nav aria-label="Điều hướng quản trị" className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-5">
       {ADMIN_NAV_GROUPS.map((group) => (
@@ -54,12 +56,23 @@ const SidebarNavContent: React.FC<{
               ].join(' ');
 
               if (item.implemented) {
+                const badgeCount =
+                  item.id === 'support' && pendingSupportCount > 0
+                    ? pendingSupportCount
+                    : 0;
+                const badgeLabel =
+                  badgeCount > 99 ? '99+' : String(badgeCount);
+                const collapsedTitle =
+                  badgeCount > 0
+                    ? `${item.label} (${badgeCount} chờ tiếp nhận)`
+                    : item.label;
+
                 return (
                   <li key={item.id}>
                     <Link
                       to={item.path}
                       onClick={onNavigate}
-                      title={collapsed ? item.label : undefined}
+                      title={collapsed ? collapsedTitle : undefined}
                       aria-current={isActive ? 'page' : undefined}
                       className={baseClasses}
                     >
@@ -70,6 +83,22 @@ const SidebarNavContent: React.FC<{
                         />
                         {!collapsed && <span className="truncate">{item.label}</span>}
                       </span>
+                      {!collapsed && badgeCount > 0 && (
+                        <span
+                          aria-label={`${badgeCount} yêu cầu hỗ trợ đang chờ tiếp nhận`}
+                          className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-accent text-on-primary text-[11px] font-bold leading-none inline-flex items-center justify-center tabular-nums"
+                        >
+                          {badgeLabel}
+                        </span>
+                      )}
+                      {collapsed && badgeCount > 0 && (
+                        <span
+                          aria-label={`${badgeCount} yêu cầu hỗ trợ đang chờ tiếp nhận`}
+                          className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-accent text-on-primary text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums ring-2 ring-card"
+                        >
+                          {badgeLabel}
+                        </span>
+                      )}
                     </Link>
                   </li>
                 );
@@ -214,6 +243,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   pathname,
   userEmail,
   userName,
+  pendingSupportCount = 0,
   isCollapsed,
   isMobileOpen,
   isLoggingOut,
@@ -245,7 +275,11 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           )}
         </div>
 
-        <SidebarNavContent pathname={pathname} collapsed={isCollapsed} />
+        <SidebarNavContent
+          pathname={pathname}
+          collapsed={isCollapsed}
+          pendingSupportCount={pendingSupportCount}
+        />
 
         <SidebarAccountFooter
           pathname={pathname}
@@ -296,6 +330,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
             <SidebarNavContent
               pathname={pathname}
               collapsed={false}
+              pendingSupportCount={pendingSupportCount}
               onNavigate={onCloseMobile}
             />
 

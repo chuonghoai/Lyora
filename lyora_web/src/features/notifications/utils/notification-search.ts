@@ -78,6 +78,30 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Thông báo hệ thống",
     searchKeywords: "thong bao he thong co dinh system announcement notice",
   },
+  SUPPORT_REQUEST_CREATED: {
+    labelVi: "Yêu cầu hỗ trợ mới",
+    searchKeywords: "yeu cau ho tro moi support request created client",
+  },
+  SUPPORT_REQUEST_ACCEPTED: {
+    labelVi: "Tiếp nhận yêu cầu hỗ trợ",
+    searchKeywords: "tiep nhan yeu cau ho tro chap nhan support request accepted",
+  },
+  SUPPORT_ADMIN_ADDED: {
+    labelVi: "Thêm quản trị viên hỗ trợ",
+    searchKeywords: "them quan tri vien ho tro support admin added collaborator",
+  },
+  SUPPORT_ADMIN_REMOVED: {
+    labelVi: "Gỡ quản trị viên khỏi hội thoại",
+    searchKeywords: "go xoa quan tri vien hoi thoai support admin removed",
+  },
+  SUPPORT_ADMIN_ASSIGNED: {
+    labelVi: "Phân công hỗ trợ",
+    searchKeywords: "phan cong ho tro support admin assigned duoc them hoi thoai",
+  },
+  SUPPORT_OUTREACH_INITIATED: {
+    labelVi: "Liên hệ hỗ trợ từ quản trị",
+    searchKeywords: "lien he ho tro tu quan tri support outreach initiated admin",
+  },
 };
 
 const USER_RELATED_TYPES = new Set<NotificationKind>([
@@ -98,6 +122,15 @@ const POST_AND_COMMENT_TYPES = new Set<NotificationKind>([
   "COMMENT_REPLIED",
   "COMMENT_REACTED",
   "POST_SHARED",
+]);
+
+const SUPPORT_TYPES = new Set<NotificationKind>([
+  "SUPPORT_REQUEST_CREATED",
+  "SUPPORT_REQUEST_ACCEPTED",
+  "SUPPORT_ADMIN_ADDED",
+  "SUPPORT_ADMIN_REMOVED",
+  "SUPPORT_ADMIN_ASSIGNED",
+  "SUPPORT_OUTREACH_INITIATED",
 ]);
 
 export function normalizeNotificationSearchText(value: string): string {
@@ -209,6 +242,42 @@ export function resolveAdminNotificationRoute(
       };
     }
 
+    if (pathname === "/admin/messages") {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Hội thoại quản trị",
+      };
+    }
+
+    if (pathname === "/admin/support") {
+      if (
+        parsedUrl.searchParams.get("tab") === "conversations" ||
+        parsedUrl.searchParams.has("conversationId")
+      ) {
+        return {
+          targetPath: rawPath,
+          isSystemFixed: false,
+          destinationLabel: "Hội thoại hỗ trợ",
+        };
+      }
+      if (
+        parsedUrl.searchParams.has("requestId") ||
+        rawPath.includes("requestId=")
+      ) {
+        return {
+          targetPath: rawPath,
+          isSystemFixed: false,
+          destinationLabel: "Chi tiết yêu cầu hỗ trợ",
+        };
+      }
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Hỗ trợ người dùng",
+      };
+    }
+
     return {
       targetPath: rawPath,
       isSystemFixed: false,
@@ -266,6 +335,31 @@ export function resolveAdminNotificationRoute(
       targetPath: "/admin/posts",
       isSystemFixed: false,
       destinationLabel: "Quản lý bài viết",
+    };
+  }
+
+  if (SUPPORT_TYPES.has(notification.type) || pathname === "/support") {
+    if (
+      parsedUrl.searchParams.get("tab") === "conversations" ||
+      parsedUrl.searchParams.has("conversationId")
+    ) {
+      return {
+        targetPath: `/admin/support${parsedUrl.search}`,
+        isSystemFixed: false,
+        destinationLabel: "Hội thoại hỗ trợ",
+      };
+    }
+    if (parsedUrl.searchParams.has("requestId")) {
+      return {
+        targetPath: `/admin/support${parsedUrl.search}`,
+        isSystemFixed: false,
+        destinationLabel: "Chi tiết yêu cầu hỗ trợ",
+      };
+    }
+    return {
+      targetPath: "/admin/support",
+      isSystemFixed: false,
+      destinationLabel: "Hỗ trợ người dùng",
     };
   }
 

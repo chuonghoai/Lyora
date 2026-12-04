@@ -1,5 +1,6 @@
 import React from 'react';
 import { Outlet } from 'react-router-dom';
+import { ROUTES } from '@/routes/paths';
 import { useAdminLayoutController } from './admin-layout.controller';
 import { AdminHeader } from './components/AdminHeader';
 import { AdminNotificationsModal } from './components/AdminNotificationsModal';
@@ -7,6 +8,9 @@ import { AdminSidebar } from './components/AdminSidebar';
 
 export const AdminLayout: React.FC = () => {
   const ctrl = useAdminLayoutController();
+  const isMessagesRoute =
+    ctrl.location.pathname === ROUTES.ADMIN.MESSAGES ||
+    ctrl.location.pathname.startsWith(`${ROUTES.ADMIN.MESSAGES}/`);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
@@ -42,6 +46,7 @@ export const AdminLayout: React.FC = () => {
           pathname={ctrl.location.pathname}
           userName={ctrl.user?.fullName}
           userEmail={ctrl.user?.email}
+          pendingSupportCount={ctrl.pendingSupportCount}
           isCollapsed={ctrl.isSidebarCollapsed}
           isMobileOpen={ctrl.isMobileSidebarOpen}
           isLoggingOut={ctrl.isLoggingOut}
@@ -49,8 +54,14 @@ export const AdminLayout: React.FC = () => {
           onLogout={ctrl.handleLogout}
         />
 
-        <main className="flex-1 min-w-0 px-2.5 py-5">
-          <div className="w-full">
+        <main
+          className={
+            isMessagesRoute
+              ? 'flex-1 min-w-0 p-0 overflow-hidden'
+              : 'flex-1 min-w-0 px-2.5 py-5'
+          }
+        >
+          <div className="w-full h-full">
             <Outlet />
           </div>
         </main>

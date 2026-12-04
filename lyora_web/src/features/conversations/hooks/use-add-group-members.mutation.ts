@@ -10,9 +10,10 @@ export function useAddGroupMembersMutation() {
     mutationFn: (payload: AddGroupMembersPayload) =>
       conversationService.addGroupMembers(payload),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
-      queryClient.invalidateQueries({
-        queryKey: conversationKeys.detail(data.id),
+      queryClient.setQueryData(conversationKeys.detail(data.id), data);
+      return queryClient.invalidateQueries({
+        queryKey: conversationKeys.lists(),
+        refetchType: 'all',
       });
     },
   });

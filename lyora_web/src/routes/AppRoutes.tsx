@@ -20,6 +20,9 @@ const ClientPostDetailView = lazy(
 const MessagesPage = lazy(
   () => import('@/ui/client/messages/MessagesPage'),
 );
+const ClientSupportView = lazy(
+  () => import('@/ui/client/support/ClientSupportView'),
+);
 const FriendsView = lazy(
   () => import('@/ui/client/friends/FriendsView'),
 );
@@ -37,6 +40,12 @@ const AdminUserDetailView = lazy(
 );
 const AdminPostsView = lazy(
   () => import('@/ui/admin/posts/AdminPostsView'),
+);
+const AdminSupportView = lazy(
+  () => import('@/ui/admin/support/AdminSupportView'),
+);
+const AdminMessagesView = lazy(
+  () => import('@/ui/admin/messages/AdminMessagesView'),
 );
 const LoginView = lazy(
   () => import('@/ui/auth/login/LoginView'),
@@ -173,6 +182,14 @@ export const router = createBrowserRouter([
             element: <LegacyProfileRedirect />,
           },
           {
+            path: 'support',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <ClientSupportView />
+              </Suspense>
+            ),
+          },
+          {
             path: ':userId',
             element: (
               <Suspense fallback={<PageLoader />}>
@@ -220,6 +237,22 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <AdminPostsView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'support',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminSupportView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'messages',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminMessagesView />
               </Suspense>
             ),
           },

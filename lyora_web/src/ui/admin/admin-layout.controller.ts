@@ -22,6 +22,10 @@ import {
 } from '@/features/notifications';
 import { notificationsKeys } from '@/features/notifications/hooks/notifications.keys';
 import { postKeys } from '@/features/posts';
+import {
+  supportKeys,
+  useAdminSupportPendingCountQuery,
+} from '@/features/support';
 import { ROUTES } from '@/routes/paths';
 import { filterAdminNavItems, type AdminNavItem } from './adminNav';
 
@@ -94,6 +98,9 @@ export function useAdminLayoutController() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const logoutMutation = useLogoutMutation();
   const notificationsQuery = useNotificationsQuery();
+  const supportPendingCountQuery = useAdminSupportPendingCountQuery({
+    enabled: isAuthenticated,
+  });
   const markNotificationReadMutation = useMarkNotificationReadMutation();
   const markAllReadMutation = useMarkAllNotificationsReadMutation();
 
@@ -148,6 +155,7 @@ export function useAdminLayoutController() {
     () => notifications.filter((item) => !item.isRead).length,
     [notifications],
   );
+  const pendingSupportCount = supportPendingCountQuery.data?.pendingCount ?? 0;
 
   const allNotifications = useMemo(
     () => allNotificationsQuery.data?.items ?? [],
@@ -206,6 +214,7 @@ export function useAdminLayoutController() {
         void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
         void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
         void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
+        void queryClient.invalidateQueries({ queryKey: supportKeys.all });
       },
     );
     const unsubscribeUpdated = webSocketService.subscribe(
@@ -366,6 +375,7 @@ export function useAdminLayoutController() {
     searchContainerRef,
     notifications,
     unreadNotificationsCount,
+    pendingSupportCount,
     isNotificationsOpen,
     isLoadingNotifications: notificationsQuery.isLoading,
     isNotificationsError: notificationsQuery.isError,

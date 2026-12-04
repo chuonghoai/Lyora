@@ -54,11 +54,15 @@ export const NewGroupChatModal: React.FC<NewGroupChatModalProps> = ({
     onClose();
   }, [onClose]);
 
-  // Sinh key mới mỗi khi mở modal & hỗ trợ Escape
+  // Sinh idempotency key mới duy nhất khi mở modal
   useEffect(() => {
     if (!isOpen) return;
     setIdempotencyKey(crypto.randomUUID());
+  }, [isOpen]);
 
+  // Hỗ trợ đóng modal bằng Escape khi không đang gửi yêu cầu
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !isCreating) {
         handleResetAndClose();

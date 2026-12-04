@@ -15,6 +15,7 @@ import {
   EyeIcon,
   RotateCcwIcon,
   SearchIcon,
+  SupportHeadsetIcon,
 } from '../components/AdminIcons';
 import { AdminPostVisibilityChip } from '../components/AdminPostVisibilityChip';
 import type { AdminPostsController } from './admin-posts.controller';
@@ -270,6 +271,24 @@ export const AdminPostAppealsTab: React.FC<AdminPostAppealsTabProps> = ({
                       >
                         <EyeIcon className="w-3.5 h-3.5 text-muted" />
                         <span>Xem bài viết</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        isLoading={
+                          controller.initiatingOutreachAppealId === appeal.id
+                        }
+                        disabled={controller.isInitiatingAppealOutreach}
+                        onClick={() =>
+                          void controller.handleInitiateAppealOutreach(appeal)
+                        }
+                        className="h-8 px-2.5 py-1 text-xs gap-1.5"
+                      >
+                        {controller.initiatingOutreachAppealId !== appeal.id && (
+                          <SupportHeadsetIcon className="w-3.5 h-3.5 text-primary" />
+                        )}
+                        <span>Liên hệ người khiếu nại</span>
                       </Button>
 
                       {totalCount > 1 && (

@@ -69,6 +69,18 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
     'khieu nai bai viet gui khieu nai cho duyet post appeal submitted review',
   [NotificationType.POST_APPEAL_REJECTED]:
     'tu choi khieu nai bai viet giu nguyen an post appeal rejected denied',
+  [NotificationType.SUPPORT_REQUEST_CREATED]:
+    'yeu cau ho tro moi tao phieu ho tro nguoi dung support request created ticket',
+  [NotificationType.SUPPORT_REQUEST_ACCEPTED]:
+    'yeu cau ho tro duoc tiep nhan quan tri vien support request accepted assigned',
+  [NotificationType.SUPPORT_ADMIN_ADDED]:
+    'them quan tri vien ho tro hoi thoai support admin added collaborator conversation',
+  [NotificationType.SUPPORT_ADMIN_REMOVED]:
+    'xoa go quan tri vien khoi hoi thoai ho tro support admin removed collaborator',
+  [NotificationType.SUPPORT_ADMIN_ASSIGNED]:
+    'duoc phan cong tham gia ho tro hoi thoai support admin assigned collaborator',
+  [NotificationType.SUPPORT_OUTREACH_INITIATED]:
+    'quan tri vien chu dong lien he trao doi khieu nai support outreach initiated appeal',
 };
 
 function normalizeSearchText(input: string): string {
@@ -108,6 +120,21 @@ export interface CreatePostInteractionNoticeParams {
     | NotificationType.COMMENT_REPLIED
     | NotificationType.COMMENT_REACTED
     | NotificationType.POST_SHARED;
+  title: string;
+  description: string;
+  targetPath?: string | null;
+}
+
+export interface CreateSupportNoticeParams {
+  recipientId: string;
+  actorId: string;
+  type:
+    | NotificationType.SUPPORT_REQUEST_CREATED
+    | NotificationType.SUPPORT_REQUEST_ACCEPTED
+    | NotificationType.SUPPORT_ADMIN_ADDED
+    | NotificationType.SUPPORT_ADMIN_REMOVED
+    | NotificationType.SUPPORT_ADMIN_ASSIGNED
+    | NotificationType.SUPPORT_OUTREACH_INITIATED;
   title: string;
   description: string;
   targetPath?: string | null;
@@ -187,6 +214,19 @@ export class NotificationsService {
       title: params.title.slice(0, 255),
       description: params.description.slice(0, 500),
       targetPath: null,
+    });
+  }
+
+  async createSupportNotice(
+    params: CreateSupportNoticeParams,
+  ): Promise<NotificationResponse> {
+    return this.createAndEmit({
+      recipientId: params.recipientId,
+      actorId: params.actorId,
+      type: params.type,
+      title: params.title.slice(0, 255),
+      description: params.description.slice(0, 500),
+      targetPath: params.targetPath ?? null,
     });
   }
 

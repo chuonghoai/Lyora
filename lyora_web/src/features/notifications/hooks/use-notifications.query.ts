@@ -110,7 +110,7 @@ export function useNotificationsQuery() {
   return useQuery({
     queryKey: notificationsKeys.mine(),
     queryFn: () => notificationsService.getMine(),
-    staleTime: 5_000,
+    staleTime: 60_000,
   });
 }
 
@@ -122,7 +122,7 @@ export function useNotificationsListQuery(
     queryKey: notificationsKeys.list(params),
     queryFn: () => notificationsService.getPaginated(params),
     placeholderData: keepPreviousData,
-    staleTime: 5_000,
+    staleTime: 60_000,
     enabled: options?.enabled ?? true,
   });
 }

@@ -515,6 +515,23 @@ export const ClientLayout: React.FC = () => {
               )}
             </div>
 
+            {/* Header Support Button (Desktop) */}
+            <button
+              type="button"
+              onClick={controller.handleNavigateSupport}
+              title="Liên hệ hỗ trợ"
+              aria-label="Liên hệ hỗ trợ"
+              aria-current={controller.isSupportRoute ? "page" : undefined}
+              className={`hidden md:inline-flex items-center gap-1.5 h-9 px-2.5 xl:px-3 rounded-full border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                controller.isSupportRoute
+                  ? "border-primary bg-secondary text-primary-active"
+                  : "border-border bg-background text-foreground hover:border-secondary-strong hover:bg-secondary/40 hover:text-primary"
+              }`}
+            >
+              <HelpCircleIcon className="w-4 h-4 shrink-0" />
+              <span className="sr-only xl:not-sr-only">Liên hệ hỗ trợ</span>
+            </button>
+
             {/* Header Message Button */}
             <button
               type="button"
@@ -680,6 +697,31 @@ export const ClientLayout: React.FC = () => {
                               />
                             </span>
                             <span>Tin nhắn</span>
+                          </span>
+                          <ChevronRightIcon className="w-4 h-4 text-muted" />
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={controller.handleNavigateSupport}
+                          className={`group w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors cursor-pointer min-h-[44px] ${
+                            controller.isSupportRoute
+                              ? "bg-secondary/60 text-primary font-semibold"
+                              : "text-foreground hover:bg-background"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <span className="inline-flex h-8 w-8 items-center justify-center bg-transparent border-0 shrink-0">
+                              <HelpCircleIcon
+                                className={`w-5 h-5 ${ICON_SCALE_ANIMATION} ${
+                                  controller.isSupportRoute
+                                    ? "text-primary"
+                                    : "text-foreground group-hover:text-primary group-focus-visible:text-primary"
+                                }`}
+                              />
+                            </span>
+                            <span>Liên hệ hỗ trợ</span>
                           </span>
                           <ChevronRightIcon className="w-4 h-4 text-muted" />
                         </button>
@@ -936,6 +978,16 @@ export const ClientLayout: React.FC = () => {
                           Bạn có thể quản lý quyền riêng tư bài viết ngay trong trình soạn thảo, cập nhật thông tin tại Trang cá nhân hoặc liên hệ quản trị viên khi cần trợ giúp.
                         </p>
                       </div>
+
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={controller.handleNavigateSupport}
+                        className="w-full text-xs"
+                      >
+                        <HelpCircleIcon className="w-4 h-4 mr-1.5" />
+                        Liên hệ hỗ trợ
+                      </Button>
                     </div>
                   )}
                 </div>
