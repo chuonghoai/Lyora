@@ -21,6 +21,7 @@ import { CreateSupportRequestDto } from './dto/create-support-request.dto';
 import { SearchAdminsQueryDto } from './dto/search-admins-query.dto';
 import { SupportConversationsQueryDto } from './dto/support-conversations-query.dto';
 import { SupportRequestsQueryDto } from './dto/support-requests-query.dto';
+import { TransferAdminGroupOwnerDto } from './dto/transfer-admin-group-owner.dto';
 import { UpdateAdminGroupSubjectDto } from './dto/update-admin-group-subject.dto';
 import { UpdateSupportRequestStatusDto } from './dto/update-support-request-status.dto';
 import { SupportConversationMember } from './entities/support-conversation-member.entity';
@@ -72,6 +73,22 @@ const ALLOWED_STATUS_TRANSITIONS: Record<
   ],
   [SupportRequestStatus.CLOSED]: [],
 };
+
+const SUPPORT_REQUEST_STATUS_VI: Record<SupportRequestStatus, string> = {
+  [SupportRequestStatus.PENDING]: 'Chờ tiếp nhận',
+  [SupportRequestStatus.IN_PROGRESS]: 'Đang xử lý',
+  [SupportRequestStatus.RESOLVED]: 'Đã giải quyết',
+  [SupportRequestStatus.CLOSED]: 'Đã đóng',
+};
+
+function formatAdminActorLabel(fullName?: string | null): string {
+  const trimmed = fullName?.trim() || '';
+  if (!trimmed) return 'Quản trị viên';
+  if (/^quản trị viên\b/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `Quản trị viên ${trimmed}`;
+}
 
 function toCount(value: string | number | undefined): number {
   if (typeof value === 'number') return value;
@@ -493,7 +510,7 @@ export class SupportService {
             conversationId: targetConv.id,
             actorId: adminUser.id,
             action: SupportHistoryAction.ACCEPTED,
-            detail: `Quản trị viên ${adminEntity.fullName} đã tiếp nhận yêu cầu hỗ trợ`,
+            detail: `${formatAdminActorLabel(adminEntity.fullName)} đã tiếp nhận yêu cầu hỗ trợ`,
             metadata: {
               primaryAdminId: adminUser.id,
             },
@@ -524,7 +541,7 @@ export class SupportService {
       actorId: adminUser.id,
       type: NotificationType.SUPPORT_REQUEST_ACCEPTED,
       title: 'Yêu cầu hỗ trợ đã được tiếp nhận',
-      description: `Quản trị viên ${adminEntity.fullName} đã tiếp nhận yêu cầu "${acceptedResult.updatedRequest.title}".`,
+      description: `${formatAdminActorLabel(adminEntity.fullName)} đã tiếp nhận yêu cầu "${acceptedResult.updatedRequest.title}".`,
       targetPath: `/messages?tab=support&conversationId=${acceptedResult.conversationId}`,
     });
 
@@ -588,7 +605,7 @@ export class SupportService {
         const allowedNext = ALLOWED_STATUS_TRANSITIONS[request.status] ?? [];
         if (!allowedNext.includes(dto.status)) {
           throw new BadRequestException(
-            `Không thể chuyển trạng thái từ ${request.status} sang ${dto.status}`,
+            `Không thể chuyển trạng thái từ "${SUPPORT_REQUEST_STATUS_VI[request.status]}" sang "${SUPPORT_REQUEST_STATUS_VI[dto.status]}"`,
           );
         }
 
@@ -607,6 +624,8 @@ export class SupportService {
         const savedRequest = await requestRepo.save(request);
 
         const noteSuffix = dto.note?.trim() ? ` (${dto.note.trim()})` : '';
+        const prevStatusLabel = SUPPORT_REQUEST_STATUS_VI[previousStatus];
+        const nextStatusLabel = SUPPORT_REQUEST_STATUS_VI[dto.status];
         await historyRepo.save(
           historyRepo.create({
             requestId: savedRequest.id,
@@ -614,7 +633,7 @@ export class SupportService {
             actorId: adminUser.id,
             action: SupportHistoryAction.STATUS_CHANGED,
             detail:
-              `Quản trị viên ${adminEntity.fullName} đã chuyển trạng thái từ ${previousStatus} sang ${dto.status}${noteSuffix}`.slice(
+              `${formatAdminActorLabel(adminEntity.fullName)} đã chuyển trạng thái từ "${prevStatusLabel}" sang "${nextStatusLabel}"${noteSuffix}`.slice(
                 0,
                 500,
               ),
@@ -980,7 +999,7 @@ export class SupportService {
             conversationId: conversation.id,
             actorId: adminUser.id,
             action: SupportHistoryAction.ADMIN_ADDED,
-            detail: `Quản trị viên ${currentAdmin.fullName} đã thêm ${targetAdmin.fullName} vào hội thoại hỗ trợ`,
+            detail: `${formatAdminActorLabel(currentAdmin.fullName)} đã thêm ${targetAdmin.fullName} vào hội thoại`,
             metadata: {
               addedAdminId: targetAdmin.id,
               primaryAdminId: conversation.primaryAdminId,
@@ -1016,7 +1035,7 @@ export class SupportService {
           actorId: adminUser.id,
           type: NotificationType.SUPPORT_ADMIN_ADDED,
           title: 'Có thêm quản trị viên tham gia hỗ trợ',
-          description: `Quản trị viên ${targetAdmin.fullName} đã được thêm vào hội thoại "${updatedConversation.subject}".`,
+          description: `${formatAdminActorLabel(targetAdmin.fullName)} đã được thêm vào hội thoại "${updatedConversation.subject}".`,
           targetPath: `/messages?tab=support&conversationId=${updatedConversation.id}`,
         }),
       );
@@ -1108,7 +1127,7 @@ export class SupportService {
             conversationId: conversation.id,
             actorId: adminUser.id,
             action: SupportHistoryAction.ADMIN_REMOVED,
-            detail: `Quản trị viên ${currentAdmin.fullName} đã xóa ${targetDisplayName} khỏi hội thoại`,
+            detail: `${formatAdminActorLabel(currentAdmin.fullName)} đã xóa ${targetDisplayName} khỏi hội thoại`,
             metadata: {
               removedAdminId: targetAdminId,
               primaryAdminId: conversation.primaryAdminId,
@@ -1143,9 +1162,9 @@ export class SupportService {
     const uniqueTargetIds = [...new Set(dto.memberIds)].filter(
       (id) => id !== adminUser.id,
     );
-    if (uniqueTargetIds.length === 0) {
+    if (uniqueTargetIds.length < 2) {
       throw new BadRequestException(
-        'Vui lòng chọn ít nhất 1 quản trị viên khác để tạo nhóm',
+        'Nhóm quản trị cần tối thiểu 3 thành viên (bạn và ít nhất 2 quản trị viên khác)',
       );
     }
 
@@ -1179,6 +1198,7 @@ export class SupportService {
           convRepo.create({
             type: SupportConversationType.ADMIN_GROUP,
             subject,
+            avatarUrl: null,
             status: SupportConversationStatus.ACTIVE,
             clientId: null,
             relatedEntityType: null,
@@ -1285,8 +1305,36 @@ export class SupportService {
 
       const nextSubject = dto.subject.trim().slice(0, 120);
       const previousSubject = conversation.subject;
+      const previousAvatarUrl = conversation.avatarUrl ?? null;
       conversation.subject = nextSubject;
+
+      let avatarChanged = false;
+      if (dto.avatarUrl !== undefined) {
+        const nextAvatar = dto.avatarUrl
+          ? dto.avatarUrl.trim().slice(0, 500)
+          : null;
+        avatarChanged = nextAvatar !== previousAvatarUrl;
+        conversation.avatarUrl = nextAvatar;
+      }
+
       const saved = await convRepo.save(conversation);
+      const subjectChanged = previousSubject !== nextSubject;
+      const detailParts: string[] = [];
+      if (subjectChanged) {
+        detailParts.push(
+          `đã đổi tên nhóm từ "${previousSubject}" thành "${nextSubject}"`,
+        );
+      }
+      if (avatarChanged) {
+        detailParts.push(
+          saved.avatarUrl
+            ? 'đã cập nhật ảnh đại diện nhóm'
+            : 'đã gỡ ảnh đại diện nhóm',
+        );
+      }
+      if (detailParts.length === 0) {
+        detailParts.push(`đã cập nhật thông tin nhóm "${nextSubject}"`);
+      }
 
       await historyRepo.save(
         historyRepo.create({
@@ -1294,10 +1342,11 @@ export class SupportService {
           conversationId: saved.id,
           actorId: adminUser.id,
           action: SupportHistoryAction.ADMIN_GROUP_UPDATED,
-          detail: `${currentAdmin.fullName} đã đổi tên nhóm từ "${previousSubject}" thành "${nextSubject}"`,
+          detail: `${currentAdmin.fullName} ${detailParts.join(' và ')}`,
           metadata: {
             previousSubject,
             nextSubject,
+            avatarUrl: saved.avatarUrl ?? null,
           },
         }),
       );
@@ -1306,6 +1355,182 @@ export class SupportService {
     });
 
     return this.buildConversationDetail(updatedConv);
+  }
+
+  async transferAdminGroupOwnership(
+    adminUser: AuthenticatedUser,
+    conversationId: string,
+    dto: TransferAdminGroupOwnerDto,
+  ): Promise<SupportConversationDetailResponse> {
+    const currentAdmin = await this.requireActiveAdmin(adminUser.id);
+
+    if (dto.newOwnerId === adminUser.id) {
+      throw new BadRequestException(
+        'Bạn hiện đã là trưởng nhóm của cuộc hội thoại này',
+      );
+    }
+
+    const targetAdmin = await this.userRepository.findOne({
+      where: { id: dto.newOwnerId },
+    });
+    if (
+      !targetAdmin ||
+      targetAdmin.role !== UserRole.ADMIN ||
+      !targetAdmin.isActive
+    ) {
+      throw new BadRequestException(
+        'Chỉ có thể trao quyền trưởng nhóm cho quản trị viên đang hoạt động',
+      );
+    }
+
+    const updatedConv = await this.dataSource.transaction(async (manager) => {
+      const convRepo = manager.getRepository(SupportConversation);
+      const memberRepo = manager.getRepository(SupportConversationMember);
+      const historyRepo = manager.getRepository(SupportRequestHistory);
+
+      const conversation = await convRepo.findOne({
+        where: { id: conversationId },
+      });
+      if (!conversation) {
+        throw new NotFoundException('Không tìm thấy hội thoại nhóm quản trị');
+      }
+      if (conversation.type !== SupportConversationType.ADMIN_GROUP) {
+        throw new BadRequestException(
+          'Chỉ hỗ trợ trao quyền trưởng nhóm cho hội thoại nhóm quản trị',
+        );
+      }
+      if (conversation.primaryAdminId !== adminUser.id) {
+        throw new ForbiddenException(
+          'Chỉ trưởng nhóm mới có quyền trao quyền trưởng nhóm',
+        );
+      }
+
+      const [callerMembership, targetMembership] = await Promise.all([
+        memberRepo.findOne({
+          where: {
+            conversationId: conversation.id,
+            userId: adminUser.id,
+            isActive: true,
+          },
+        }),
+        memberRepo.findOne({
+          where: {
+            conversationId: conversation.id,
+            userId: dto.newOwnerId,
+            isActive: true,
+          },
+        }),
+      ]);
+
+      if (!callerMembership) {
+        throw new ForbiddenException(
+          'Bạn không phải thành viên của nhóm quản trị này',
+        );
+      }
+      if (!targetMembership) {
+        throw new NotFoundException(
+          'Quản trị viên được chọn hiện không phải thành viên hoạt động của nhóm',
+        );
+      }
+
+      callerMembership.memberRole =
+        SupportConversationMemberRole.ADMIN_COLLABORATOR;
+      targetMembership.memberRole = SupportConversationMemberRole.PRIMARY_ADMIN;
+      await memberRepo.save([callerMembership, targetMembership]);
+
+      conversation.primaryAdminId = dto.newOwnerId;
+      const saved = await convRepo.save(conversation);
+
+      await historyRepo.save(
+        historyRepo.create({
+          requestId: null,
+          conversationId: saved.id,
+          actorId: adminUser.id,
+          action: SupportHistoryAction.ADMIN_GROUP_OWNER_TRANSFERRED,
+          detail: `${currentAdmin.fullName} đã trao quyền trưởng nhóm cho ${targetAdmin.fullName}`,
+          metadata: {
+            previousOwnerId: adminUser.id,
+            newOwnerId: dto.newOwnerId,
+          },
+        }),
+      );
+
+      return saved;
+    });
+
+    await this.notificationsService.createSupportNotice({
+      recipientId: targetAdmin.id,
+      actorId: adminUser.id,
+      type: NotificationType.SUPPORT_ADMIN_ASSIGNED,
+      title: `Bạn trở thành trưởng nhóm "${updatedConv.subject}"`,
+      description: `${currentAdmin.fullName} đã trao quyền trưởng nhóm cho bạn.`,
+      targetPath: `/admin/messages?tab=admin&conversationId=${updatedConv.id}`,
+    });
+
+    return this.buildConversationDetail(updatedConv);
+  }
+
+  async dissolveAdminGroupConversation(
+    adminUser: AuthenticatedUser,
+    conversationId: string,
+  ): Promise<{ conversationId: string; dissolved: boolean }> {
+    const currentAdmin = await this.requireActiveAdmin(adminUser.id);
+
+    await this.dataSource.transaction(async (manager) => {
+      const convRepo = manager.getRepository(SupportConversation);
+      const memberRepo = manager.getRepository(SupportConversationMember);
+      const historyRepo = manager.getRepository(SupportRequestHistory);
+
+      const conversation = await convRepo.findOne({
+        where: { id: conversationId },
+      });
+      if (!conversation) {
+        throw new NotFoundException('Không tìm thấy hội thoại nhóm quản trị');
+      }
+      if (conversation.type !== SupportConversationType.ADMIN_GROUP) {
+        throw new BadRequestException(
+          'Chỉ hỗ trợ xóa đối với hội thoại nhóm quản trị',
+        );
+      }
+      if (conversation.primaryAdminId !== adminUser.id) {
+        throw new ForbiddenException(
+          'Chỉ trưởng nhóm mới có quyền xóa nhóm quản trị',
+        );
+      }
+
+      const now = new Date();
+      const activeMembers = await memberRepo.find({
+        where: { conversationId: conversation.id, isActive: true },
+      });
+      if (activeMembers.length > 0) {
+        for (const member of activeMembers) {
+          member.isActive = false;
+          member.leftAt = now;
+        }
+        await memberRepo.save(activeMembers);
+      }
+
+      conversation.status = SupportConversationStatus.CLOSED;
+      conversation.closedAt = now;
+      await convRepo.save(conversation);
+
+      await historyRepo.save(
+        historyRepo.create({
+          requestId: null,
+          conversationId: conversation.id,
+          actorId: adminUser.id,
+          action: SupportHistoryAction.ADMIN_GROUP_DISSOLVED,
+          detail: `${currentAdmin.fullName} đã xóa nhóm quản trị "${conversation.subject}"`,
+          metadata: {
+            dissolvedBy: adminUser.id,
+          },
+        }),
+      );
+
+      await convRepo.softDelete(conversation.id);
+    });
+
+    return { conversationId, dissolved: true };
   }
 
   async leaveAdminGroupConversation(
@@ -1947,6 +2172,7 @@ export class SupportService {
         id: conv.id,
         type: conv.type,
         subject: conv.subject,
+        avatarUrl: conv.avatarUrl ?? null,
         status: conv.status,
         clientId: conv.clientId ?? null,
         relatedEntityType: conv.relatedEntityType ?? null,

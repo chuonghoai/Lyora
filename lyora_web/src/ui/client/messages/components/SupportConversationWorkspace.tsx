@@ -106,12 +106,6 @@ export const SupportConversationWorkspace: React.FC<
                 {initial}
               </div>
             )}
-            {conversation.primaryAdmin?.isOnline && (
-              <span
-                title="Đang trực tuyến"
-                className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-success ring-2 ring-card"
-              />
-            )}
           </div>
 
           <div className="min-w-0">

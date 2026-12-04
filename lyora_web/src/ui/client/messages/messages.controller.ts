@@ -169,12 +169,18 @@ export function useMessagesController() {
   }, []);
 
   // Select social conversation
-  const handleSelectConversation = useCallback((id: string) => {
-    setSelectedConversationId(id);
-    setSelectedSupportConversationId(null);
-    setActiveView('detail');
-    setComposerText('');
-  }, []);
+  const handleSelectConversation = useCallback(
+    (id: string) => {
+      setSelectedConversationId(id);
+      setSelectedSupportConversationId(null);
+      setActiveView('detail');
+      setComposerText('');
+      if (id === selectedConversationId && activeConversationQuery.isError) {
+        void activeConversationQuery.refetch();
+      }
+    },
+    [selectedConversationId, activeConversationQuery],
+  );
 
   // Select support conversation
   const handleSelectSupportConversation = useCallback((id: string) => {
@@ -250,8 +256,12 @@ export function useMessagesController() {
           idempotencyKey,
         });
         toast.success(`Đã tạo nhóm "${group.title}" thành công!`);
-        setSelectedConversationId(group.id);
+        if (filterType === 'DIRECT' || filterType === 'SUPPORT') {
+          setFilterType('ALL');
+        }
+        setSearchQuery('');
         setSelectedSupportConversationId(null);
+        setSelectedConversationId(group.id);
         setActiveView('detail');
         setIsNewGroupModalOpen(false);
       } catch (error: unknown) {
@@ -265,7 +275,7 @@ export function useMessagesController() {
         throw error;
       }
     },
-    [createGroupMutation],
+    [createGroupMutation, filterType],
   );
 
   // Danh sách tin nhắn cho cuộc hội thoại đang chọn (Rỗng cho đến khi Messaging Core được triển khai)

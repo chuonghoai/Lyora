@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppImage, formatDateTime } from '@/core';
 import {
+  formatSupportHistoryDetail,
   getSupportConversationStatusLabel,
   getSupportConversationTypeLabel,
   getSupportHistoryActionLabel,
@@ -248,7 +249,7 @@ export const SupportHistoryTimeline: React.FC<{
                 </span>
               </div>
               <p className="text-xs text-foreground leading-relaxed">
-                {item.detail}
+                {formatSupportHistoryDetail(item.detail)}
               </p>
               {item.actor && (
                 <p className="text-[11px] text-muted">

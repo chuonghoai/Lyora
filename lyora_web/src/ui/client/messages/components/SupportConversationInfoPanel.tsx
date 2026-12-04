@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AppImage, formatDateTime, formatRelativeTime } from '@/core';
 import {
+  formatSupportHistoryDetail,
   getSupportCategoryLabel,
   getSupportConversationStatusLabel,
   getSupportConversationTypeLabel,
@@ -276,7 +277,7 @@ export const SupportConversationInfoPanel: React.FC<
                     </span>
                   </div>
                   <p className="text-xs text-muted leading-relaxed">
-                    {item.detail}
+                    {formatSupportHistoryDetail(item.detail)}
                   </p>
                 </li>
               ))}

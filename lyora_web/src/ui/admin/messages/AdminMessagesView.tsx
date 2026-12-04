@@ -4,6 +4,7 @@ import {
   CloseIcon,
   MessageSquareIcon,
   SupportHeadsetIcon,
+  TrashIcon,
 } from '../components/AdminIcons';
 import { AdminDialog } from '../posts/AdminDialog';
 import { AdminSearchPickerModal } from '../support/AdminSearchPickerModal';
@@ -12,6 +13,7 @@ import { AdminConversationSidebar } from './AdminConversationSidebar';
 import { AdminConversationWorkspace } from './AdminConversationWorkspace';
 import { CreateAdminGroupModal } from './CreateAdminGroupModal';
 import { RenameAdminGroupModal } from './RenameAdminGroupModal';
+import { TransferAdminGroupOwnerModal } from './TransferAdminGroupOwnerModal';
 import { useAdminMessagesController } from './admin-messages.controller';
 
 export const AdminMessagesView: React.FC = () => {
@@ -133,11 +135,24 @@ export const AdminMessagesView: React.FC = () => {
       <RenameAdminGroupModal
         isOpen={ctrl.isRenameGroupModalOpen}
         subject={ctrl.renameSubject}
+        avatarPreviewUrl={ctrl.avatarPreviewUrl}
         errorMessage={ctrl.renameError}
         isSubmitting={ctrl.isRenamingGroup}
         onSubjectChange={ctrl.handleRenameSubjectChange}
+        onSelectAvatarFile={ctrl.handleSelectGroupAvatarFile}
+        onRemoveAvatar={ctrl.handleRemoveGroupAvatar}
         onSubmit={(e) => void ctrl.handleSubmitRenameGroup(e)}
         onClose={ctrl.handleCloseRenameGroupModal}
+      />
+
+      <TransferAdminGroupOwnerModal
+        isOpen={ctrl.isTransferOwnerModalOpen}
+        members={ctrl.eligibleTransferMembers}
+        selectedAdminId={ctrl.transferTargetAdminId}
+        isSubmitting={ctrl.isTransferringOwner}
+        onSelectAdmin={ctrl.handleSelectTransferTarget}
+        onConfirm={() => void ctrl.handleConfirmTransferOwner()}
+        onClose={ctrl.handleCloseTransferOwnerModal}
       />
 
       {/* Confirm Remove Collaborator / Group Member */}
@@ -260,6 +275,72 @@ export const AdminMessagesView: React.FC = () => {
               className="h-9 px-3.5 text-xs"
             >
               Rời nhóm
+            </Button>
+          </footer>
+        </div>
+      </AdminDialog>
+
+      {/* Confirm Dissolve Admin Group */}
+      <AdminDialog
+        open={ctrl.isDissolveGroupConfirmOpen}
+        onClose={ctrl.handleCancelDissolveGroupConfirm}
+        labelledBy="admin-messages-dissolve-group-title"
+        maxWidthClassName="max-w-md"
+        disableDismiss={ctrl.isDissolvingGroup}
+      >
+        <div className="rounded-2xl bg-card overflow-hidden">
+          <header className="flex items-center justify-between border-b border-border px-5 py-4">
+            <div className="flex items-center gap-2">
+              <TrashIcon className="w-4 h-4 text-error" />
+              <h2
+                id="admin-messages-dissolve-group-title"
+                className="text-base font-semibold text-foreground"
+              >
+                Xóa nhóm quản trị
+              </h2>
+            </div>
+            <button
+              type="button"
+              disabled={ctrl.isDissolvingGroup}
+              onClick={ctrl.handleCancelDissolveGroupConfirm}
+              aria-label="Đóng hộp thoại xác nhận xóa nhóm"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted hover:bg-background hover:text-foreground cursor-pointer"
+            >
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          </header>
+
+          <div className="p-5 space-y-2">
+            <p className="text-sm text-foreground leading-relaxed">
+              Bạn có chắc chắn muốn xóa nhóm{' '}
+              <strong>
+                {ctrl.activeConversation?.subject || 'quản trị này'}
+              </strong>{' '}
+              không?
+            </p>
+            <p className="text-xs text-muted leading-relaxed">
+              Toàn bộ thành viên sẽ không còn thấy nhóm này trong danh sách hội thoại và hành động này không thể hoàn tác.
+            </p>
+          </div>
+
+          <footer className="flex items-center justify-end gap-2.5 border-t border-border px-5 py-3.5 bg-background/40">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={ctrl.isDissolvingGroup}
+              onClick={ctrl.handleCancelDissolveGroupConfirm}
+              className="h-9 px-3.5 text-xs"
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              isLoading={ctrl.isDissolvingGroup}
+              onClick={() => void ctrl.handleConfirmDissolveGroup()}
+              className="h-9 px-3.5 text-xs"
+            >
+              Xác nhận xóa nhóm
             </Button>
           </footer>
         </div>

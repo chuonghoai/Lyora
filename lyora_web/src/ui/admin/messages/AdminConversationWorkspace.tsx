@@ -1,14 +1,20 @@
-import React, { useEffect, useRef } from 'react';
-import { AppImage, ErrorState } from '@/core';
+import React, { useEffect, useRef, useState } from 'react';
+import { AppImage, ErrorState, useClickOutside } from '@/core';
 import { getSupportConversationTypeLabel } from '@/features/support';
 import {
   ChevronLeftIcon,
+  CrownIcon,
+  EditIcon,
   ImageIcon,
   InfoIcon,
   LockIcon,
+  LogoutIcon,
   MessageSquareIcon,
   PaperclipIcon,
   SendIcon,
+  SettingsIcon,
+  TrashIcon,
+  UserPlusIcon,
   UsersIcon,
   VideoIcon,
 } from '../components/AdminIcons';
@@ -22,7 +28,28 @@ export const AdminConversationWorkspace: React.FC<
   AdminConversationWorkspaceProps
 > = ({ controller }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const conversation = controller.activeConversation;
+
+  useClickOutside(settingsRef, () => {
+    if (isSettingsOpen) setIsSettingsOpen(false);
+  });
+
+  useEffect(() => {
+    setIsSettingsOpen(false);
+  }, [conversation?.id]);
+
+  useEffect(() => {
+    if (!isSettingsOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSettingsOpen]);
 
   useEffect(() => {
     if (!textareaRef.current) return;
@@ -98,7 +125,7 @@ export const AdminConversationWorkspace: React.FC<
     ? (conversation.client?.avatarUrl ?? null)
     : isDirectAdmin
       ? (peerAdmin?.avatarUrl ?? null)
-      : null;
+      : (conversation.avatarUrl ?? null);
 
   const isPeerOnline = isClientConversation
     ? Boolean(conversation.client?.isOnline)
@@ -180,21 +207,127 @@ export const AdminConversationWorkspace: React.FC<
           </div>
         </div>
 
-        {/* Top-right Detail Button */}
-        <button
-          type="button"
-          onClick={controller.handleToggleDetailPanel}
-          aria-expanded={controller.isDetailPanelOpen}
-          aria-label="Chi tiết"
-          className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-            controller.isDetailPanelOpen
-              ? 'border-primary bg-secondary text-primary-active'
-              : 'border-border bg-card text-foreground hover:bg-background hover:text-primary'
-          }`}
-        >
-          <InfoIcon className="w-4 h-4" />
-          <span className="hidden sm:inline">Chi tiết</span>
-        </button>
+        {/* Top-right Action Buttons */}
+        <div className="flex items-center gap-2 shrink-0">
+          {isGroup && (
+            <div ref={settingsRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen((prev) => !prev)}
+                aria-haspopup="menu"
+                aria-expanded={isSettingsOpen}
+                aria-label="Cài đặt nhóm"
+                title="Cài đặt nhóm"
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  isSettingsOpen
+                    ? 'border-primary bg-secondary text-primary-active'
+                    : 'border-border bg-card text-foreground hover:bg-background hover:text-primary'
+                }`}
+              >
+                <SettingsIcon className="w-4 h-4" />
+              </button>
+
+              {isSettingsOpen && (
+                <div
+                  role="menu"
+                  aria-label="Tùy chọn nhóm quản trị"
+                  className="absolute right-0 top-full z-30 mt-1.5 w-56 rounded-xl border border-border bg-card p-1.5 shadow-lg"
+                >
+                  {conversation.status === 'ACTIVE' && !conversation.isLocked && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsSettingsOpen(false);
+                        controller.handleOpenAddMemberModal(conversation.id);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-background hover:text-primary transition-colors cursor-pointer"
+                    >
+                      <UserPlusIcon className="w-4 h-4 text-primary shrink-0" />
+                      <span>Thêm Admin</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsSettingsOpen(false);
+                      controller.handleOpenRenameGroupModal(
+                        conversation.subject,
+                        conversation.avatarUrl,
+                      );
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-background hover:text-primary transition-colors cursor-pointer"
+                  >
+                    <EditIcon className="w-4 h-4 text-primary shrink-0" />
+                    <span>Đổi tên nhóm</span>
+                  </button>
+
+                  {controller.isPrimaryAdminOfActive && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsSettingsOpen(false);
+                        controller.handleOpenTransferOwnerModal();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-background hover:text-primary transition-colors cursor-pointer"
+                    >
+                      <CrownIcon className="w-4 h-4 text-primary shrink-0" />
+                      <span>Trao quyền trưởng nhóm</span>
+                    </button>
+                  )}
+
+                  <div className="my-1 border-t border-border" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsSettingsOpen(false);
+                      controller.handleOpenLeaveGroupConfirm();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-background hover:text-error transition-colors cursor-pointer"
+                  >
+                    <LogoutIcon className="w-4 h-4 text-muted shrink-0" />
+                    <span>Rời nhóm</span>
+                  </button>
+
+                  {controller.isPrimaryAdminOfActive && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsSettingsOpen(false);
+                        controller.handleOpenDissolveGroupConfirm();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-error hover:bg-error/10 transition-colors cursor-pointer"
+                    >
+                      <TrashIcon className="w-4 h-4 shrink-0" />
+                      <span>Xóa nhóm</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={controller.handleToggleDetailPanel}
+            aria-expanded={controller.isDetailPanelOpen}
+            aria-label="Chi tiết"
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              controller.isDetailPanelOpen
+                ? 'border-primary bg-secondary text-primary-active'
+                : 'border-border bg-card text-foreground hover:bg-background hover:text-primary'
+            }`}
+          >
+            <InfoIcon className="w-4 h-4" />
+            <span className="hidden sm:inline">Chi tiết</span>
+          </button>
+        </div>
       </header>
 
       {/* Lock Banner if locked */}

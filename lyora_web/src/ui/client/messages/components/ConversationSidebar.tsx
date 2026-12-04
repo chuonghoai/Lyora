@@ -282,13 +282,6 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
                         {initial}
                       </div>
                     )}
-
-                    {adminUser?.isOnline && (
-                      <span
-                        className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-success ring-2 ring-card"
-                        title="Đang hoạt động"
-                      />
-                    )}
                   </div>
 
                   <div className="flex-1 min-w-0">

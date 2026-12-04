@@ -26,3 +26,4 @@ export * from './messages/AdminConversationWorkspace';
 export * from './messages/AdminConversationDetailPanel';
 export * from './messages/CreateAdminGroupModal';
 export * from './messages/RenameAdminGroupModal';
+export * from './messages/TransferAdminGroupOwnerModal';

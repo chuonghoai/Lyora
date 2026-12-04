@@ -10,9 +10,10 @@ export function useUpdateGroupTitleMutation() {
     mutationFn: (payload: UpdateGroupTitlePayload) =>
       conversationService.updateGroupTitle(payload),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
-      queryClient.invalidateQueries({
-        queryKey: conversationKeys.detail(data.id),
+      queryClient.setQueryData(conversationKeys.detail(data.id), data);
+      return queryClient.invalidateQueries({
+        queryKey: conversationKeys.lists(),
+        refetchType: 'all',
       });
     },
   });

@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PostAppeal } from '../posts/entities/post-appeal.entity';
 import { User } from '../users/entities/user.entity';
+import { UsersModule } from '../users/users.module';
 import { AdminSupportController } from './admin-support.controller';
 import { ClientSupportController } from './client-support.controller';
 import { SupportConversationMember } from './entities/support-conversation-member.entity';
@@ -22,6 +23,7 @@ import { SupportService } from './support.service';
       PostAppeal,
     ]),
     NotificationsModule,
+    UsersModule,
   ],
   controllers: [ClientSupportController, AdminSupportController],
   providers: [SupportService],

@@ -159,6 +159,7 @@ describe('SupportService', () => {
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({ affected: 1 }),
+      softDelete: jest.fn().mockResolvedValue({ affected: 1 }),
       createQueryBuilder: jest.fn(() => makeQueryBuilderMock()),
     };
 
@@ -1023,7 +1024,17 @@ describe('SupportService', () => {
       );
     });
 
-    it('tạo nhóm ADMIN_GROUP chỉ với các admin hoạt động và chặn tạo nhóm có client', async () => {
+    it('tạo nhóm ADMIN_GROUP chỉ với các admin hoạt động, tối thiểu 2 thành viên khác và chặn tạo nhóm có client', async () => {
+      // Reject fewer than 2 other admins (total < 3)
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+
+      await expect(
+        service.createAdminGroupConversation(adminA, {
+          subject: 'Nhóm 2 người',
+          memberIds: [adminB.id],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
       // Reject client in memberIds
       userRepo.findOne.mockResolvedValueOnce(adminAEntity);
       userRepo.find.mockResolvedValueOnce([adminBEntity, clientEntity]);
@@ -1134,6 +1145,165 @@ describe('SupportService', () => {
           primaryAdminId: adminB.id,
         }),
       );
+    });
+
+    it('hỗ trợ cập nhật avatar nhóm, trao quyền trưởng nhóm và xóa nhóm cho trưởng nhóm', async () => {
+      // Update group subject + avatar
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm cũ',
+        avatarUrl: null,
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      supportMemberRepo.findOne.mockResolvedValueOnce({
+        id: 'mem-a',
+        conversationId: 'conv-group-1',
+        userId: adminA.id,
+        isActive: true,
+      });
+      supportConvRepo.save.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm mới',
+        avatarUrl: '/uploads/profiles/group-1.webp',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      const updated = await service.updateAdminGroupSubject(
+        adminA,
+        'conv-group-1',
+        { subject: 'Nhóm mới', avatarUrl: '/uploads/profiles/group-1.webp' },
+      );
+      expect(updated.avatarUrl).toBe('/uploads/profiles/group-1.webp');
+
+      // Non-owner cannot transfer ownership
+      userRepo.findOne
+        .mockResolvedValueOnce(adminBEntity)
+        .mockResolvedValueOnce(adminCEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm mới',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+      });
+
+      await expect(
+        service.transferAdminGroupOwnership(adminB, 'conv-group-1', {
+          newOwnerId: adminC.id,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Owner transfers ownership to adminB
+      userRepo.findOne
+        .mockResolvedValueOnce(adminAEntity)
+        .mockResolvedValueOnce(adminBEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm mới',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+      });
+      supportMemberRepo.findOne
+        .mockResolvedValueOnce({
+          id: 'mem-a',
+          conversationId: 'conv-group-1',
+          userId: adminA.id,
+          memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
+          isActive: true,
+        })
+        .mockResolvedValueOnce({
+          id: 'mem-b',
+          conversationId: 'conv-group-1',
+          userId: adminB.id,
+          memberRole: SupportConversationMemberRole.ADMIN_COLLABORATOR,
+          isActive: true,
+        });
+      supportConvRepo.save.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm mới',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminB.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      const transferred = await service.transferAdminGroupOwnership(
+        adminA,
+        'conv-group-1',
+        { newOwnerId: adminB.id },
+      );
+      expect(transferred.primaryAdminId).toBe(adminB.id);
+      expect(supportMemberRepo.save).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'mem-a',
+            memberRole: SupportConversationMemberRole.ADMIN_COLLABORATOR,
+          }),
+          expect.objectContaining({
+            id: 'mem-b',
+            memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
+          }),
+        ]),
+      );
+
+      // Non-owner cannot dissolve group
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm mới',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminB.id,
+      });
+
+      await expect(
+        service.dissolveAdminGroupConversation(adminA, 'conv-group-1'),
+      ).rejects.toThrow(ForbiddenException);
+
+      // New owner (adminB) dissolves group
+      userRepo.findOne.mockResolvedValueOnce(adminBEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-group-1',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm mới',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminB.id,
+      });
+      supportMemberRepo.find.mockResolvedValueOnce([
+        {
+          id: 'mem-a',
+          conversationId: 'conv-group-1',
+          userId: adminA.id,
+          isActive: true,
+        },
+        {
+          id: 'mem-b',
+          conversationId: 'conv-group-1',
+          userId: adminB.id,
+          isActive: true,
+        },
+      ]);
+
+      const dissolved = await service.dissolveAdminGroupConversation(
+        adminB,
+        'conv-group-1',
+      );
+      expect(dissolved).toEqual({
+        conversationId: 'conv-group-1',
+        dissolved: true,
+      });
+      expect(supportConvRepo.softDelete).toHaveBeenCalledWith('conv-group-1');
     });
   });
 

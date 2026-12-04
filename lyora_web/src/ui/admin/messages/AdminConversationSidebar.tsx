@@ -48,7 +48,7 @@ function getConversationDisplayMeta(
     return {
       title: conv.subject,
       subtitle: `Nhóm Admin · ${activeCount} thành viên`,
-      avatarUrl: null,
+      avatarUrl: conv.avatarUrl ?? null,
       isOnline: false,
       isGroup: true,
     };

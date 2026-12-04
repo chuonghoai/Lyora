@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AppImage, formatDateTime, formatRelativeTime } from '@/core';
 import {
+  formatSupportHistoryDetail,
   getSupportCategoryLabel,
   getSupportConversationTypeLabel,
   getSupportHistoryActionLabel,
@@ -14,7 +15,6 @@ import {
   HistoryIcon,
   ImageIcon,
   LockIcon,
-  LogoutIcon,
   SupportHeadsetIcon,
   UserMinusIcon,
   UserPlusIcon,
@@ -68,7 +68,7 @@ export const AdminConversationDetailPanel: React.FC<
     ? (conversation.client?.avatarUrl ?? null)
     : isDirectAdmin
       ? (peerAdmin?.avatarUrl ?? null)
-      : null;
+      : (conversation.avatarUrl ?? null);
 
   const initial = displayName.charAt(0).toUpperCase() || 'L';
 
@@ -120,9 +120,31 @@ export const AdminConversationDetailPanel: React.FC<
           )}
 
           <div className="space-y-1 min-w-0 w-full">
-            <h4 className="text-base font-bold text-foreground truncate">
-              {displayName}
-            </h4>
+            {isGroup ? (
+              <div className="flex items-center justify-center gap-1.5 min-w-0">
+                <h4 className="text-base font-bold text-foreground truncate">
+                  {displayName}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() =>
+                    controller.handleOpenRenameGroupModal(
+                      conversation.subject,
+                      conversation.avatarUrl,
+                    )
+                  }
+                  aria-label="Sửa tên và ảnh đại diện nhóm"
+                  title="Sửa tên và ảnh đại diện nhóm"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-background hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <EditIcon className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <h4 className="text-base font-bold text-foreground truncate">
+                {displayName}
+              </h4>
+            )}
             {displayEmail ? (
               <p className="text-xs text-muted truncate">{displayEmail}</p>
             ) : (
@@ -143,44 +165,19 @@ export const AdminConversationDetailPanel: React.FC<
             )}
           </div>
 
-          {/* Context Actions */}
-          {(canAddAdmin || isGroup) && (
+          {/* Context Actions (Client support only; group actions live in Workspace Settings menu) */}
+          {isClientConversation && canAddAdmin && (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2 w-full">
-              {canAddAdmin && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    controller.handleOpenAddMemberModal(conversation.id)
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-secondary-strong hover:text-primary transition-colors cursor-pointer"
-                >
-                  <UserPlusIcon className="w-3.5 h-3.5 text-primary" />
-                  <span>Thêm Admin</span>
-                </button>
-              )}
-
-              {isGroup && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      controller.handleOpenRenameGroupModal(conversation.subject)
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-secondary-strong hover:text-primary transition-colors cursor-pointer"
-                  >
-                    <EditIcon className="w-3.5 h-3.5 text-primary" />
-                    <span>Đổi tên nhóm</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={controller.handleOpenLeaveGroupConfirm}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-error/30 bg-background px-2.5 py-1.5 text-xs font-semibold text-error hover:bg-error/10 transition-colors cursor-pointer"
-                  >
-                    <LogoutIcon className="w-3.5 h-3.5" />
-                    <span>Rời nhóm</span>
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() =>
+                  controller.handleOpenAddMemberModal(conversation.id)
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-secondary-strong hover:text-primary transition-colors cursor-pointer"
+              >
+                <UserPlusIcon className="w-3.5 h-3.5 text-primary" />
+                <span>Thêm Admin</span>
+              </button>
             </div>
           )}
         </section>
@@ -321,63 +318,77 @@ export const AdminConversationDetailPanel: React.FC<
           )}
         </section>
 
-        {/* Members Section */}
-        <section aria-label="Thành viên hội thoại" className="p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h5 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              <UsersIcon className="w-3.5 h-3.5 text-primary" />
-              <span>Thành viên</span>
-            </h5>
-            <span className="text-xs text-muted tabular-nums">
-              {activeMembers.length} thành viên
-            </span>
-          </div>
+        {/* Members Section (hidden for Admin 1-1 direct conversations) */}
+        {!isDirectAdmin && (
+          <section aria-label="Thành viên hội thoại" className="p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h5 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+                <UsersIcon className="w-3.5 h-3.5 text-primary" />
+                <span>{isGroup ? 'Thành viên nhóm' : 'Thành viên'}</span>
+              </h5>
+              <span className="text-xs text-muted tabular-nums">
+                {activeMembers.length} thành viên
+              </span>
+            </div>
 
-          <ul className="space-y-2">
-            {activeMembers.map((member) => {
-              const canRemove =
-                controller.isPrimaryAdminOfActive &&
-                conversation.type !== 'ADMIN_DIRECT' &&
-                member.memberRole === 'ADMIN_COLLABORATOR';
+            <ul className="space-y-2">
+              {activeMembers.map((member) => {
+                const canRemove =
+                  controller.isPrimaryAdminOfActive &&
+                  member.memberRole === 'ADMIN_COLLABORATOR';
 
-              return (
-                <li
-                  key={member.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/40 p-2.5"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <SupportUserAvatar
-                      user={member.user}
-                      fallbackLabel={getSupportMemberRoleLabel(member.memberRole)}
-                      sizeClassName="h-8 w-8"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-foreground truncate">
-                        {member.user?.fullName || 'Tài khoản hệ thống'}
-                      </p>
-                      <p className="text-[11px] text-muted truncate">
-                        {getSupportMemberRoleLabel(member.memberRole)}
-                      </p>
+                const roleLabel = isGroup
+                  ? member.memberRole === 'PRIMARY_ADMIN'
+                    ? 'Trưởng nhóm'
+                    : 'Thành viên'
+                  : getSupportMemberRoleLabel(member.memberRole);
+
+                const isSelf = member.userId === controller.currentUserId;
+
+                return (
+                  <li
+                    key={member.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/40 p-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <SupportUserAvatar
+                        user={member.user}
+                        fallbackLabel={roleLabel}
+                        sizeClassName="h-8 w-8"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-foreground truncate">
+                          {member.user?.fullName || 'Tài khoản hệ thống'}
+                          {isSelf && (
+                            <span className="ml-1 text-[11px] font-medium text-primary">
+                              (Bạn)
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-muted truncate">
+                          {roleLabel}
+                        </p>
+                      </div>
                     </div>
-                  </div>
 
-                  {canRemove && (
-                    <button
-                      type="button"
-                      onClick={() => controller.handleRequestRemoveMember(member)}
-                      title={`Xóa ${member.user?.fullName || 'quản trị viên'}`}
-                      aria-label={`Xóa ${member.user?.fullName || 'quản trị viên'}`}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-error/30 bg-card px-2 py-1 text-[11px] font-semibold text-error hover:bg-error/10 transition-colors cursor-pointer"
-                    >
-                      <UserMinusIcon className="w-3 h-3" />
-                      <span>Xóa</span>
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+                    {canRemove && (
+                      <button
+                        type="button"
+                        onClick={() => controller.handleRequestRemoveMember(member)}
+                        title={`Xóa ${member.user?.fullName || 'quản trị viên'}`}
+                        aria-label={`Xóa ${member.user?.fullName || 'quản trị viên'}`}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-error/30 bg-card px-2 py-1 text-[11px] font-semibold text-error hover:bg-error/10 transition-colors cursor-pointer"
+                      >
+                        <UserMinusIcon className="w-3 h-3" />
+                        <span>Xóa</span>
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         {/* History Timeline */}
         <section aria-label="Lịch sử hội thoại" className="p-4 space-y-3">
@@ -409,7 +420,7 @@ export const AdminConversationDetailPanel: React.FC<
                     </span>
                   </div>
                   <p className="text-xs text-muted leading-relaxed">
-                    {item.detail}
+                    {formatSupportHistoryDetail(item.detail)}
                   </p>
                 </li>
               ))}

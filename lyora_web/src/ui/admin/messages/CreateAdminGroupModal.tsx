@@ -81,7 +81,7 @@ export const CreateAdminGroupModal: React.FC<CreateAdminGroupModalProps> = ({
               Tạo nhóm hội thoại quản trị
             </h2>
             <p className="text-xs text-muted leading-relaxed">
-              Chỉ được phép tạo nhóm với các tài khoản Quản trị viên (không hỗ trợ thêm người dùng Client).
+              Nhóm nội bộ Admin cần tối thiểu 3 thành viên (bạn và ít nhất 2 quản trị viên khác). Không hỗ trợ thêm Client.
             </p>
           </div>
           <button
@@ -124,8 +124,12 @@ export const CreateAdminGroupModal: React.FC<CreateAdminGroupModalProps> = ({
               >
                 Chọn quản trị viên tham gia <span className="text-error">*</span>
               </label>
-              <span className="text-xs font-medium text-primary tabular-nums">
-                Đã chọn {selectedMemberIds.length} quản trị viên
+              <span
+                className={`text-xs font-medium tabular-nums ${
+                  selectedMemberIds.length >= 2 ? 'text-primary' : 'text-muted'
+                }`}
+              >
+                Tối thiểu 2 quản trị viên (đã chọn {selectedMemberIds.length})
               </span>
             </div>
 
@@ -251,6 +255,11 @@ export const CreateAdminGroupModal: React.FC<CreateAdminGroupModalProps> = ({
           <Button
             type="submit"
             variant="primary"
+            disabled={
+              isSubmitting ||
+              subject.trim().length < 2 ||
+              selectedMemberIds.length < 2
+            }
             isLoading={isSubmitting}
             className="h-9 px-4 text-xs"
           >

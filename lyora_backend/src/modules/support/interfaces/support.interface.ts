@@ -69,6 +69,7 @@ export interface SupportConversationSummaryResponse {
   id: string;
   type: SupportConversationType;
   subject: string;
+  avatarUrl: string | null;
   status: SupportConversationStatus;
   clientId: string | null;
   relatedEntityType: SupportRelatedEntityType | null;

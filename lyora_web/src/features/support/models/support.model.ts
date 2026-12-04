@@ -74,7 +74,7 @@ export const createAdminGroupSchema = z.object({
     .max(120, 'Tên nhóm hội thoại tối đa 120 ký tự'),
   memberIds: z
     .array(z.string().uuid('Mã quản trị viên không hợp lệ'))
-    .min(1, 'Vui lòng chọn ít nhất 1 quản trị viên khác')
+    .min(2, 'Vui lòng chọn ít nhất 2 quản trị viên khác (tổng tối thiểu 3 thành viên)')
     .max(50, 'Chỉ có thể thêm tối đa 50 quản trị viên khi tạo nhóm'),
 });
 
@@ -138,9 +138,23 @@ export const SUPPORT_HISTORY_ACTION_LABELS: Record<SupportHistoryAction, string>
   ADMIN_GROUP_CREATED: 'Tạo nhóm quản trị',
   ADMIN_GROUP_UPDATED: 'Đổi tên nhóm quản trị',
   ADMIN_GROUP_MEMBER_LEFT: 'Rời nhóm quản trị',
+  ADMIN_GROUP_OWNER_TRANSFERRED: 'Trao quyền trưởng nhóm',
+  ADMIN_GROUP_DISSOLVED: 'Xóa nhóm quản trị',
   CONVERSATION_LOCKED: 'Khóa hội thoại hỗ trợ',
   CONVERSATION_UNLOCKED: 'Mở khóa hội thoại hỗ trợ',
 };
+
+export function formatSupportHistoryDetail(detail: string): string {
+  return detail
+    .replace(
+      /^Quản trị viên\s+(Quản\s*Trị\s*Viên\b)/i,
+      '$1',
+    )
+    .replace(/\bPENDING\b/g, SUPPORT_REQUEST_STATUS_LABELS.PENDING)
+    .replace(/\bIN_PROGRESS\b/g, SUPPORT_REQUEST_STATUS_LABELS.IN_PROGRESS)
+    .replace(/\bRESOLVED\b/g, SUPPORT_REQUEST_STATUS_LABELS.RESOLVED)
+    .replace(/\bCLOSED\b/g, SUPPORT_REQUEST_STATUS_LABELS.CLOSED);
+}
 
 export function getSupportCategoryLabel(category: SupportRequestCategory): string {
   return SUPPORT_CATEGORY_LABELS[category] ?? category;

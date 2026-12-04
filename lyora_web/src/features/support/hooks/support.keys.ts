@@ -39,9 +39,11 @@ export const supportKeys = {
     [...supportKeys.clientRequests(), 'detail', id] as const,
   clientConversations: () =>
     [...supportKeys.client(), 'conversations'] as const,
+  clientConversationLists: () =>
+    [...supportKeys.clientConversations(), 'list'] as const,
   clientConversationList: (params: ClientSupportConversationsQueryParams = {}) =>
     [
-      ...supportKeys.clientConversations(),
+      ...supportKeys.clientConversationLists(),
       normalizeQueryParams(params),
     ] as const,
   clientConversationDetail: (id: string) =>
@@ -54,9 +56,11 @@ export const supportKeys = {
   adminRequestDetail: (id: string) =>
     [...supportKeys.adminRequests(), 'detail', id] as const,
   adminConversations: () => [...supportKeys.admin(), 'conversations'] as const,
+  adminConversationLists: () =>
+    [...supportKeys.adminConversations(), 'list'] as const,
   adminConversationList: (params: AdminSupportConversationsQueryParams = {}) =>
     [
-      ...supportKeys.adminConversations(),
+      ...supportKeys.adminConversationLists(),
       normalizeQueryParams(params),
     ] as const,
   adminConversationDetail: (id: string) =>

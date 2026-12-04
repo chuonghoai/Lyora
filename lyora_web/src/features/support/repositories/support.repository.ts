@@ -14,6 +14,7 @@ import type {
   CreateAdminDirectConversationPayload,
   CreateAdminGroupConversationPayload,
   CreateSupportRequestPayload,
+  DissolveAdminGroupResponse,
   LeaveAdminGroupResponse,
   SupportConversationDetail,
   SupportConversationMember,
@@ -22,6 +23,7 @@ import type {
   SupportRequestItem,
   SupportRequestStatus,
   SupportUserSummary,
+  UploadAdminGroupAvatarResponse,
 } from '../types/support.types';
 
 export type PaginatedSupportApiResponse<T> = Omit<ApiResponse<T[]>, 'meta'> & {
@@ -178,6 +180,21 @@ export class SupportRepository {
     );
   }
 
+  uploadAdminGroupAvatar(
+    file: File,
+  ): Promise<ApiResponse<UploadAdminGroupAvatarResponse>> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiClient.post<
+      ApiResponse<UploadAdminGroupAvatarResponse>,
+      ApiResponse<UploadAdminGroupAvatarResponse>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/group-avatar`,
+      formData,
+      { headers: { 'Content-Type': undefined } },
+    );
+  }
+
   createAdminGroupConversation(
     payload: CreateAdminGroupConversationPayload,
   ): Promise<ApiResponse<SupportConversationDetail>> {
@@ -193,13 +210,29 @@ export class SupportRepository {
   updateAdminGroupSubject(
     conversationId: string,
     subject: string,
+    avatarUrl?: string | null,
   ): Promise<ApiResponse<SupportConversationDetail>> {
+    const payload =
+      avatarUrl !== undefined ? { subject, avatarUrl } : { subject };
     return apiClient.patch<
       ApiResponse<SupportConversationDetail>,
       ApiResponse<SupportConversationDetail>
     >(
       `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/${encodeURIComponent(conversationId)}/subject`,
-      { subject },
+      payload,
+    );
+  }
+
+  transferAdminGroupOwner(
+    conversationId: string,
+    newOwnerId: string,
+  ): Promise<ApiResponse<SupportConversationDetail>> {
+    return apiClient.post<
+      ApiResponse<SupportConversationDetail>,
+      ApiResponse<SupportConversationDetail>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/${encodeURIComponent(conversationId)}/transfer-owner`,
+      { newOwnerId },
     );
   }
 
@@ -211,6 +244,17 @@ export class SupportRepository {
       ApiResponse<LeaveAdminGroupResponse>
     >(
       `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/${encodeURIComponent(conversationId)}/leave`,
+    );
+  }
+
+  dissolveAdminGroupConversation(
+    conversationId: string,
+  ): Promise<ApiResponse<DissolveAdminGroupResponse>> {
+    return apiClient.delete<
+      ApiResponse<DissolveAdminGroupResponse>,
+      ApiResponse<DissolveAdminGroupResponse>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/${encodeURIComponent(conversationId)}`,
     );
   }
 

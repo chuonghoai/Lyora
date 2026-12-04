@@ -17,49 +17,183 @@ import type {
   CreateAdminDirectConversationPayload,
   CreateAdminGroupConversationPayload,
   CreateSupportRequestPayload,
+  PaginatedSupportResult,
   RemoveSupportMemberPayload,
   SupportConversationDetail,
+  SupportConversationSummary,
   SupportRequestDetail,
+  TransferAdminGroupOwnerPayload,
   UpdateAdminGroupSubjectPayload,
   UpdateSupportRequestStatusPayload,
 } from '../types/support.types';
 import { supportKeys } from './support.keys';
 
 const SUPPORT_CACHE_STALE_TIME_MS = 2 * 60 * 1000;
+const SUPPORT_CONVERSATIONS_LIST_STALE_TIME_MS = 30 * 1000;
 const SUPPORT_ADMINS_STALE_TIME_MS = 5 * 60 * 1000;
 const SUPPORT_PENDING_COUNT_STALE_TIME_MS = 60 * 1000;
+
+function toConversationSummary(
+  detail: SupportConversationDetail,
+): SupportConversationSummary {
+  return {
+    id: detail.id,
+    type: detail.type,
+    subject: detail.subject,
+    avatarUrl: detail.avatarUrl ?? null,
+    status: detail.status,
+    clientId: detail.clientId,
+    relatedEntityType: detail.relatedEntityType,
+    relatedEntityId: detail.relatedEntityId,
+    createdBy: detail.createdBy,
+    primaryAdminId: detail.primaryAdminId,
+    closedAt: detail.closedAt,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
+    client: detail.client,
+    primaryAdmin: detail.primaryAdmin,
+    members: detail.members,
+    requestId: detail.requestId,
+    activeRequestCount: detail.activeRequestCount,
+    totalRequestCount: detail.totalRequestCount,
+    canSendMessage: detail.canSendMessage,
+    isLocked: detail.isLocked,
+    lockReason: detail.lockReason,
+  };
+}
+
+function upsertAdminConversationInListCaches(
+  queryClient: QueryClient,
+  detail: SupportConversationDetail,
+): void {
+  const summary = toConversationSummary(detail);
+  const targetAudience =
+    detail.type === 'ADMIN_DIRECT' || detail.type === 'ADMIN_GROUP'
+      ? 'ADMIN'
+      : 'CLIENT';
+
+  const entries = queryClient.getQueriesData<
+    PaginatedSupportResult<SupportConversationSummary>
+  >({
+    queryKey: supportKeys.adminConversationLists(),
+  });
+
+  for (const [queryKey, oldData] of entries) {
+    if (!oldData) continue;
+    const params =
+      (queryKey[queryKey.length - 1] as Record<string, unknown> | undefined) ??
+      {};
+
+    if (params.audience && params.audience !== targetAudience) {
+      continue;
+    }
+    if (params.type && params.type !== detail.type) {
+      continue;
+    }
+    if (params.status && params.status !== detail.status) {
+      continue;
+    }
+    if (typeof params.search === 'string' && params.search.trim().length > 0) {
+      continue;
+    }
+
+    const exists = oldData.items.some((item) => item.id === summary.id);
+    const nextItems = [
+      summary,
+      ...oldData.items.filter((item) => item.id !== summary.id),
+    ];
+
+    queryClient.setQueryData<PaginatedSupportResult<SupportConversationSummary>>(
+      queryKey,
+      {
+        items: nextItems,
+        meta: exists
+          ? oldData.meta
+          : {
+              ...oldData.meta,
+              totalItems: oldData.meta.totalItems + 1,
+            },
+      },
+    );
+  }
+}
+
+function removeAdminConversationFromListCaches(
+  queryClient: QueryClient,
+  conversationId: string,
+): void {
+  const entries = queryClient.getQueriesData<
+    PaginatedSupportResult<SupportConversationSummary>
+  >({
+    queryKey: supportKeys.adminConversationLists(),
+  });
+
+  for (const [queryKey, oldData] of entries) {
+    if (!oldData) continue;
+    const hadItem = oldData.items.some((item) => item.id === conversationId);
+    if (!hadItem) continue;
+
+    queryClient.setQueryData<PaginatedSupportResult<SupportConversationSummary>>(
+      queryKey,
+      {
+        items: oldData.items.filter((item) => item.id !== conversationId),
+        meta: {
+          ...oldData.meta,
+          totalItems: Math.max(0, oldData.meta.totalItems - 1),
+        },
+      },
+    );
+  }
+}
 
 function primeAdminRequestCaches(
   queryClient: QueryClient,
   data: SupportRequestDetail,
-): void {
+): Promise<unknown> {
   queryClient.setQueryData(supportKeys.adminRequestDetail(data.id), data);
-  void queryClient.invalidateQueries({ queryKey: supportKeys.adminRequests() });
-  void queryClient.invalidateQueries({
-    queryKey: supportKeys.adminPendingCount(),
-  });
-  void queryClient.invalidateQueries({
-    queryKey: supportKeys.adminConversations(),
-  });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: supportKeys.adminRequests() }),
+    queryClient.invalidateQueries({
+      queryKey: supportKeys.adminPendingCount(),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: supportKeys.adminConversationLists(),
+      refetchType: 'all',
+    }),
+    ...(data.conversationId
+      ? [
+          queryClient.invalidateQueries({
+            queryKey: supportKeys.adminConversationDetail(data.conversationId),
+          }),
+        ]
+      : []),
+  ]);
 }
 
 function primeAdminConversationCaches(
   queryClient: QueryClient,
   data: SupportConversationDetail,
-): void {
+): Promise<unknown> {
   queryClient.setQueryData(supportKeys.adminConversationDetail(data.id), data);
   queryClient.setQueryData(
     supportKeys.adminConversationMembers(data.id),
     data.members,
   );
-  void queryClient.invalidateQueries({
-    queryKey: supportKeys.adminConversations(),
-  });
-  if (data.requestId) {
-    void queryClient.invalidateQueries({
-      queryKey: supportKeys.adminRequests(),
-    });
-  }
+  upsertAdminConversationInListCaches(queryClient, data);
+
+  return Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: supportKeys.adminConversationLists(),
+      refetchType: 'all',
+    }),
+    ...(data.requestId
+      ? [
+          queryClient.invalidateQueries({
+            queryKey: supportKeys.adminRequests(),
+          }),
+        ]
+      : []),
+  ]);
 }
 
 export function useClientSupportRequestsQuery(
@@ -95,8 +229,7 @@ export function useClientSupportConversationsQuery(
   return useQuery({
     queryKey: supportKeys.clientConversationList(params),
     queryFn: () => supportService.getClientConversations(params),
-    placeholderData: keepPreviousData,
-    staleTime: SUPPORT_CACHE_STALE_TIME_MS,
+    staleTime: SUPPORT_CONVERSATIONS_LIST_STALE_TIME_MS,
     enabled: options?.enabled ?? true,
   });
 }
@@ -121,7 +254,7 @@ export function useCreateSupportRequestMutation() {
       supportService.createRequest(payload),
     onSuccess: (data) => {
       queryClient.setQueryData(supportKeys.clientRequestDetail(data.id), data);
-      void queryClient.invalidateQueries({
+      return queryClient.invalidateQueries({
         queryKey: supportKeys.clientRequests(),
       });
     },
@@ -170,9 +303,7 @@ export function useAcceptSupportRequestMutation() {
   return useMutation({
     mutationFn: (requestId: string) =>
       supportService.acceptSupportRequest(requestId),
-    onSuccess: (data) => {
-      primeAdminRequestCaches(queryClient, data);
-    },
+    onSuccess: (data) => primeAdminRequestCaches(queryClient, data),
   });
 }
 
@@ -181,9 +312,7 @@ export function useUpdateSupportRequestStatusMutation() {
   return useMutation({
     mutationFn: ({ requestId, status, note }: UpdateSupportRequestStatusPayload) =>
       supportService.updateSupportRequestStatus(requestId, status, note),
-    onSuccess: (data) => {
-      primeAdminRequestCaches(queryClient, data);
-    },
+    onSuccess: (data) => primeAdminRequestCaches(queryClient, data),
   });
 }
 
@@ -207,8 +336,7 @@ export function useAdminSupportConversationsQuery(
   return useQuery({
     queryKey: supportKeys.adminConversationList(params),
     queryFn: () => supportService.getAdminConversations(params),
-    placeholderData: keepPreviousData,
-    staleTime: SUPPORT_CACHE_STALE_TIME_MS,
+    staleTime: SUPPORT_CONVERSATIONS_LIST_STALE_TIME_MS,
     enabled: options?.enabled ?? true,
   });
 }
@@ -244,9 +372,13 @@ export function useCreateAdminDirectConversationMutation() {
   return useMutation({
     mutationFn: (payload: CreateAdminDirectConversationPayload) =>
       supportService.createOrGetAdminDirectConversation(payload),
-    onSuccess: (data) => {
-      primeAdminConversationCaches(queryClient, data);
-    },
+    onSuccess: (data) => primeAdminConversationCaches(queryClient, data),
+  });
+}
+
+export function useUploadAdminGroupAvatarMutation() {
+  return useMutation({
+    mutationFn: (file: File) => supportService.uploadAdminGroupAvatar(file),
   });
 }
 
@@ -255,20 +387,32 @@ export function useCreateAdminGroupConversationMutation() {
   return useMutation({
     mutationFn: (payload: CreateAdminGroupConversationPayload) =>
       supportService.createAdminGroupConversation(payload),
-    onSuccess: (data) => {
-      primeAdminConversationCaches(queryClient, data);
-    },
+    onSuccess: (data) => primeAdminConversationCaches(queryClient, data),
   });
 }
 
 export function useUpdateAdminGroupSubjectMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ conversationId, subject }: UpdateAdminGroupSubjectPayload) =>
-      supportService.updateAdminGroupSubject(conversationId, subject),
-    onSuccess: (data) => {
-      primeAdminConversationCaches(queryClient, data);
-    },
+    mutationFn: ({
+      conversationId,
+      subject,
+      avatarUrl,
+    }: UpdateAdminGroupSubjectPayload) =>
+      supportService.updateAdminGroupSubject(conversationId, subject, avatarUrl),
+    onSuccess: (data) => primeAdminConversationCaches(queryClient, data),
+  });
+}
+
+export function useTransferAdminGroupOwnerMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      conversationId,
+      newOwnerId,
+    }: TransferAdminGroupOwnerPayload) =>
+      supportService.transferAdminGroupOwner(conversationId, newOwnerId),
+    onSuccess: (data) => primeAdminConversationCaches(queryClient, data),
   });
 }
 
@@ -278,11 +422,31 @@ export function useLeaveAdminGroupConversationMutation() {
     mutationFn: (conversationId: string) =>
       supportService.leaveAdminGroupConversation(conversationId),
     onSuccess: (_, conversationId) => {
+      removeAdminConversationFromListCaches(queryClient, conversationId);
       queryClient.removeQueries({
         queryKey: supportKeys.adminConversationDetail(conversationId),
       });
-      void queryClient.invalidateQueries({
-        queryKey: supportKeys.adminConversations(),
+      return queryClient.invalidateQueries({
+        queryKey: supportKeys.adminConversationLists(),
+        refetchType: 'all',
+      });
+    },
+  });
+}
+
+export function useDissolveAdminGroupConversationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (conversationId: string) =>
+      supportService.dissolveAdminGroupConversation(conversationId),
+    onSuccess: (_, conversationId) => {
+      removeAdminConversationFromListCaches(queryClient, conversationId);
+      queryClient.removeQueries({
+        queryKey: supportKeys.adminConversationDetail(conversationId),
+      });
+      return queryClient.invalidateQueries({
+        queryKey: supportKeys.adminConversationLists(),
+        refetchType: 'all',
       });
     },
   });
@@ -293,9 +457,7 @@ export function useAddSupportCollaboratorMutation() {
   return useMutation({
     mutationFn: ({ conversationId, adminId }: AddSupportMemberPayload) =>
       supportService.addAdminCollaborator(conversationId, adminId),
-    onSuccess: (data) => {
-      primeAdminConversationCaches(queryClient, data);
-    },
+    onSuccess: (data) => primeAdminConversationCaches(queryClient, data),
   });
 }
 
@@ -304,12 +466,13 @@ export function useRemoveSupportCollaboratorMutation() {
   return useMutation({
     mutationFn: ({ conversationId, adminId }: RemoveSupportMemberPayload) =>
       supportService.removeAdminCollaborator(conversationId, adminId),
-    onSuccess: (data) => {
-      primeAdminConversationCaches(queryClient, data);
-      void queryClient.invalidateQueries({
-        queryKey: supportKeys.adminRequests(),
-      });
-    },
+    onSuccess: (data) =>
+      Promise.all([
+        primeAdminConversationCaches(queryClient, data),
+        queryClient.invalidateQueries({
+          queryKey: supportKeys.adminRequests(),
+        }),
+      ]),
   });
 }
 
@@ -318,9 +481,7 @@ export function useInitiatePostAppealOutreachMutation() {
   return useMutation({
     mutationFn: (appealId: string) =>
       supportService.initiatePostAppealOutreach(appealId),
-    onSuccess: (data) => {
-      primeAdminConversationCaches(queryClient, data);
-    },
+    onSuccess: (data) => primeAdminConversationCaches(queryClient, data),
   });
 }
 
@@ -354,7 +515,7 @@ export function useSupportCacheActions() {
         queryClient.prefetchQuery({
           queryKey: supportKeys.adminConversationList(params),
           queryFn: () => supportService.getAdminConversations(params),
-          staleTime: SUPPORT_CACHE_STALE_TIME_MS,
+          staleTime: SUPPORT_CONVERSATIONS_LIST_STALE_TIME_MS,
         }),
       prefetchClientRequestDetail: (id: string) => {
         const normalizedId = id.trim();
@@ -381,7 +542,7 @@ export function useSupportCacheActions() {
         queryClient.prefetchQuery({
           queryKey: supportKeys.clientConversationList(params),
           queryFn: () => supportService.getClientConversations(params),
-          staleTime: SUPPORT_CACHE_STALE_TIME_MS,
+          staleTime: SUPPORT_CONVERSATIONS_LIST_STALE_TIME_MS,
         }),
       invalidateAdminSupport: () =>
         queryClient.invalidateQueries({

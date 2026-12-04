@@ -14,6 +14,7 @@ import type {
   CreateAdminDirectConversationPayload,
   CreateAdminGroupConversationPayload,
   CreateSupportRequestPayload,
+  DissolveAdminGroupResponse,
   LeaveAdminGroupResponse,
   PaginatedSupportResult,
   SupportConversationDetail,
@@ -23,6 +24,7 @@ import type {
   SupportRequestItem,
   SupportRequestStatus,
   SupportUserSummary,
+  UploadAdminGroupAvatarResponse,
 } from '../types/support.types';
 
 function unwrapPaginatedSupportResponse<T>(
@@ -151,6 +153,13 @@ export class SupportService {
     return response.data;
   }
 
+  async uploadAdminGroupAvatar(
+    file: File,
+  ): Promise<UploadAdminGroupAvatarResponse> {
+    const response = await this.repository.uploadAdminGroupAvatar(file);
+    return response.data;
+  }
+
   async createAdminGroupConversation(
     payload: CreateAdminGroupConversationPayload,
   ): Promise<SupportConversationDetail> {
@@ -163,10 +172,23 @@ export class SupportService {
   async updateAdminGroupSubject(
     conversationId: string,
     subject: string,
+    avatarUrl?: string | null,
   ): Promise<SupportConversationDetail> {
     const response = await this.repository.updateAdminGroupSubject(
       conversationId,
       subject,
+      avatarUrl,
+    );
+    return response.data;
+  }
+
+  async transferAdminGroupOwner(
+    conversationId: string,
+    newOwnerId: string,
+  ): Promise<SupportConversationDetail> {
+    const response = await this.repository.transferAdminGroupOwner(
+      conversationId,
+      newOwnerId,
     );
     return response.data;
   }
@@ -175,6 +197,15 @@ export class SupportService {
     conversationId: string,
   ): Promise<LeaveAdminGroupResponse> {
     const response = await this.repository.leaveAdminGroupConversation(
+      conversationId,
+    );
+    return response.data;
+  }
+
+  async dissolveAdminGroupConversation(
+    conversationId: string,
+  ): Promise<DissolveAdminGroupResponse> {
+    const response = await this.repository.dissolveAdminGroupConversation(
       conversationId,
     );
     return response.data;

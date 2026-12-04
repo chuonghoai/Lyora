@@ -38,6 +38,8 @@ export type SupportHistoryAction =
   | 'ADMIN_GROUP_CREATED'
   | 'ADMIN_GROUP_UPDATED'
   | 'ADMIN_GROUP_MEMBER_LEFT'
+  | 'ADMIN_GROUP_OWNER_TRANSFERRED'
+  | 'ADMIN_GROUP_DISSOLVED'
   | 'CONVERSATION_LOCKED'
   | 'CONVERSATION_UNLOCKED';
 
@@ -102,6 +104,7 @@ export interface SupportConversationSummary {
   id: string;
   type: SupportConversationType;
   subject: string;
+  avatarUrl: string | null;
   status: SupportConversationStatus;
   clientId: string | null;
   relatedEntityType: SupportRelatedEntityType | null;
@@ -252,11 +255,29 @@ export interface CreateAdminGroupConversationPayload {
 export interface UpdateAdminGroupSubjectPayload {
   conversationId: string;
   subject: string;
+  avatarUrl?: string | null;
+}
+
+export interface TransferAdminGroupOwnerPayload {
+  conversationId: string;
+  newOwnerId: string;
 }
 
 export interface LeaveAdminGroupResponse {
   conversationId: string;
   left: boolean;
+}
+
+export interface DissolveAdminGroupResponse {
+  conversationId: string;
+  dissolved: boolean;
+}
+
+export interface UploadAdminGroupAvatarResponse {
+  url: string;
+  publicId: string;
+  format: string;
+  size: number;
 }
 
 export interface PaginatedSupportResult<T> {

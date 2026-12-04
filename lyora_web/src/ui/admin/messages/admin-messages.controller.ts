@@ -10,10 +10,13 @@ import {
   useAdminSupportSearchAdminsQuery,
   useCreateAdminDirectConversationMutation,
   useCreateAdminGroupConversationMutation,
+  useDissolveAdminGroupConversationMutation,
   useLeaveAdminGroupConversationMutation,
   useRemoveSupportCollaboratorMutation,
   useSupportCacheActions,
+  useTransferAdminGroupOwnerMutation,
   useUpdateAdminGroupSubjectMutation,
+  useUploadAdminGroupAvatarMutation,
   type SupportConversationAudience,
   type SupportConversationMember,
   type SupportUserSummary,
@@ -24,6 +27,13 @@ import type { AdminSupportPickerMode } from '../support/admin-support.controller
 export type AdminMessagesMobileView = 'list' | 'detail';
 
 const ADMIN_MESSAGES_LIST_LIMIT = 50;
+const MAX_GROUP_AVATAR_BYTES = 5 * 1024 * 1024;
+const ALLOWED_GROUP_AVATAR_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
 
 export function useAdminMessagesController() {
   const navigate = useNavigate();
@@ -69,15 +79,38 @@ export function useAdminMessagesController() {
   const debouncedGroupAdminSearch = useDebounce(groupAdminSearch.trim(), 250);
   const [createGroupError, setCreateGroupError] = useState<string | null>(null);
 
-  // Rename Admin Group Modal
+  // Edit Admin Group Modal (Subject + Avatar)
   const [isRenameGroupModalOpen, setIsRenameGroupModalOpen] = useState(false);
   const [renameSubject, setRenameSubject] = useState('');
+  const [editGroupAvatarUrl, setEditGroupAvatarUrl] = useState<string | null>(
+    null,
+  );
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
 
-  // Confirmations (Remove member / Leave group)
+  // Transfer Group Ownership Modal
+  const [isTransferOwnerModalOpen, setIsTransferOwnerModalOpen] =
+    useState(false);
+  const [transferTargetAdminId, setTransferTargetAdminId] = useState<
+    string | null
+  >(null);
+
+  // Confirmations (Remove member / Leave group / Dissolve group)
   const [pendingRemoveMember, setPendingRemoveMember] =
     useState<SupportConversationMember | null>(null);
   const [isLeaveGroupConfirmOpen, setIsLeaveGroupConfirmOpen] = useState(false);
+  const [isDissolveGroupConfirmOpen, setIsDissolveGroupConfirmOpen] =
+    useState(false);
+
+  // Cleanup object URL when preview changes or unmounts
+  useEffect(() => {
+    return () => {
+      if (avatarPreviewUrl && avatarPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(avatarPreviewUrl);
+      }
+    };
+  }, [avatarPreviewUrl]);
 
   // Sync URL params -> state when navigated externally
   useEffect(() => {
@@ -140,8 +173,11 @@ export function useAdminMessagesController() {
   // Mutations
   const createDirectMutation = useCreateAdminDirectConversationMutation();
   const createGroupMutation = useCreateAdminGroupConversationMutation();
+  const uploadAvatarMutation = useUploadAdminGroupAvatarMutation();
   const updateGroupSubjectMutation = useUpdateAdminGroupSubjectMutation();
+  const transferOwnerMutation = useTransferAdminGroupOwnerMutation();
   const leaveGroupMutation = useLeaveAdminGroupConversationMutation();
+  const dissolveGroupMutation = useDissolveAdminGroupConversationMutation();
   const addCollaboratorMutation = useAddSupportCollaboratorMutation();
   const removeCollaboratorMutation = useRemoveSupportCollaboratorMutation();
 
@@ -199,6 +235,12 @@ export function useAdminMessagesController() {
       setSelectedConversationId(conversationId);
       setMobileView('detail');
       setComposerText('');
+      if (
+        conversationId === selectedConversationId &&
+        activeConversationQuery.isError
+      ) {
+        void activeConversationQuery.refetch();
+      }
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -209,7 +251,7 @@ export function useAdminMessagesController() {
         { replace: false },
       );
     },
-    [activeTab, setSearchParams],
+    [activeTab, selectedConversationId, activeConversationQuery, setSearchParams],
   );
 
   const handlePrefetchConversation = useCallback(
@@ -316,6 +358,7 @@ export function useAdminMessagesController() {
       setPickerMode(null);
       setPickerConversationId(null);
       setPickerSearchQuery('');
+      setSearchQuery('');
       setActiveTab('ADMIN');
       setSelectedConversationId(conversation.id);
       setMobileView('detail');
@@ -387,6 +430,7 @@ export function useAdminMessagesController() {
       const created = await createGroupMutation.mutateAsync(parsed.data);
       toast.success(`Đã tạo nhóm quản trị "${created.subject}".`);
       setIsCreateGroupModalOpen(false);
+      setSearchQuery('');
       setActiveTab('ADMIN');
       setSelectedConversationId(created.id);
       setMobileView('detail');
@@ -408,27 +452,70 @@ export function useAdminMessagesController() {
     }
   };
 
-  // Rename Admin Group Modal
-  const handleOpenRenameGroupModal = useCallback((currentSubject: string) => {
-    setRenameSubject(currentSubject);
-    setRenameError(null);
-    setIsRenameGroupModalOpen(true);
-  }, []);
+  // Edit Admin Group Modal (Name & Avatar)
+  const handleOpenRenameGroupModal = useCallback(
+    (currentSubject: string, currentAvatarUrl?: string | null) => {
+      setRenameSubject(currentSubject);
+      setEditGroupAvatarUrl(currentAvatarUrl ?? null);
+      setPendingAvatarFile(null);
+      setAvatarPreviewUrl(currentAvatarUrl ?? null);
+      setRenameError(null);
+      setIsRenameGroupModalOpen(true);
+    },
+    [],
+  );
 
   const handleCloseRenameGroupModal = useCallback(() => {
-    if (updateGroupSubjectMutation.isPending) return;
+    if (
+      updateGroupSubjectMutation.isPending ||
+      uploadAvatarMutation.isPending
+    ) {
+      return;
+    }
     setIsRenameGroupModalOpen(false);
+    setPendingAvatarFile(null);
+    setAvatarPreviewUrl(null);
     setRenameError(null);
-  }, [updateGroupSubjectMutation.isPending]);
+  }, [updateGroupSubjectMutation.isPending, uploadAvatarMutation.isPending]);
 
   const handleRenameSubjectChange = useCallback((value: string) => {
     setRenameSubject(value);
     setRenameError(null);
   }, []);
 
+  const handleSelectGroupAvatarFile = useCallback((file: File | null) => {
+    if (!file) return;
+    if (!ALLOWED_GROUP_AVATAR_MIMES.has(file.type.toLowerCase())) {
+      setRenameError(
+        'Chỉ hỗ trợ tệp ảnh định dạng JPG, PNG, WEBP hoặc GIF.',
+      );
+      return;
+    }
+    if (file.size > MAX_GROUP_AVATAR_BYTES) {
+      setRenameError('Dung lượng ảnh đại diện nhóm tối đa 5MB.');
+      return;
+    }
+    setRenameError(null);
+    setPendingAvatarFile(file);
+    setAvatarPreviewUrl(URL.createObjectURL(file));
+  }, []);
+
+  const handleRemoveGroupAvatar = useCallback(() => {
+    setPendingAvatarFile(null);
+    setEditGroupAvatarUrl(null);
+    setAvatarPreviewUrl(null);
+    setRenameError(null);
+  }, []);
+
   const handleSubmitRenameGroup = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedConversationId || updateGroupSubjectMutation.isPending) return;
+    if (
+      !selectedConversationId ||
+      updateGroupSubjectMutation.isPending ||
+      uploadAvatarMutation.isPending
+    ) {
+      return;
+    }
 
     const parsed = updateAdminGroupSubjectSchema.safeParse({
       subject: renameSubject,
@@ -441,22 +528,74 @@ export function useAdminMessagesController() {
     }
 
     try {
+      let nextAvatarUrl: string | null | undefined = editGroupAvatarUrl;
+      if (pendingAvatarFile) {
+        const uploaded =
+          await uploadAvatarMutation.mutateAsync(pendingAvatarFile);
+        nextAvatarUrl = uploaded.url;
+      }
+
       await updateGroupSubjectMutation.mutateAsync({
         conversationId: selectedConversationId,
         subject: parsed.data.subject,
+        avatarUrl: nextAvatarUrl,
       });
-      toast.success('Đã cập nhật tên nhóm quản trị.');
+      toast.success('Đã cập nhật thông tin nhóm quản trị.');
       setIsRenameGroupModalOpen(false);
+      setPendingAvatarFile(null);
+      setAvatarPreviewUrl(null);
     } catch (err) {
       const message = isApiError(err)
         ? err.message
-        : 'Không thể cập nhật tên nhóm quản trị.';
+        : 'Không thể cập nhật thông tin nhóm quản trị.';
       setRenameError(message);
       toast.error(message);
     }
   };
 
-  // Remove Member & Leave Group
+  // Transfer Group Ownership Modal
+  const handleOpenTransferOwnerModal = useCallback(() => {
+    setTransferTargetAdminId(null);
+    setIsTransferOwnerModalOpen(true);
+  }, []);
+
+  const handleCloseTransferOwnerModal = useCallback(() => {
+    if (transferOwnerMutation.isPending) return;
+    setIsTransferOwnerModalOpen(false);
+    setTransferTargetAdminId(null);
+  }, [transferOwnerMutation.isPending]);
+
+  const handleSelectTransferTarget = useCallback((adminId: string) => {
+    setTransferTargetAdminId(adminId);
+  }, []);
+
+  const handleConfirmTransferOwner = async () => {
+    if (
+      !selectedConversationId ||
+      !transferTargetAdminId ||
+      transferOwnerMutation.isPending
+    ) {
+      return;
+    }
+
+    try {
+      await transferOwnerMutation.mutateAsync({
+        conversationId: selectedConversationId,
+        newOwnerId: transferTargetAdminId,
+      });
+      toast.success('Đã trao quyền trưởng nhóm thành công.');
+      setIsTransferOwnerModalOpen(false);
+      setTransferTargetAdminId(null);
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể trao quyền trưởng nhóm.',
+      );
+    }
+  };
+
+  // Remove Member, Leave Group, Dissolve Group
   const handleRequestRemoveMember = useCallback(
     (member: SupportConversationMember) => {
       setPendingRemoveMember(member);
@@ -532,6 +671,42 @@ export function useAdminMessagesController() {
     }
   };
 
+  const handleOpenDissolveGroupConfirm = useCallback(() => {
+    setIsDissolveGroupConfirmOpen(true);
+  }, []);
+
+  const handleCancelDissolveGroupConfirm = useCallback(() => {
+    if (dissolveGroupMutation.isPending) return;
+    setIsDissolveGroupConfirmOpen(false);
+  }, [dissolveGroupMutation.isPending]);
+
+  const handleConfirmDissolveGroup = async () => {
+    if (!selectedConversationId || dissolveGroupMutation.isPending) return;
+
+    try {
+      await dissolveGroupMutation.mutateAsync(selectedConversationId);
+      toast.success('Đã xóa nhóm quản trị thành công.');
+      setIsDissolveGroupConfirmOpen(false);
+      setSelectedConversationId(null);
+      setIsDetailPanelOpen(false);
+      setMobileView('list');
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('conversationId');
+          return next;
+        },
+        { replace: true },
+      );
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể xóa nhóm quản trị.',
+      );
+    }
+  };
+
   const handleOpenSupportRequest = useCallback(
     (requestId: string) => {
       navigate(`${ROUTES.ADMIN.SUPPORT}?requestId=${encodeURIComponent(requestId)}`);
@@ -552,6 +727,16 @@ export function useAdminMessagesController() {
       activeConversation.primaryAdminId === currentUser.id,
   );
 
+  const eligibleTransferMembers = useMemo(() => {
+    if (!activeConversation) return [];
+    return activeConversation.members.filter(
+      (m) =>
+        m.isActive &&
+        m.memberRole !== 'CLIENT' &&
+        m.userId !== currentUser?.id,
+    );
+  }, [activeConversation, currentUser?.id]);
+
   return {
     currentUserId: currentUser?.id ?? null,
     activeTab,
@@ -569,6 +754,7 @@ export function useAdminMessagesController() {
     isLoadingActiveConversation: activeConversationQuery.isLoading,
     isActiveConversationError: activeConversationQuery.isError,
     isPrimaryAdminOfActive,
+    eligibleTransferMembers,
 
     // Picker modal
     pickerMode,
@@ -591,17 +777,26 @@ export function useAdminMessagesController() {
     createGroupError,
     isCreatingGroup: createGroupMutation.isPending,
 
-    // Rename group modal
+    // Edit group modal (Name + Avatar)
     isRenameGroupModalOpen,
     renameSubject,
+    avatarPreviewUrl,
     renameError,
-    isRenamingGroup: updateGroupSubjectMutation.isPending,
+    isRenamingGroup:
+      updateGroupSubjectMutation.isPending || uploadAvatarMutation.isPending,
+
+    // Transfer group ownership modal
+    isTransferOwnerModalOpen,
+    transferTargetAdminId,
+    isTransferringOwner: transferOwnerMutation.isPending,
 
     // Confirm dialogs
     pendingRemoveMember,
     isRemovingMember: removeCollaboratorMutation.isPending,
     isLeaveGroupConfirmOpen,
     isLeavingGroup: leaveGroupMutation.isPending,
+    isDissolveGroupConfirmOpen,
+    isDissolvingGroup: dissolveGroupMutation.isPending,
 
     // Handlers
     handleSelectTab,
@@ -634,13 +829,22 @@ export function useAdminMessagesController() {
     handleOpenRenameGroupModal,
     handleCloseRenameGroupModal,
     handleRenameSubjectChange,
+    handleSelectGroupAvatarFile,
+    handleRemoveGroupAvatar,
     handleSubmitRenameGroup,
+    handleOpenTransferOwnerModal,
+    handleCloseTransferOwnerModal,
+    handleSelectTransferTarget,
+    handleConfirmTransferOwner,
     handleRequestRemoveMember,
     handleCancelRemoveMember,
     handleConfirmRemoveMember,
     handleOpenLeaveGroupConfirm,
     handleCancelLeaveGroupConfirm,
     handleConfirmLeaveGroup,
+    handleOpenDissolveGroupConfirm,
+    handleCancelDissolveGroupConfirm,
+    handleConfirmDissolveGroup,
     handleOpenSupportRequest,
     handleNavigateSupportPage,
   };

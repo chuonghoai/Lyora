@@ -6,6 +6,7 @@ import {
 import {
   createAdminGroupSchema,
   createSupportRequestSchema,
+  formatSupportHistoryDetail,
   getSupportCategoryLabel,
   getSupportConversationStatusLabel,
   getSupportConversationTypeLabel,
@@ -53,6 +54,7 @@ function createSupportConversationSample(
     id: 'conv-1',
     type: 'SUPPORT',
     subject: 'Hỗ trợ tài khoản',
+    avatarUrl: null,
     status: 'ACTIVE',
     clientId: 'client-1',
     relatedEntityType: 'SUPPORT_REQUEST',
@@ -149,17 +151,39 @@ describe('createSupportRequestSchema & support labels', () => {
     expect(getSupportHistoryActionLabel('ADMIN_GROUP_CREATED')).toBe(
       'Tạo nhóm quản trị',
     );
+    expect(getSupportHistoryActionLabel('ADMIN_GROUP_OWNER_TRANSFERRED')).toBe(
+      'Trao quyền trưởng nhóm',
+    );
+    expect(getSupportHistoryActionLabel('ADMIN_GROUP_DISSOLVED')).toBe(
+      'Xóa nhóm quản trị',
+    );
     expect(getSupportHistoryActionLabel('CONVERSATION_LOCKED')).toBe(
       'Khóa hội thoại hỗ trợ',
+    );
+    expect(
+      formatSupportHistoryDetail(
+        'Quản trị viên Quản Trị Viên Hệ Thống đã chuyển trạng thái từ IN_PROGRESS sang RESOLVED',
+      ),
+    ).toBe(
+      'Quản Trị Viên Hệ Thống đã chuyển trạng thái từ Đang xử lý sang Đã giải quyết',
     );
   });
 
   it('kiểm tra schema tạo nhóm Admin và đổi tên nhóm Admin', () => {
     const validGroup = createAdminGroupSchema.safeParse({
       subject: '  Nhóm điều phối  ',
-      memberIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
+      memberIds: [
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      ],
     });
     expect(validGroup.success).toBe(true);
+
+    const oneMemberGroup = createAdminGroupSchema.safeParse({
+      subject: 'Nhóm ít người',
+      memberIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
+    });
+    expect(oneMemberGroup.success).toBe(false);
 
     const invalidGroup = createAdminGroupSchema.safeParse({
       subject: 'A',

@@ -9,6 +9,7 @@ import {
   formatRelativeTime,
 } from '@/core';
 import {
+  formatSupportHistoryDetail,
   getSupportCategoryLabel,
   getSupportHistoryActionLabel,
   getSupportMemberRoleLabel,
@@ -456,7 +457,7 @@ export const ClientSupportView: React.FC = () => {
                             </span>
                           </div>
                           <p className="text-sm text-foreground leading-relaxed">
-                            {history.detail}
+                            {formatSupportHistoryDetail(history.detail)}
                           </p>
                         </div>
                       </li>

@@ -50,6 +50,9 @@ export class SupportConversation extends AbstractBaseEntity {
   @Column({ type: 'varchar', length: 200 })
   subject: string;
 
+  @Column({ type: 'varchar', length: 500, nullable: true, name: 'avatar_url' })
+  avatarUrl: string | null;
+
   @Column({
     type: 'varchar',
     length: 16,

@@ -11,6 +11,6 @@ import { UsersService } from './users.service';
   imports: [TypeOrmModule.forFeature([User, Friendship]), NotificationsModule],
   controllers: [UsersController],
   providers: [UsersService, ProfileMediaService],
-  exports: [UsersService],
+  exports: [UsersService, ProfileMediaService],
 })
 export class UsersModule {}

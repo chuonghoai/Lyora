@@ -23,8 +23,9 @@ export class CreateAdminGroupConversationDto {
   subject: string;
 
   @IsArray({ message: 'Danh sách quản trị viên thành viên không hợp lệ' })
-  @ArrayMinSize(1, {
-    message: 'Vui lòng chọn ít nhất 1 quản trị viên khác để tạo nhóm',
+  @ArrayMinSize(2, {
+    message:
+      'Vui lòng chọn ít nhất 2 quản trị viên khác để tạo nhóm (tổng tối thiểu 3 thành viên)',
   })
   @ArrayMaxSize(50, {
     message: 'Chỉ có thể thêm tối đa 50 quản trị viên khi tạo nhóm',
