@@ -16,6 +16,7 @@ import {
   In,
   IsNull,
   Repository,
+  SelectQueryBuilder,
 } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
@@ -44,6 +45,11 @@ import { PostComment } from './entities/post-comment.entity';
 import { PostReaction } from './entities/post-reaction.entity';
 import { PostShare } from './entities/post-share.entity';
 import { Post } from './entities/post.entity';
+import {
+  FEED_CANDIDATE_LIMIT,
+  FEED_CANDIDATE_WINDOW_DAYS,
+  FeedRankingService,
+} from './services/feed-ranking.service';
 import {
   PostAppealStatus,
   PostMediaType,
@@ -154,6 +160,8 @@ export class PostsService {
     @Optional()
     @InjectRepository(PostCommentReaction)
     private readonly postCommentReactionRepository?: Repository<PostCommentReaction>,
+    @Optional()
+    private readonly feedRankingService?: FeedRankingService,
   ) {}
 
   async create(
@@ -188,6 +196,7 @@ export class PostsService {
         taggedUserIds: taggedUserIds.length > 0 ? taggedUserIds : null,
       }),
     );
+    await this.invalidateFeedSnapshot(currentUser.id);
 
     const [response] = await this.toResponses(
       [await this.getPostOrThrow(created.id)],
@@ -261,8 +270,7 @@ export class PostsService {
     currentUser: AuthenticatedUser,
     query: PostQueryDto,
   ): Promise<PaginatedPosts> {
-    const { page, limit, search, visibility, authorId, filter, mediaType } =
-      query;
+    const { page, limit, filter } = query;
 
     if (filter === 'saved') {
       throw new NotImplementedException(
@@ -278,6 +286,110 @@ export class PostsService {
         meta: new PaginationMetaDto(page, limit, 0),
       };
     }
+
+    if (this.shouldUseRecommendedFeed(query)) {
+      return this.findRecommendedPaginated(currentUser, query, friendIds);
+    }
+
+    const [posts, totalItems] = await this.buildVisiblePostsQuery(
+      currentUser,
+      query,
+      friendIds,
+    )
+      .orderBy('post.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    return {
+      items: await this.toResponses(posts, currentUser),
+      meta: new PaginationMetaDto(page, limit, totalItems),
+    };
+  }
+
+  /**
+   * Bảng tin đề xuất chỉ dùng cho trang chủ: filter all/friends và không có bộ lọc
+   * nào khác. Mọi trường hợp còn lại (hồ sơ, tìm kiếm, video, admin) giữ thứ tự mới nhất.
+   */
+  private shouldUseRecommendedFeed(query: PostQueryDto): boolean {
+    const filter = query.filter ?? 'all';
+    return (
+      Boolean(this.feedRankingService) &&
+      query.sort === 'recommended' &&
+      (filter === 'all' || filter === 'friends') &&
+      !query.authorId &&
+      !query.search?.trim() &&
+      !query.visibility &&
+      !query.mediaType
+    );
+  }
+
+  /**
+   * Lấy một trang bảng tin đề xuất. Thứ tự được "đóng băng" trong snapshot (cache 10 phút
+   * mỗi người dùng) nên lật trang không bị trùng hay sót bài dù điểm số thay đổi.
+   * Mỗi trang vẫn lọc lại quyền xem/kiểm duyệt để không lộ bài vừa bị ẩn hoặc xóa.
+   */
+  private async findRecommendedPaginated(
+    currentUser: AuthenticatedUser,
+    query: PostQueryDto,
+    friendIds: string[],
+  ): Promise<PaginatedPosts> {
+    const ranking = this.feedRankingService!;
+    const { page, limit } = query;
+    const scope = query.filter === 'friends' ? 'friends' : 'all';
+
+    let rankedIds = await ranking.getSnapshot(currentUser.id, scope);
+    if (!rankedIds) {
+      const since = new Date(
+        Date.now() - FEED_CANDIDATE_WINDOW_DAYS * 24 * 3_600_000,
+      );
+      const candidates = await this.buildVisiblePostsQuery(
+        currentUser,
+        query,
+        friendIds,
+      )
+        .andWhere('post.createdAt >= :feedSince', { feedSince: since })
+        .orderBy('post.createdAt', 'DESC')
+        .take(FEED_CANDIDATE_LIMIT)
+        .getMany();
+
+      rankedIds = await ranking.rank(currentUser.id, friendIds, candidates);
+      await ranking.saveSnapshot(currentUser.id, scope, rankedIds);
+    }
+
+    const pageIds = rankedIds.slice((page - 1) * limit, page * limit);
+    if (pageIds.length === 0) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(page, limit, rankedIds.length),
+      };
+    }
+
+    const posts = await this.buildVisiblePostsQuery(
+      currentUser,
+      query,
+      friendIds,
+    )
+      .andWhere('post.id IN (:...feedPageIds)', { feedPageIds: pageIds })
+      .getMany();
+    const byId = new Map(posts.map((post) => [post.id, post]));
+    const ordered = pageIds
+      .map((id) => byId.get(id))
+      .filter((post): post is Post => Boolean(post));
+
+    return {
+      items: await this.toResponses(ordered, currentUser),
+      meta: new PaginationMetaDto(page, limit, rankedIds.length),
+    };
+  }
+
+  /** Điều kiện quyền xem + bộ lọc dùng chung cho bảng tin mới nhất và đề xuất. */
+  private buildVisiblePostsQuery(
+    currentUser: AuthenticatedUser,
+    query: PostQueryDto,
+    friendIds: string[],
+  ): SelectQueryBuilder<Post> {
+    const { search, visibility, authorId, filter, mediaType } = query;
 
     const qb = this.postRepository
       .createQueryBuilder('post')
@@ -350,16 +462,7 @@ export class PostsService {
       });
     }
 
-    const [posts, totalItems] = await qb
-      .orderBy('post.createdAt', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getManyAndCount();
-
-    return {
-      items: await this.toResponses(posts, currentUser),
-      meta: new PaginationMetaDto(page, limit, totalItems),
-    };
+    return qb;
   }
 
   async findOne(
@@ -1072,6 +1175,7 @@ export class PostsService {
 
         return savedRepost;
       });
+      await this.invalidateFeedSnapshot(currentUser.id);
 
       if (this.notificationsService && targetPost.authorId !== currentUser.id) {
         const actor = await this.userRepository.findOne({
@@ -1276,6 +1380,18 @@ export class PostsService {
       throw new NotFoundException('Không tìm thấy bài viết');
     }
     return post;
+  }
+
+  /** Để bài vừa đăng/chia sẻ hiện ngay trên bảng tin đề xuất của chính người đăng. */
+  private async invalidateFeedSnapshot(userId: string): Promise<void> {
+    if (!this.feedRankingService) return;
+    try {
+      await this.feedRankingService.invalidate(userId);
+    } catch (error) {
+      this.logger.warn(
+        `Không xóa được snapshot bảng tin: ${(error as Error).message}`,
+      );
+    }
   }
 
   private async getAcceptedFriendIds(userId: string): Promise<string[]> {

@@ -1978,3 +1978,174 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     expect(updated.sharedPostId).toBe(originalPostId);
   });
 });
+
+describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
+  const viewer: AuthenticatedUser = {
+    id: '11111111-1111-4111-8111-111111111111',
+    email: 'client@lyora.vn',
+    role: UserRole.CLIENT,
+  };
+  const authorId = '33333333-3333-4333-8333-333333333333';
+
+  const makePost = (id: string) =>
+    ({
+      id,
+      authorId,
+      author: { id: authorId, fullName: 'Tác giả', email: 'a@lyora.vn' },
+      content: `Bài ${id}`,
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: null,
+      moderationStatus: PostModerationStatus.ACTIVE,
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: new Date('2026-12-01T08:00:00.000Z'),
+      updatedAt: new Date('2026-12-01T08:00:00.000Z'),
+    }) as unknown as Post;
+
+  function buildQb(getManyResult: Post[]) {
+    return {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue(getManyResult),
+      getManyAndCount: jest
+        .fn()
+        .mockResolvedValue([getManyResult, getManyResult.length]),
+    };
+  }
+
+  function buildService(
+    postRepo: Partial<Repository<Post>>,
+    feedRanking: Record<string, jest.Mock>,
+  ) {
+    return new PostsService(
+      postRepo as Repository<Post>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<PostReaction>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<PostComment>,
+      { find: jest.fn().mockResolvedValue([]) } as unknown as Repository<User>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<Friendship>,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      feedRanking as never,
+    );
+  }
+
+  it('dựng snapshot khi chưa có, trả trang theo đúng thứ tự xếp hạng', async () => {
+    const p1 = makePost('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    const p2 = makePost('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    const p3 = makePost('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+
+    const candidatesQb = buildQb([p1, p2, p3]);
+    // Trang 1 (limit 2): DB trả về theo thứ tự bất kỳ, service phải sắp lại theo snapshot.
+    const pageQb = buildQb([p1, p3]);
+    const postRepo = {
+      createQueryBuilder: jest
+        .fn()
+        .mockReturnValueOnce(candidatesQb)
+        .mockReturnValueOnce(pageQb),
+    };
+    const feedRanking = {
+      getSnapshot: jest.fn().mockResolvedValue(null),
+      saveSnapshot: jest.fn().mockResolvedValue(undefined),
+      rank: jest.fn().mockResolvedValue([p3.id, p1.id, p2.id]),
+      invalidate: jest.fn(),
+    };
+    const service = buildService(postRepo, feedRanking);
+
+    const res = await service.findAllPaginated(viewer, {
+      page: 1,
+      limit: 2,
+      sort: 'recommended',
+    });
+
+    expect(feedRanking.rank).toHaveBeenCalledWith(viewer.id, [], [p1, p2, p3]);
+    expect(feedRanking.saveSnapshot).toHaveBeenCalledWith(viewer.id, 'all', [
+      p3.id,
+      p1.id,
+      p2.id,
+    ]);
+    expect(res.items.map((item) => item.id)).toEqual([p3.id, p1.id]);
+    expect(res.meta.totalItems).toBe(3);
+    expect(res.meta.hasNextPage).toBe(true);
+  });
+
+  it('dùng snapshot có sẵn cho trang sau và bỏ bài không còn được phép xem', async () => {
+    const p1 = makePost('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    const p2 = makePost('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    const removedId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const pageQb = buildQb([p2]);
+    const postRepo = {
+      createQueryBuilder: jest.fn().mockReturnValue(pageQb),
+    };
+    const feedRanking = {
+      getSnapshot: jest.fn().mockResolvedValue([p1.id, removedId, p2.id]),
+      saveSnapshot: jest.fn(),
+      rank: jest.fn(),
+      invalidate: jest.fn(),
+    };
+    const service = buildService(postRepo, feedRanking);
+
+    const res = await service.findAllPaginated(viewer, {
+      page: 2,
+      limit: 2,
+      sort: 'recommended',
+    });
+
+    expect(feedRanking.rank).not.toHaveBeenCalled();
+    expect(pageQb.andWhere).toHaveBeenCalledWith(
+      'post.id IN (:...feedPageIds)',
+      { feedPageIds: [p2.id] },
+    );
+    expect(res.items.map((item) => item.id)).toEqual([p2.id]);
+    expect(res.meta.hasNextPage).toBe(false);
+  });
+
+  it('giữ thứ tự mới nhất khi có bộ lọc khác (tìm kiếm, hồ sơ, loại media)', async () => {
+    const qb = buildQb([]);
+    const postRepo = { createQueryBuilder: jest.fn().mockReturnValue(qb) };
+    const feedRanking = {
+      getSnapshot: jest.fn(),
+      saveSnapshot: jest.fn(),
+      rank: jest.fn(),
+      invalidate: jest.fn(),
+    };
+    const service = buildService(postRepo, feedRanking);
+
+    await service.findAllPaginated(viewer, {
+      page: 1,
+      limit: 5,
+      sort: 'recommended',
+      search: 'xin chào',
+    });
+    await service.findAllPaginated(viewer, {
+      page: 1,
+      limit: 5,
+      sort: 'recommended',
+      authorId,
+    });
+    await service.findAllPaginated(viewer, {
+      page: 1,
+      limit: 5,
+      sort: 'recommended',
+      mediaType: PostMediaType.VIDEO,
+    });
+
+    expect(feedRanking.getSnapshot).not.toHaveBeenCalled();
+    expect(qb.orderBy).toHaveBeenCalledWith('post.createdAt', 'DESC');
+    expect(qb.getManyAndCount).toHaveBeenCalledTimes(3);
+  });
+});

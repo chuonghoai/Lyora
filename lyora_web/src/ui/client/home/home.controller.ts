@@ -123,6 +123,8 @@ export function useHomeController() {
     limit: 5,
     filter: activeTab,
     visibility: visibilityFilter === 'ALL' ? undefined : visibilityFilter,
+    // Trang chủ dùng bảng tin đề xuất; hồ sơ/tìm kiếm/video vẫn mới nhất trước.
+    sort: 'recommended',
     friends,
     profileUser,
     hasBlockingExternalModal: isAllFriendsModalOpen || Boolean(appealTargetPost),

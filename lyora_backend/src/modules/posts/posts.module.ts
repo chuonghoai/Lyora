@@ -15,6 +15,7 @@ import { PostsController } from './posts.controller';
 import { PostsService } from './posts.service';
 import { AdminPostsService } from './services/admin-posts.service';
 import { CloudinaryService } from './services/cloudinary.service';
+import { FeedRankingService } from './services/feed-ranking.service';
 import { MediaUploadService } from './services/media-upload.service';
 import { PostAiSuggestionService } from './services/post-ai-suggestion.service';
 
@@ -40,6 +41,7 @@ import { PostAiSuggestionService } from './services/post-ai-suggestion.service';
     CloudinaryService,
     MediaUploadService,
     PostAiSuggestionService,
+    FeedRankingService,
   ],
   exports: [PostsService, AdminPostsService],
 })
