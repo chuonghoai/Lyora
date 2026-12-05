@@ -87,6 +87,53 @@ const ALLOWED_MESSAGE_MIME_TYPES = new Set([
   'audio/x-m4a',
 ]);
 
+const BLOCKED_ATTACHMENT_HOST_PATTERNS = [
+  /^169\.254\./,
+  /^127\./,
+  /^10\./,
+  /^192\.168\./,
+  /^172\.(1[6-9]|2\d|3[01])\./,
+  /^0\.0\.0\.0$/,
+  /^::1$/,
+  /^metadata\.google\.internal$/i,
+];
+
+function isSafeAttachmentUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    const isDev =
+      (process.env.NODE_ENV ?? 'dev').toLowerCase() === 'dev' ||
+      (process.env.NODE_ENV ?? 'dev').toLowerCase() === 'development' ||
+      (process.env.NODE_ENV ?? 'dev').toLowerCase() === 'test';
+
+    if (!isDev && (hostname === 'localhost' || hostname.endsWith('.local'))) {
+      return false;
+    }
+    if (
+      BLOCKED_ATTACHMENT_HOST_PATTERNS.some((pattern) => pattern.test(hostname))
+    ) {
+      return false;
+    }
+
+    const allowedHostsEnv = (process.env.MESSAGE_ATTACHMENT_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean);
+    if (allowedHostsEnv.length > 0) {
+      return allowedHostsEnv.some(
+        (allowed) => hostname === allowed || hostname.endsWith(`.${allowed}`),
+      );
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeMessageMimeType(mimetype: string): string {
   return mimetype.split(';')[0].trim().toLowerCase();
 }
@@ -524,19 +571,70 @@ export class MessagesService implements RealtimeMessagesService {
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(100, Math.max(1, query.limit ?? 24));
     const filterType: ConversationMediaFilterType = query.type ?? 'ALL';
+    const allMediaTypes = [
+      MessageType.IMAGE,
+      MessageType.VIDEO,
+      MessageType.AUDIO,
+      MessageType.POST,
+    ];
+    const targetTypes =
+      filterType === 'ALL'
+        ? allMediaTypes
+        : [filterType as unknown as MessageType];
 
+    // 1. Đếm tổng số item theo từng loại trực tiếp trong SQL (trả tối đa 4 dòng)
+    const counts = { all: 0, image: 0, video: 0, audio: 0, post: 0 };
+    const countQb = this.messageRepository
+      .createQueryBuilder('m')
+      .where('m.deletedAt IS NULL')
+      .andWhere('m.conversationScope = :scope', { scope })
+      .andWhere('m.type IN (:...allMediaTypes)', { allMediaTypes });
+
+    if (scope === MessageConversationScope.SOCIAL) {
+      countQb.andWhere('m.socialConversationId = :conversationId', {
+        conversationId,
+      });
+    } else {
+      countQb.andWhere('m.supportConversationId = :conversationId', {
+        conversationId,
+      });
+    }
+
+    let countsResolvedBySql = false;
+    if (
+      typeof countQb.select === 'function' &&
+      typeof countQb.addSelect === 'function' &&
+      typeof countQb.groupBy === 'function' &&
+      typeof countQb.getRawMany === 'function'
+    ) {
+      const rawCounts = await countQb
+        .select('m.type', 'type')
+        .addSelect(
+          `SUM(CASE WHEN m.type = 'POST' THEN 1 ELSE COALESCE(jsonb_array_length(m.attachments), 0) END)`,
+          'itemCount',
+        )
+        .groupBy('m.type')
+        .getRawMany<{ type: string; itemCount: string | number }>();
+
+      for (const entry of rawCounts) {
+        const num = Math.max(0, Number(entry.itemCount ?? 0));
+        counts.all += num;
+        if (entry.type === String(MessageType.IMAGE)) counts.image += num;
+        else if (entry.type === String(MessageType.VIDEO)) counts.video += num;
+        else if (entry.type === String(MessageType.AUDIO)) counts.audio += num;
+        else if (entry.type === String(MessageType.POST)) counts.post += num;
+      }
+      countsResolvedBySql = true;
+    }
+
+    // 2. Truy vấn có giới hạn (mỗi tin nhắn media/post có >= 1 item nên chỉ cần tối đa page * limit dòng)
     const qb = this.messageRepository
       .createQueryBuilder('m')
       .leftJoinAndSelect('m.sender', 'sender')
       .where('m.deletedAt IS NULL')
       .andWhere('m.conversationScope = :scope', { scope })
       .andWhere('m.type IN (:...mediaTypes)', {
-        mediaTypes: [
-          MessageType.IMAGE,
-          MessageType.VIDEO,
-          MessageType.AUDIO,
-          MessageType.POST,
-        ],
+        mediaTypes: countsResolvedBySql ? targetTypes : allMediaTypes,
       });
 
     if (scope === MessageConversationScope.SOCIAL) {
@@ -549,33 +647,28 @@ export class MessagesService implements RealtimeMessagesService {
       });
     }
 
-    const rows = await qb
-      .orderBy('m.createdAt', 'DESC')
-      .addOrderBy('m.id', 'DESC')
-      .getMany();
+    qb.orderBy('m.createdAt', 'DESC').addOrderBy('m.id', 'DESC');
+    if (countsResolvedBySql) {
+      if (filterType === 'POST' && typeof qb.skip === 'function') {
+        qb.skip((page - 1) * limit).take(limit);
+      } else {
+        qb.take(page * limit);
+      }
+    }
 
-    const postIds = rows
-      .filter((r) => r.type === MessageType.POST && r.sharedPostId)
-      .map((r) => r.sharedPostId as string);
-    const postPreviewMap = await this.loadPostPreviewsMap(postIds, user);
+    const rows = await qb.getMany();
 
     const flattened: ConversationMediaItemResponse[] = [];
-    const counts = { all: 0, image: 0, video: 0, audio: 0, post: 0 };
-
     for (const row of rows) {
       const senderName = row.sender?.fullName ?? 'Người dùng Lyora';
       const senderAvatarUrl = row.sender?.avatarUrl ?? null;
       const createdAt = row.createdAt.toISOString();
 
       if (row.type === MessageType.POST) {
-        const preview = row.sharedPostId
-          ? (postPreviewMap.get(row.sharedPostId) ?? {
-              id: row.sharedPostId,
-              isUnavailable: true,
-            })
-          : null;
-        counts.all += 1;
-        counts.post += 1;
+        if (!countsResolvedBySql) {
+          counts.all += 1;
+          counts.post += 1;
+        }
         flattened.push({
           id: `post-${row.id}`,
           messageId: row.id,
@@ -586,7 +679,9 @@ export class MessagesService implements RealtimeMessagesService {
           mimeType: null,
           size: null,
           duration: null,
-          sharedPost: preview,
+          sharedPost: row.sharedPostId
+            ? { id: row.sharedPostId, isUnavailable: true }
+            : null,
           createdAt,
           senderId: row.senderId,
           senderName,
@@ -598,10 +693,12 @@ export class MessagesService implements RealtimeMessagesService {
       const attachments = Array.isArray(row.attachments) ? row.attachments : [];
       for (let i = 0; i < attachments.length; i += 1) {
         const att = attachments[i];
-        counts.all += 1;
-        if (att.type === 'IMAGE') counts.image += 1;
-        else if (att.type === 'VIDEO') counts.video += 1;
-        else if (att.type === 'AUDIO') counts.audio += 1;
+        if (!countsResolvedBySql) {
+          counts.all += 1;
+          if (att.type === 'IMAGE') counts.image += 1;
+          else if (att.type === 'VIDEO') counts.video += 1;
+          else if (att.type === 'AUDIO') counts.audio += 1;
+        }
 
         flattened.push({
           id: att.id || `${row.id}-${i}`,
@@ -627,13 +724,42 @@ export class MessagesService implements RealtimeMessagesService {
         ? flattened
         : flattened.filter((item) => item.type === filterType);
 
-    const start = (page - 1) * limit;
+    const start =
+      countsResolvedBySql && filterType === 'POST' ? 0 : (page - 1) * limit;
     const pagedItems = filtered.slice(start, start + limit);
+
+    // 3. Chỉ hydrate bài viết cho các item POST nằm trên trang hiện tại
+    const pagedPostIds = pagedItems
+      .filter((item) => item.type === 'POST' && item.sharedPost?.id)
+      .map((item) => item.sharedPost!.id);
+    if (pagedPostIds.length > 0) {
+      const postPreviewMap = await this.loadPostPreviewsMap(pagedPostIds, user);
+      for (const item of pagedItems) {
+        if (item.type === 'POST' && item.sharedPost?.id) {
+          item.sharedPost = postPreviewMap.get(item.sharedPost.id) ?? {
+            id: item.sharedPost.id,
+            isUnavailable: true,
+          };
+        }
+      }
+    }
+
+    const totalForFilter = countsResolvedBySql
+      ? filterType === 'ALL'
+        ? counts.all
+        : filterType === 'IMAGE'
+          ? counts.image
+          : filterType === 'VIDEO'
+            ? counts.video
+            : filterType === 'AUDIO'
+              ? counts.audio
+              : counts.post
+      : filtered.length;
 
     return {
       items: pagedItems,
       counts,
-      meta: new PaginationMetaDto(page, limit, filtered.length),
+      meta: new PaginationMetaDto(page, limit, totalForFilter),
     };
   }
 
@@ -794,6 +920,17 @@ export class MessagesService implements RealtimeMessagesService {
           'Loại tệp đính kèm không khớp với loại tin nhắn đã chọn',
         );
       }
+      const unsafeAttachmentUrl = attachments.some(
+        (att) =>
+          !isSafeAttachmentUrl(att.url) ||
+          (Boolean(att.thumbnailUrl) &&
+            !isSafeAttachmentUrl(att.thumbnailUrl as string)),
+      );
+      if (unsafeAttachmentUrl) {
+        throw new BadRequestException(
+          'Đường dẫn tệp đính kèm không hợp lệ hoặc không được phép sử dụng',
+        );
+      }
     } else if (dto.type === MessageType.POST) {
       const candidatePostId =
         dto.sharedPostId ?? extractPostIdFromLinkInput(resolvedPostUrl);
@@ -894,10 +1031,159 @@ export class MessagesService implements RealtimeMessagesService {
       ...(conversationType ? { conversationType } : {}),
     };
 
-    // Phát tin nhắn realtime tới toàn bộ thành viên trong hội thoại
-    this.realtimeGateway.emitToUsers(memberIds, 'message.created', response);
+    // Phát tin nhắn realtime tới toàn bộ thành viên trong hội thoại (lọc quyền xem bài viết theo từng người nhận)
+    await this.emitMessageCreatedWithPostPrivacy(memberIds, user, response);
 
     return response;
+  }
+
+  private needsPerRecipientPostPrivacyFilter(
+    response: MessageResponse,
+  ): boolean {
+    const checkPost = (preview?: MessageSharedPostPreview | null): boolean => {
+      if (!preview || preview.isUnavailable) return false;
+      return (
+        preview.visibility !== PostVisibility.PUBLIC ||
+        preview.moderationStatus !== PostModerationStatus.ACTIVE
+      );
+    };
+    return (
+      checkPost(response.sharedPost) || checkPost(response.replyTo?.sharedPost)
+    );
+  }
+
+  private async emitMessageCreatedWithPostPrivacy(
+    memberIds: string[],
+    sender: RealtimeMessagesActor,
+    senderResponse: MessageResponse,
+  ): Promise<void> {
+    if (!this.needsPerRecipientPostPrivacyFilter(senderResponse)) {
+      this.realtimeGateway.emitToUsers(
+        memberIds,
+        'message.created',
+        senderResponse,
+      );
+      return;
+    }
+
+    const uniqueMembers = [...new Set(memberIds)];
+    const otherRecipientIds = uniqueMembers.filter((id) => id !== sender.id);
+
+    // Người gửi luôn nhận đúng payload đã hydrate theo quyền của chính mình
+    if (uniqueMembers.includes(sender.id)) {
+      this.realtimeGateway.emitToUsers(
+        [sender.id],
+        'message.created',
+        senderResponse,
+      );
+    }
+
+    if (otherRecipientIds.length === 0) return;
+
+    const involvedPostIds = [
+      ...new Set(
+        [
+          senderResponse.sharedPost?.id,
+          senderResponse.replyTo?.sharedPost?.id,
+        ].filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    const [posts, recipientUsers, friendships] = await Promise.all([
+      involvedPostIds.length > 0
+        ? this.postRepository.find({
+            where: { id: In(involvedPostIds), deletedAt: IsNull() },
+          })
+        : Promise.resolve([]),
+      this.userRepository.find({
+        where: { id: In(otherRecipientIds) },
+        select: ['id', 'role'],
+      }),
+      this.friendshipRepository.find({
+        where: [
+          {
+            userId: In(otherRecipientIds),
+            status: FriendshipStatus.ACCEPTED,
+            deletedAt: IsNull(),
+          },
+          {
+            friendId: In(otherRecipientIds),
+            status: FriendshipStatus.ACCEPTED,
+            deletedAt: IsNull(),
+          },
+        ],
+        select: ['userId', 'friendId'],
+      }),
+    ]);
+
+    const postById = new Map(posts.map((p) => [p.id, p]));
+    const roleByUserId = new Map(recipientUsers.map((u) => [u.id, u.role]));
+    const friendSetsByUserId = new Map<string, Set<string>>();
+    for (const rid of otherRecipientIds) {
+      friendSetsByUserId.set(rid, new Set<string>());
+    }
+    for (const f of friendships) {
+      friendSetsByUserId.get(f.userId)?.add(f.friendId);
+      friendSetsByUserId.get(f.friendId)?.add(f.userId);
+    }
+
+    const maskIfDenied = (
+      preview: MessageSharedPostPreview | null | undefined,
+      viewer: RealtimeMessagesActor,
+      friendIds: Set<string>,
+    ): MessageSharedPostPreview | null => {
+      if (!preview) return null;
+      if (preview.isUnavailable) return preview;
+      const postEntity = postById.get(preview.id);
+      if (
+        !postEntity ||
+        !this.canViewerAccessPost(postEntity, viewer, friendIds)
+      ) {
+        return { id: preview.id, isUnavailable: true };
+      }
+      return preview;
+    };
+
+    for (const recipientId of otherRecipientIds) {
+      const recipientActor: RealtimeMessagesActor = {
+        id: recipientId,
+        role: roleByUserId.get(recipientId) ?? UserRole.CLIENT,
+      };
+      const recipientFriends =
+        friendSetsByUserId.get(recipientId) ?? new Set<string>();
+
+      const tailoredSharedPost = maskIfDenied(
+        senderResponse.sharedPost,
+        recipientActor,
+        recipientFriends,
+      );
+      const tailoredReplyTo = senderResponse.replyTo
+        ? {
+            ...senderResponse.replyTo,
+            ...(senderResponse.replyTo.sharedPost !== undefined
+              ? {
+                  sharedPost: maskIfDenied(
+                    senderResponse.replyTo.sharedPost,
+                    recipientActor,
+                    recipientFriends,
+                  ),
+                }
+              : {}),
+          }
+        : null;
+
+      const tailoredPayload: MessageResponse = {
+        ...senderResponse,
+        sharedPost: tailoredSharedPost,
+        replyTo: tailoredReplyTo,
+      };
+
+      this.realtimeGateway.emitToUsers(
+        [recipientId],
+        'message.created',
+        tailoredPayload,
+      );
+    }
   }
 
   async handleTypingEvent(
@@ -962,15 +1248,23 @@ export class MessagesService implements RealtimeMessagesService {
         ? 'm.socialConversationId'
         : 'm.supportConversationId';
 
-    const rows = await this.messageRepository
+    const qb = this.messageRepository
       .createQueryBuilder('m')
       .leftJoinAndSelect('m.sender', 'sender')
       .where('m.deletedAt IS NULL')
       .andWhere('m.conversationScope = :scope', { scope })
-      .andWhere(`${col} IN (:...conversationIds)`, { conversationIds })
-      .orderBy('m.createdAt', 'DESC')
-      .addOrderBy('m.id', 'DESC')
-      .getMany();
+      .andWhere(`${col} IN (:...conversationIds)`, { conversationIds });
+
+    if (typeof qb.distinctOn === 'function') {
+      qb.distinctOn([col])
+        .orderBy(col, 'ASC')
+        .addOrderBy('m.createdAt', 'DESC')
+        .addOrderBy('m.id', 'DESC');
+    } else {
+      qb.orderBy('m.createdAt', 'DESC').addOrderBy('m.id', 'DESC');
+    }
+
+    const rows = await qb.getMany();
 
     for (const row of rows) {
       const convId =

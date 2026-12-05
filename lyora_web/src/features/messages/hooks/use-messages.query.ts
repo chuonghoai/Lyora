@@ -29,10 +29,10 @@ import type {
 } from '../types/message.types';
 import { messageKeys } from './messages.keys';
 
-const MESSAGES_STALE_TIME_MS = 60 * 1000;
-const MEDIA_STALE_TIME_MS = 60 * 1000;
+const MESSAGES_STALE_TIME_MS = 3 * 60 * 1000;
+const MEDIA_STALE_TIME_MS = 3 * 60 * 1000;
 const POST_PREVIEW_STALE_TIME_MS = 5 * 60 * 1000;
-const UNREAD_SUMMARY_STALE_TIME_MS = 30 * 1000;
+const UNREAD_SUMMARY_STALE_TIME_MS = 2 * 60 * 1000;
 const DEFAULT_MESSAGES_PAGE_SIZE = 30;
 const DEFAULT_MEDIA_PREVIEW_LIMIT = 8;
 const DEFAULT_MEDIA_MODAL_LIMIT = 24;

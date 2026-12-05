@@ -31,17 +31,11 @@ export const SharePostToFriendsModal: React.FC<
   onCloseAll,
 }) => {
   const controller = useSharePostToFriendsController({ isOpen, postId });
-  const {
-    hasNextPage,
-    isFetchingNextPage,
-    friends: friendsList,
-    handleLoadMore,
-  } = controller;
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!isOpen || !hasNextPage || isFetchingNextPage) {
+    if (!isOpen || !controller.hasNextPage || controller.isFetchingNextPage) {
       return;
     }
     const sentinel = sentinelRef.current;
@@ -51,7 +45,7 @@ export const SharePostToFriendsModal: React.FC<
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          handleLoadMore();
+          controller.handleLoadMore();
         }
       },
       { root, rootMargin: '120px' },
@@ -60,10 +54,10 @@ export const SharePostToFriendsModal: React.FC<
     return () => observer.disconnect();
   }, [
     isOpen,
-    hasNextPage,
-    isFetchingNextPage,
-    friendsList.length,
-    handleLoadMore,
+    controller.hasNextPage,
+    controller.isFetchingNextPage,
+    controller.friends.length,
+    controller.handleLoadMore,
   ]);
 
   if (!isOpen || typeof document === 'undefined') {

@@ -914,4 +914,156 @@ describe('MessagesService', () => {
       );
     });
   });
+
+  describe('Security & performance hardening (Issue 1, 2, 3)', () => {
+    it('lọc quyền xem bài viết PRIVATE theo từng người nhận khi phát realtime message.created', async () => {
+      convRepo.findOne.mockResolvedValue({ id: socialConvId, type: 'DIRECT' });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+
+      const privatePost = {
+        id: postId,
+        authorId: clientA.id,
+        content: 'Nhật ký riêng tư của Client A',
+        visibility: PostVisibility.PRIVATE,
+        moderationStatus: PostModerationStatus.ACTIVE,
+        media: [
+          { url: 'https://res.cloudinary.com/demo/private.jpg', type: 'IMAGE' },
+        ],
+        createdAt: new Date('2026-12-05T01:00:00.000Z'),
+        author: {
+          id: clientA.id,
+          fullName: 'Client A',
+          avatarUrl: null,
+        },
+      };
+      postRepo.find.mockResolvedValue([privatePost]);
+      userRepo.find.mockResolvedValue([
+        { id: clientB.id, role: UserRole.CLIENT },
+      ]);
+      friendshipRepo.find.mockResolvedValue([]);
+
+      const savedEntity = {
+        id: '77777777-7777-4777-8777-777777777781',
+        conversationScope: MessageConversationScope.SOCIAL,
+        socialConversationId: socialConvId,
+        supportConversationId: null,
+        senderId: clientA.id,
+        sender: {
+          id: clientA.id,
+          fullName: 'Client A',
+          avatarUrl: null,
+          role: UserRole.CLIENT,
+          isOnline: true,
+        },
+        type: MessageType.POST,
+        content: '',
+        attachments: [],
+        sharedPostId: postId,
+        sharedPostUrl: `/post/${postId}`,
+        clientMessageId: 'cid-private-post',
+        createdAt: new Date('2026-12-05T02:20:00.000Z'),
+        updatedAt: new Date('2026-12-05T02:20:00.000Z'),
+      };
+      messageRepo.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(savedEntity);
+
+      const senderResult = await service.sendMessageRealtime(clientA, {
+        scope: MessageConversationScope.SOCIAL,
+        conversationId: socialConvId,
+        type: MessageType.POST,
+        sharedPostId: postId,
+        clientMessageId: 'cid-private-post',
+      });
+
+      expect(senderResult.sharedPost?.isUnavailable).toBe(false);
+      expect(senderResult.sharedPost?.content).toBe(
+        'Nhật ký riêng tư của Client A',
+      );
+
+      // Người gửi nhận bản đầy đủ
+      const emitCalls = realtimeGateway.emitToUsers.mock.calls as Array<
+        [
+          string[],
+          string,
+          { sharedPost?: { id?: string; isUnavailable?: boolean } | null },
+        ]
+      >;
+      const senderEmit = emitCalls.find(
+        ([users, event]) =>
+          users.includes(clientA.id) && event === 'message.created',
+      );
+      expect(senderEmit?.[2].sharedPost).toMatchObject({
+        id: postId,
+        isUnavailable: false,
+      });
+
+      // Người nhận (Client B) KHÔNG bị rò rỉ nội dung bài viết PRIVATE
+      const recipientEmit = emitCalls.find(
+        ([users, event]) =>
+          users.includes(clientB.id) && event === 'message.created',
+      );
+      expect(recipientEmit?.[2].sharedPost).toEqual({
+        id: postId,
+        isUnavailable: true,
+      });
+    });
+
+    it('chặn payload gửi quá 8 tệp đính kèm hoặc URL mạng nội bộ / metadata', async () => {
+      convRepo.findOne.mockResolvedValue({ id: socialConvId, type: 'DIRECT' });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+
+      const nineImages = Array.from({ length: 9 }).map((_, idx) => ({
+        id: `img-${idx}`,
+        type: 'IMAGE',
+        url: `https://res.cloudinary.com/demo/image-${idx}.jpg`,
+      }));
+
+      await expect(
+        service.sendMessageRealtime(clientA, {
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: socialConvId,
+          type: MessageType.IMAGE,
+          attachments: nineImages,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.sendMessageRealtime(clientA, {
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: socialConvId,
+          type: MessageType.IMAGE,
+          attachments: [
+            {
+              id: 'ssrf-1',
+              type: 'IMAGE',
+              url: 'http://169.254.169.254/latest/meta-data/',
+            },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('getLastMessagesByConversationIds sử dụng DISTINCT ON ở tầng SQL', async () => {
+      const qb = {
+        ...makeQueryBuilderMock([]),
+        distinctOn: jest.fn().mockReturnThis(),
+      };
+      messageRepo.createQueryBuilder.mockReturnValue(qb);
+
+      await service.getLastMessagesByConversationIds(
+        MessageConversationScope.SOCIAL,
+        [socialConvId],
+      );
+
+      expect(qb.distinctOn).toHaveBeenCalledWith(['m.socialConversationId']);
+      expect(qb.orderBy).toHaveBeenCalledWith('m.socialConversationId', 'ASC');
+    });
+  });
 });

@@ -152,6 +152,52 @@ describe('RealtimeGateway', () => {
     );
   });
 
+  it('giới hạn tần suất (rate limit) khi client spam quá nhiều event message.send', async () => {
+    const handlers = new Map<
+      string,
+      (payload: unknown, acknowledge?: jest.Mock) => void
+    >();
+    const sendMessageRealtime = jest.fn().mockResolvedValue({ id: 'msg-ok' });
+    moduleRef.get.mockReturnValue({ sendMessageRealtime });
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-spam',
+      email: 'spam@example.com',
+      role: UserRole.CLIENT,
+    });
+    const client = {
+      id: 'socket-spam',
+      handshake: { auth: { token: 'valid-token' } },
+      data: {},
+      join: jest.fn(),
+      on: jest.fn(
+        (
+          event: string,
+          handler: (payload: unknown, acknowledge?: jest.Mock) => void,
+        ) => {
+          handlers.set(event, handler);
+        },
+      ),
+      disconnect: jest.fn(),
+    };
+
+    await gateway.handleConnection(client as never);
+    const sendHandler = handlers.get('message.send');
+
+    for (let i = 0; i < 30; i += 1) {
+      sendHandler?.({ type: 'TEXT', content: `msg-${i}` }, jest.fn());
+    }
+    const blockedAck = jest.fn();
+    sendHandler?.({ type: 'TEXT', content: 'msg-31' }, blockedAck);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sendMessageRealtime).toHaveBeenCalledTimes(30);
+    expect(blockedAck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+      }),
+    );
+  });
+
   it('ngắt client khi JWT không hợp lệ', async () => {
     jwtService.verifyAsync.mockRejectedValue(new Error('invalid token'));
     const client = {
