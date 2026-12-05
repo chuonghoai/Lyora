@@ -1,22 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppImage, ErrorState, useClickOutside } from '@/core';
 import { getSupportConversationTypeLabel } from '@/features/support';
+import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
+import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
+import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
+import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import {
   ChevronLeftIcon,
   CrownIcon,
   EditIcon,
-  ImageIcon,
   InfoIcon,
   LockIcon,
   LogoutIcon,
-  MessageSquareIcon,
-  PaperclipIcon,
-  SendIcon,
   SettingsIcon,
   TrashIcon,
   UserPlusIcon,
   UsersIcon,
-  VideoIcon,
 } from '../components/AdminIcons';
 import type { AdminMessagesController } from './admin-messages.controller';
 
@@ -27,10 +26,10 @@ export interface AdminConversationWorkspaceProps {
 export const AdminConversationWorkspace: React.FC<
   AdminConversationWorkspaceProps
 > = ({ controller }) => {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const conversation = controller.activeConversation;
+  const draftAdmin = controller.draftDirectAdmin;
 
   useClickOutside(settingsRef, () => {
     if (isSettingsOpen) setIsSettingsOpen(false);
@@ -51,16 +50,7 @@ export const AdminConversationWorkspace: React.FC<
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSettingsOpen]);
 
-  useEffect(() => {
-    if (!textareaRef.current) return;
-    textareaRef.current.style.height = 'auto';
-    textareaRef.current.style.height = `${Math.min(
-      textareaRef.current.scrollHeight,
-      120,
-    )}px`;
-  }, [controller.composerText]);
-
-  if (controller.isLoadingActiveConversation) {
+  if (controller.isLoadingActiveConversation || controller.isLoadingDraftAdmin) {
     return (
       <div className="flex h-full flex-1 flex-col bg-background animate-pulse">
         <div className="h-16 border-b border-border bg-card px-4 flex items-center gap-3">
@@ -71,7 +61,91 @@ export const AdminConversationWorkspace: React.FC<
           </div>
         </div>
         <div className="flex-1 p-6" />
-        <div className="h-16 border-t border-border bg-card" />
+        <div className="h-16 bg-background" />
+      </div>
+    );
+  }
+
+  // Chế độ hội thoại nội bộ Admin tạm thời (local draft - chưa tạo DB cho tới khi gửi tin đầu tiên)
+  if (!conversation && draftAdmin) {
+    const draftInitial = draftAdmin.fullName.charAt(0).toUpperCase() || 'A';
+    return (
+      <div className="flex h-full flex-1 flex-col bg-background min-w-0">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 shadow-xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={controller.handleBackToList}
+              aria-label="Quay lại danh sách hội thoại"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-foreground hover:bg-background hover:text-primary md:hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <ChevronLeftIcon className="w-5 h-5" />
+            </button>
+
+            <div className="relative shrink-0">
+              {draftAdmin.avatarUrl ? (
+                <AppImage
+                  src={draftAdmin.avatarUrl}
+                  alt={draftAdmin.fullName}
+                  rounded
+                  className="h-10 w-10 border border-border"
+                />
+              ) : (
+                <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-secondary text-sm font-bold text-primary-active">
+                  {draftInitial}
+                </div>
+              )}
+              {draftAdmin.isOnline && (
+                <span
+                  title="Đang trực tuyến"
+                  className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-success ring-2 ring-card"
+                />
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-semibold text-foreground leading-tight">
+                {draftAdmin.fullName}
+              </h2>
+              <p className="truncate text-xs text-muted">
+                {draftAdmin.isOnline ? 'Đang trực tuyến' : 'Quản trị viên'} · Hội thoại mới
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <ChatMessageList
+          messages={[]}
+          currentUserId={controller.currentUserId}
+          showSenderMeta={true}
+          emptyTitle={`Bắt đầu trao đổi với ${draftAdmin.fullName}`}
+          emptyDescription="Cuộc hội thoại nội bộ sẽ tự động được khởi tạo khi bạn gửi tin nhắn đầu tiên."
+        />
+
+        <ChatComposerBar
+          text={controller.composerText}
+          onTextChange={controller.handleComposerTextChange}
+          onKeyDown={controller.handleComposerKeyDown}
+          onSend={() => void controller.handleSendMessage()}
+          pendingFiles={controller.pendingFiles}
+          onPickFiles={controller.handlePickFiles}
+          onRemovePendingFile={controller.handleRemovePendingFile}
+          recordedAudio={controller.recordedAudio}
+          onClearRecordedAudio={controller.handleClearRecordedAudio}
+          isRecordingAudio={controller.isRecordingAudio}
+          recordingDuration={controller.recordingDuration}
+          recordingLevels={controller.recordingLevels}
+          onStartRecording={() => void controller.handleStartRecording()}
+          onStopRecording={controller.handleStopRecording}
+          onCancelRecording={controller.handleCancelRecording}
+          pendingPost={controller.pendingPost}
+          onSelectPost={controller.handleSelectPost}
+          onClearPendingPost={controller.handleClearPendingPost}
+          replyingMessage={controller.replyingMessage}
+          onCancelReply={controller.handleCancelReply}
+          isSending={controller.isSendingMessage}
+          placeholder={`Nhập tin nhắn đầu tiên tới ${draftAdmin.fullName}...`}
+        />
       </div>
     );
   }
@@ -313,20 +387,22 @@ export const AdminConversationWorkspace: React.FC<
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={controller.handleToggleDetailPanel}
-            aria-expanded={controller.isDetailPanelOpen}
-            aria-label="Chi tiết"
-            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-              controller.isDetailPanelOpen
-                ? 'border-primary bg-secondary text-primary-active'
-                : 'border-border bg-card text-foreground hover:bg-background hover:text-primary'
-            }`}
-          >
-            <InfoIcon className="w-4 h-4" />
-            <span className="hidden sm:inline">Chi tiết</span>
-          </button>
+          {!conversation.id.startsWith('temp-') && (
+            <button
+              type="button"
+              onClick={controller.handleToggleDetailPanel}
+              aria-expanded={controller.isDetailPanelOpen}
+              aria-label="Chi tiết"
+              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                controller.isDetailPanelOpen
+                  ? 'border-primary bg-secondary text-primary-active'
+                  : 'border-border bg-card text-foreground hover:bg-background hover:text-primary'
+              }`}
+            >
+              <InfoIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">Chi tiết</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -344,31 +420,31 @@ export const AdminConversationWorkspace: React.FC<
         </div>
       )}
 
-      {/* Messages Canvas */}
-      <div
-        tabIndex={0}
-        aria-label="Danh sách tin nhắn hội thoại"
-        className="flex flex-1 flex-col items-center justify-center overflow-y-auto p-6 text-center bg-background min-h-0 focus-visible:outline-none"
-      >
-        <div className="max-w-md space-y-3 rounded-2xl border border-border bg-card p-6 shadow-xs">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-secondary text-primary">
-            {isComposerLocked ? (
-              <LockIcon className="w-6 h-6" />
-            ) : (
-              <MessageSquareIcon className="w-6 h-6" />
-            )}
-          </div>
-          <h3 className="text-sm font-semibold text-foreground">
-            {isComposerLocked
-              ? 'Hội thoại đang ở chế độ chỉ xem lịch sử'
-              : 'Chưa có tin nhắn trong cuộc hội thoại này'}
-          </h3>
-          <p className="text-xs text-muted leading-relaxed">
-            {isComposerLocked
-              ? 'Khi có yêu cầu hỗ trợ mới được tiếp nhận hoặc mở lại xử lý, khung nhập tin nhắn sẽ tự động mở khóa trở lại.'
-              : 'Không gian hội thoại và kiểm soát trạng thái đã sẵn sàng. Luồng gửi nhận tin nhắn thời gian thực sẽ được tích hợp ở giai đoạn tiếp theo.'}
-          </p>
-          {isClientConversation && conversation.requests.length > 0 && (
+      {/* Realtime Messages List */}
+      <ChatMessageList
+        messages={controller.activeMessages}
+        currentUserId={controller.currentUserId}
+        showSenderMeta={true}
+        isLoading={controller.isLoadingMessages}
+        isError={controller.isMessagesError}
+        onRetry={controller.handleRetryMessages}
+        hasMoreOlder={controller.hasMoreOlderMessages}
+        isLoadingOlder={controller.isLoadingOlderMessages}
+        onLoadOlder={controller.handleLoadOlderMessages}
+        typingUsers={controller.typingUsers}
+        isLocked={isComposerLocked}
+        emptyTitle={
+          isComposerLocked
+            ? 'Hội thoại đang ở chế độ chỉ xem lịch sử'
+            : 'Chưa có tin nhắn trong cuộc hội thoại này'
+        }
+        emptyDescription={
+          isComposerLocked
+            ? 'Khi có yêu cầu hỗ trợ mới được tiếp nhận hoặc mở lại xử lý, khung nhập tin nhắn sẽ tự động mở khóa trở lại.'
+            : 'Hãy gửi tin nhắn, hình ảnh, video, bản ghi âm hoặc chia sẻ bài viết để bắt đầu trao đổi.'
+        }
+        emptyExtra={
+          isClientConversation && conversation.requests.length > 0 ? (
             <button
               type="button"
               onClick={controller.handleToggleDetailPanel}
@@ -379,123 +455,65 @@ export const AdminConversationWorkspace: React.FC<
                 Xem {conversation.requests.length} yêu cầu hỗ trợ liên quan
               </span>
             </button>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+        onOpenLightbox={controller.handleOpenLightbox}
+        onOpenPost={controller.handleOpenPostFromMessage}
+        onReplyMessage={controller.handleReplyMessage}
+        onForwardMessage={
+          isClientConversation ? undefined : controller.handleOpenForwardModal
+        }
+        onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
+        onRemoveFailedMessage={controller.handleRemoveFailedMessage}
+      />
 
-      {/* Detailed Message Input Bar */}
-      <footer className="border-t border-border bg-card p-3 sm:p-4 shrink-0">
-        <div className="mx-auto flex w-full max-w-4xl items-end gap-2">
-          {/* Media Image Button */}
-          <button
-            type="button"
-            disabled={isComposerLocked}
-            onClick={() => controller.handlePendingMessagingAction('Gửi ảnh')}
-            aria-label="Gửi hình ảnh"
-            title={
-              isComposerLocked
-                ? 'Hội thoại đã khóa, không thể gửi ảnh'
-                : 'Gửi hình ảnh'
-            }
-            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-              isComposerLocked
-                ? 'border-border/50 bg-background text-muted/40 cursor-not-allowed'
-                : 'border-border bg-background text-foreground hover:border-secondary-strong hover:bg-secondary/40 hover:text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
-            }`}
-          >
-            <ImageIcon className="w-5 h-5" />
-          </button>
+      {/* Unified Rounded Message Input Bar */}
+      <ChatComposerBar
+        text={controller.composerText}
+        onTextChange={controller.handleComposerTextChange}
+        onKeyDown={controller.handleComposerKeyDown}
+        onSend={() => void controller.handleSendMessage()}
+        pendingFiles={controller.pendingFiles}
+        onPickFiles={controller.handlePickFiles}
+        onRemovePendingFile={controller.handleRemovePendingFile}
+        recordedAudio={controller.recordedAudio}
+        onClearRecordedAudio={controller.handleClearRecordedAudio}
+        isRecordingAudio={controller.isRecordingAudio}
+        recordingDuration={controller.recordingDuration}
+        recordingLevels={controller.recordingLevels}
+        onStartRecording={() => void controller.handleStartRecording()}
+        onStopRecording={controller.handleStopRecording}
+        onCancelRecording={controller.handleCancelRecording}
+        pendingPost={controller.pendingPost}
+        onSelectPost={controller.handleSelectPost}
+        onClearPendingPost={controller.handleClearPendingPost}
+        replyingMessage={controller.replyingMessage}
+        onCancelReply={controller.handleCancelReply}
+        isSending={controller.isSendingMessage}
+        disabled={isComposerLocked}
+        lockedPlaceholder="Hội thoại đã bị khóa do tất cả yêu cầu hỗ trợ đã hoàn tất..."
+        placeholder={`Nhập tin nhắn tới ${headerTitle}...`}
+      />
 
-          {/* Media Video Button */}
-          <button
-            type="button"
-            disabled={isComposerLocked}
-            onClick={() => controller.handlePendingMessagingAction('Gửi video')}
-            aria-label="Gửi video"
-            title={
-              isComposerLocked
-                ? 'Hội thoại đã khóa, không thể gửi video'
-                : 'Gửi video'
-            }
-            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-              isComposerLocked
-                ? 'border-border/50 bg-background text-muted/40 cursor-not-allowed'
-                : 'border-border bg-background text-foreground hover:border-secondary-strong hover:bg-secondary/40 hover:text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
-            }`}
-          >
-            <VideoIcon className="w-5 h-5" />
-          </button>
+      <ChatMediaLightboxModal
+        lightbox={controller.lightbox}
+        onClose={controller.handleCloseLightbox}
+        onPrev={controller.handlePrevLightbox}
+        onNext={controller.handleNextLightbox}
+      />
 
-          {/* Attach File Button */}
-          <button
-            type="button"
-            disabled={isComposerLocked}
-            onClick={() =>
-              controller.handlePendingMessagingAction('Đính kèm tệp')
-            }
-            aria-label="Đính kèm tệp"
-            title={
-              isComposerLocked
-                ? 'Hội thoại đã khóa, không thể đính kèm tệp'
-                : 'Đính kèm tệp'
-            }
-            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-              isComposerLocked
-                ? 'border-border/50 bg-background text-muted/40 cursor-not-allowed'
-                : 'border-border bg-background text-foreground hover:border-secondary-strong hover:bg-secondary/40 hover:text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
-            }`}
-          >
-            <PaperclipIcon className="w-5 h-5" />
-          </button>
-
-          {/* Message Input */}
-          <div className="relative flex-1 min-w-0">
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={controller.composerText}
-              onChange={(e) =>
-                controller.handleComposerTextChange(e.target.value)
-              }
-              onKeyDown={controller.handleComposerKeyDown}
-              disabled={isComposerLocked}
-              placeholder={
-                isComposerLocked
-                  ? 'Hội thoại đã bị khóa do tất cả yêu cầu hỗ trợ đã hoàn tất...'
-                  : `Nhập tin nhắn tới ${headerTitle}...`
-              }
-              aria-label="Nhập nội dung tin nhắn"
-              className={`min-h-[44px] max-h-[120px] w-full resize-none rounded-xl border px-3.5 py-2.5 text-sm leading-relaxed transition-colors block focus:outline-none ${
-                isComposerLocked
-                  ? 'border-border/60 bg-background/60 text-muted/60 placeholder:text-muted cursor-not-allowed'
-                  : 'border-border bg-background text-foreground placeholder:text-muted focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/40'
-              }`}
-            />
-          </div>
-
-          {/* Send Button */}
-          <button
-            type="button"
-            disabled={isComposerLocked}
-            onClick={() =>
-              controller.handlePendingMessagingAction('Gửi tin nhắn')
-            }
-            aria-label="Gửi tin nhắn"
-            title={
-              isComposerLocked
-                ? 'Hội thoại đã khóa, không thể gửi tin nhắn'
-                : 'Gửi tin nhắn'
-            }
-            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${
-              isComposerLocked
-                ? 'border border-border/50 bg-background text-muted/40 cursor-not-allowed'
-                : 'bg-primary text-on-primary hover:bg-primary-hover active:bg-primary-active cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
-            }`}
-          >
-            <SendIcon className="w-5 h-5" />
-          </button>
-        </div>
-      </footer>
+      <ChatForwardMessageModal
+        isOpen={Boolean(controller.forwardingMessage)}
+        message={controller.forwardingMessage}
+        targets={controller.forwardTargets}
+        extraTargets={controller.extraForwardTargets}
+        extraSectionTitle="Quản trị viên chưa có hội thoại"
+        searchValue={controller.forwardSearch}
+        onSearchChange={controller.handleForwardSearchChange}
+        isLoadingExtra={controller.isLoadingExtraForwardTargets}
+        onClose={controller.handleCloseForwardModal}
+        onForwardToTarget={controller.handleForwardMessageToTarget}
+      />
     </div>
   );
 };

@@ -1,6 +1,11 @@
 import React from 'react';
 import { AppImage, EmptyState, ErrorState, formatRelativeTime } from '@/core';
 import {
+  EMPTY_MESSAGE_UNREAD_SUMMARY,
+  formatMessageBadgeCount,
+  type MessageUnreadSummary,
+} from '@/features/messages';
+import {
   getSupportConversationTypeLabel,
   type SupportConversationAudience,
   type SupportConversationSummary,
@@ -23,6 +28,7 @@ export interface AdminConversationSidebarProps {
   currentUserId: string | null;
   isLoading: boolean;
   isError: boolean;
+  unreadSummary?: MessageUnreadSummary;
   onSelectTab: (tab: SupportConversationAudience) => void;
   onPrefetchTab: (tab: SupportConversationAudience) => void;
   onSearchChange: (value: string) => void;
@@ -93,6 +99,7 @@ export const AdminConversationSidebar: React.FC<
   currentUserId,
   isLoading,
   isError,
+  unreadSummary = EMPTY_MESSAGE_UNREAD_SUMMARY,
   onSelectTab,
   onPrefetchTab,
   onSearchChange,
@@ -176,13 +183,18 @@ export const AdminConversationSidebar: React.FC<
             onClick={() => onSelectTab('CLIENT')}
             onMouseEnter={() => onPrefetchTab('CLIENT')}
             onFocus={() => onPrefetchTab('CLIENT')}
-            className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
               activeTab === 'CLIENT'
                 ? 'bg-card text-primary shadow-xs border border-border'
                 : 'text-muted hover:text-foreground'
             }`}
           >
-            Người dùng
+            <span>Người dùng</span>
+            {unreadSummary.supportClient > 0 && (
+              <span className="min-w-4.5 h-4.5 px-1 rounded-full bg-accent text-on-primary text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums">
+                {formatMessageBadgeCount(unreadSummary.supportClient)}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -191,13 +203,18 @@ export const AdminConversationSidebar: React.FC<
             onClick={() => onSelectTab('ADMIN')}
             onMouseEnter={() => onPrefetchTab('ADMIN')}
             onFocus={() => onPrefetchTab('ADMIN')}
-            className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
               activeTab === 'ADMIN'
                 ? 'bg-card text-primary shadow-xs border border-border'
                 : 'text-muted hover:text-foreground'
             }`}
           >
-            Admin
+            <span>Admin</span>
+            {unreadSummary.supportAdmin > 0 && (
+              <span className="min-w-4.5 h-4.5 px-1 rounded-full bg-accent text-on-primary text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums">
+                {formatMessageBadgeCount(unreadSummary.supportAdmin)}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -262,6 +279,9 @@ export const AdminConversationSidebar: React.FC<
             const isSelected = conv.id === selectedConversationId;
             const meta = getConversationDisplayMeta(conv, currentUserId);
             const initial = meta.title.charAt(0).toUpperCase() || 'L';
+            const unreadCount =
+              unreadSummary.byConversation[`SUPPORT:${conv.id}`] ?? 0;
+            const unreadLabel = formatMessageBadgeCount(unreadCount);
 
             return (
               <button
@@ -333,18 +353,40 @@ export const AdminConversationSidebar: React.FC<
                   </div>
 
                   <div className="mt-1 flex items-center justify-between gap-1.5">
-                    <span className="truncate text-xs text-muted">
-                      {meta.subtitle}
+                    <span
+                      className={`truncate text-xs ${
+                        unreadCount > 0 && !isSelected
+                          ? 'font-semibold text-foreground'
+                          : 'text-muted'
+                      }`}
+                    >
+                      {conv.lastMessage ? (
+                        <>
+                          <span className="font-medium text-foreground">
+                            {conv.lastMessage.senderName}:{' '}
+                          </span>
+                          {conv.lastMessage.previewText}
+                        </>
+                      ) : (
+                        meta.subtitle
+                      )}
                     </span>
-                    {conv.isLocked && (
-                      <span
-                        title="Hội thoại đã khóa gửi tin nhắn"
-                        className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] font-semibold text-muted"
-                      >
-                        <LockIcon className="w-2.5 h-2.5" />
-                        Khóa
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {unreadLabel && (
+                        <span className="min-w-5 h-5 px-1.5 rounded-full bg-accent text-on-primary text-[11px] font-bold leading-none inline-flex items-center justify-center tabular-nums">
+                          {unreadLabel}
+                        </span>
+                      )}
+                      {conv.isLocked && (
+                        <span
+                          title="Hội thoại đã khóa gửi tin nhắn"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] font-semibold text-muted"
+                        >
+                          <LockIcon className="w-2.5 h-2.5" />
+                          Khóa
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </button>

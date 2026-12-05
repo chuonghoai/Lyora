@@ -87,6 +87,7 @@ lyora_web/
 │   │   │   │   ├── HomeView.tsx        # View trình diễn
 │   │   │   │   └── home.controller.ts  # Controller điều phối
 │   │   │   └── index.ts
+│   │   ├── shared/                     # Thành phần UI liên phân hệ dùng chung giữa Admin & Client (phụ thuộc @features)
 │   │   └── index.ts                    # Public barrel export (@ui / @/ui)
 │   │
 │   ├── routes/                         # 4. ROUTER LAYER — Định tuyến tập trung
@@ -143,7 +144,7 @@ lyora_web/
    - Query Key Factory có hậu tố `*.keys.ts`.
    - Cấu hình cache mặc định tại `AppProviders`: `staleTime: 10 phút` (600,000 ms), `gcTime: 15 phút` (900,000 ms).
 3. **Cấu Trúc Flat Bên Trong Từng Submodule UI:**
-   - Trong `src/ui/`, chỉ có đúng 3 module gốc: `admin`, `auth`, `client`.
+   - Trong `src/ui/`, tổ chức thành 3 phân hệ chính (`admin`, `auth`, `client`) và thư mục `shared/` dành riêng cho các thành phần UI liên phân hệ phụ thuộc `@features` (ví dụ bộ UI chat thời gian thực dùng chung giữa Admin và Client; các UI primitives không phụ thuộc feature vẫn bắt buộc đặt tại `src/core/components/`).
    - Bên trong mỗi submodule, `*View.tsx`, `*.controller.ts` và subcomponents nằm phẳng cùng thư mục.
    - **Tuyệt đối KHÔNG** tạo các thư mục con `views/`, `controllers/`, `components/`.
 4. **Data Layer Không Chứa UI:**

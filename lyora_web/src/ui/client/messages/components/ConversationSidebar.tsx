@@ -2,6 +2,11 @@ import React from 'react';
 import { AppImage, EmptyState, ErrorState, formatRelativeTime } from '@/core';
 import type { ConversationSummary } from '@/features/conversations';
 import {
+  EMPTY_MESSAGE_UNREAD_SUMMARY,
+  formatMessageBadgeCount,
+  type MessageUnreadSummary,
+} from '@/features/messages';
+import {
   getSupportConversationTypeLabel,
   type SupportConversationSummary,
 } from '@/features/support';
@@ -20,6 +25,7 @@ interface ConversationSidebarProps {
   conversations: ConversationSummary[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onPrefetch?: (id: string) => void;
   isLoading: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -32,16 +38,19 @@ interface ConversationSidebarProps {
   supportConversations?: SupportConversationSummary[];
   selectedSupportId?: string | null;
   onSelectSupport?: (id: string) => void;
+  onPrefetchSupport?: (id: string) => void;
   isLoadingSupport?: boolean;
   isSupportError?: boolean;
   onRetrySupport?: () => void;
   onOpenSupportPage?: () => void;
+  unreadSummary?: MessageUnreadSummary;
 }
 
 export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
   conversations,
   selectedId,
   onSelect,
+  onPrefetch,
   isLoading,
   isError = false,
   onRetry,
@@ -54,10 +63,12 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
   supportConversations = [],
   selectedSupportId = null,
   onSelectSupport,
+  onPrefetchSupport,
   isLoadingSupport = false,
   isSupportError = false,
   onRetrySupport,
   onOpenSupportPage,
+  unreadSummary = EMPTY_MESSAGE_UNREAD_SUMMARY,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const isSupportTab = filterType === 'SUPPORT';
@@ -136,64 +147,44 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
           />
         </div>
 
-        {/* Filter Tabs */}
+        {/* Filter Tabs (4 tabs với badge tin nhắn chưa đọc realtime) */}
         <div
           role="tablist"
           aria-label="Phân loại cuộc hội thoại"
           className="mt-2.5 flex items-center gap-1 overflow-x-auto"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filterType === 'ALL'}
-            onClick={() => onFilterChange('ALL')}
-            className={`min-h-[36px] shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              filterType === 'ALL'
-                ? 'bg-secondary text-primary font-semibold'
-                : 'text-muted hover:bg-background hover:text-foreground'
-            }`}
-          >
-            Tất cả
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filterType === 'DIRECT'}
-            onClick={() => onFilterChange('DIRECT')}
-            className={`min-h-[36px] shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              filterType === 'DIRECT'
-                ? 'bg-secondary text-primary font-semibold'
-                : 'text-muted hover:bg-background hover:text-foreground'
-            }`}
-          >
-            Cá nhân
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filterType === 'GROUP'}
-            onClick={() => onFilterChange('GROUP')}
-            className={`min-h-[36px] shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              filterType === 'GROUP'
-                ? 'bg-secondary text-primary font-semibold'
-                : 'text-muted hover:bg-background hover:text-foreground'
-            }`}
-          >
-            Nhóm
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filterType === 'SUPPORT'}
-            onClick={() => onFilterChange('SUPPORT')}
-            className={`min-h-[36px] shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              filterType === 'SUPPORT'
-                ? 'bg-secondary text-primary font-semibold'
-                : 'text-muted hover:bg-background hover:text-foreground'
-            }`}
-          >
-            Hỗ trợ
-          </button>
+          {(
+            [
+              { id: 'ALL', label: 'Tất cả', count: unreadSummary.socialTotal },
+              { id: 'DIRECT', label: 'Cá nhân', count: unreadSummary.direct },
+              { id: 'GROUP', label: 'Nhóm', count: unreadSummary.group },
+              { id: 'SUPPORT', label: 'Hỗ trợ', count: unreadSummary.supportClient },
+            ] as const
+          ).map((tab) => {
+            const tabBadge = formatMessageBadgeCount(tab.count);
+            const active = filterType === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onFilterChange(tab.id)}
+                className={`min-h-[36px] shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-secondary text-primary font-semibold'
+                    : 'text-muted hover:bg-background hover:text-foreground'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tabBadge && (
+                  <span className="min-w-4.5 h-4.5 px-1 rounded-full bg-accent text-on-primary text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums">
+                    {tabBadge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -256,12 +247,17 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
               const displayName =
                 adminUser?.fullName || 'Đội ngũ Quản trị viên Lyora';
               const initial = displayName.charAt(0).toUpperCase();
+              const supportUnread =
+                unreadSummary.byConversation[`SUPPORT:${conv.id}`] ?? 0;
+              const supportUnreadLabel = formatMessageBadgeCount(supportUnread);
 
               return (
                 <button
                   key={conv.id}
                   type="button"
                   onClick={() => onSelectSupport?.(conv.id)}
+                  onMouseEnter={() => onPrefetchSupport?.(conv.id)}
+                  onFocus={() => onPrefetchSupport?.(conv.id)}
                   aria-selected={isSelected}
                   className={`group flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     isSelected
@@ -294,9 +290,31 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
                       </span>
                     </div>
 
-                    <p className="mt-0.5 truncate text-xs text-muted">
-                      {conv.subject}
-                    </p>
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <p
+                        className={`truncate text-xs ${
+                          supportUnread > 0 && !isSelected
+                            ? 'font-semibold text-foreground'
+                            : 'text-muted'
+                        }`}
+                      >
+                        {conv.lastMessage ? (
+                          <>
+                            <span className="font-medium text-foreground">
+                              {conv.lastMessage.senderName}:{' '}
+                            </span>
+                            {conv.lastMessage.previewText}
+                          </>
+                        ) : (
+                          conv.subject
+                        )}
+                      </p>
+                      {supportUnreadLabel && (
+                        <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-accent text-on-primary text-[11px] font-bold leading-none inline-flex items-center justify-center tabular-nums">
+                          {supportUnreadLabel}
+                        </span>
+                      )}
+                    </div>
 
                     <div className="mt-1 flex items-center justify-between gap-1.5">
                       <span className="inline-flex items-center rounded bg-secondary/70 px-1.5 py-0.5 text-[10px] font-medium text-primary-active">
@@ -385,7 +403,9 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
               key={conv.id}
               conversation={conv}
               isSelected={conv.id === selectedId}
+              unreadCount={unreadSummary.byConversation[`SOCIAL:${conv.id}`] ?? 0}
               onSelect={onSelect}
+              onPrefetch={onPrefetch}
             />
           ))
         )}

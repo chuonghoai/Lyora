@@ -49,18 +49,21 @@ describe('RealtimeGateway', () => {
     expect(client.disconnect).not.toHaveBeenCalled();
   });
 
-  it('cho phép ADMIN kết nối phòng user riêng để nhận thông báo realtime và không gắn handler bạn bè', async () => {
+  it('cho phép ADMIN kết nối phòng user riêng, gắn handler nhắn tin và không gắn handler bạn bè', async () => {
     jwtService.verifyAsync.mockResolvedValue({
       sub: 'admin-1',
       email: 'admin@example.com',
       role: UserRole.ADMIN,
     });
+    const registeredEvents: string[] = [];
     const client = {
       id: 'socket-admin-1',
       handshake: { auth: { token: 'admin-token' } },
       data: {},
       join: jest.fn(),
-      on: jest.fn(),
+      on: jest.fn((event: string) => {
+        registeredEvents.push(event);
+      }),
       disconnect: jest.fn(),
     };
 
@@ -68,8 +71,131 @@ describe('RealtimeGateway', () => {
 
     expect(client.join).toHaveBeenCalledWith('user:admin-1');
     expect(client.data).toEqual({ userId: 'admin-1', role: UserRole.ADMIN });
-    expect(client.on).not.toHaveBeenCalled();
+    expect(registeredEvents).toEqual([
+      'message.send',
+      'message.typing.start',
+      'message.typing.stop',
+    ]);
     expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('chuyển event message.send và typing vào MessagesService cho cả CLIENT và ADMIN', async () => {
+    const handlers = new Map<
+      string,
+      (payload: unknown, acknowledge?: jest.Mock) => void
+    >();
+    const sendMessageRealtime = jest.fn().mockResolvedValue({ id: 'msg-1' });
+    const handleTypingEvent = jest.fn().mockResolvedValue(undefined);
+    moduleRef.get.mockReturnValue({ sendMessageRealtime, handleTypingEvent });
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'admin-1',
+      email: 'admin@example.com',
+      role: UserRole.ADMIN,
+    });
+    const client = {
+      id: 'socket-admin-2',
+      handshake: { auth: { token: 'admin-token' } },
+      data: {},
+      join: jest.fn(),
+      on: jest.fn(
+        (
+          event: string,
+          handler: (payload: unknown, acknowledge?: jest.Mock) => void,
+        ) => {
+          handlers.set(event, handler);
+        },
+      ),
+      disconnect: jest.fn(),
+    };
+
+    await gateway.handleConnection(client as never);
+
+    const ack = jest.fn();
+    handlers.get('message.send')?.(
+      {
+        scope: 'SUPPORT',
+        conversationId: 'conv-1',
+        type: 'TEXT',
+        content: 'Hi',
+      },
+      ack,
+    );
+    handlers.get('message.typing.start')?.({
+      scope: 'SUPPORT',
+      conversationId: 'conv-1',
+    });
+    handlers.get('message.typing.stop')?.({
+      scope: 'SUPPORT',
+      conversationId: 'conv-1',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sendMessageRealtime).toHaveBeenCalledWith(
+      { id: 'admin-1', role: UserRole.ADMIN },
+      {
+        scope: 'SUPPORT',
+        conversationId: 'conv-1',
+        type: 'TEXT',
+        content: 'Hi',
+      },
+    );
+    expect(ack).toHaveBeenCalledWith({ success: true, data: { id: 'msg-1' } });
+    expect(handleTypingEvent).toHaveBeenCalledWith(
+      { id: 'admin-1', role: UserRole.ADMIN },
+      { scope: 'SUPPORT', conversationId: 'conv-1' },
+      true,
+    );
+    expect(handleTypingEvent).toHaveBeenCalledWith(
+      { id: 'admin-1', role: UserRole.ADMIN },
+      { scope: 'SUPPORT', conversationId: 'conv-1' },
+      false,
+    );
+  });
+
+  it('giới hạn tần suất (rate limit) khi client spam quá nhiều event message.send', async () => {
+    const handlers = new Map<
+      string,
+      (payload: unknown, acknowledge?: jest.Mock) => void
+    >();
+    const sendMessageRealtime = jest.fn().mockResolvedValue({ id: 'msg-ok' });
+    moduleRef.get.mockReturnValue({ sendMessageRealtime });
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-spam',
+      email: 'spam@example.com',
+      role: UserRole.CLIENT,
+    });
+    const client = {
+      id: 'socket-spam',
+      handshake: { auth: { token: 'valid-token' } },
+      data: {},
+      join: jest.fn(),
+      on: jest.fn(
+        (
+          event: string,
+          handler: (payload: unknown, acknowledge?: jest.Mock) => void,
+        ) => {
+          handlers.set(event, handler);
+        },
+      ),
+      disconnect: jest.fn(),
+    };
+
+    await gateway.handleConnection(client as never);
+    const sendHandler = handlers.get('message.send');
+
+    for (let i = 0; i < 30; i += 1) {
+      sendHandler?.({ type: 'TEXT', content: `msg-${i}` }, jest.fn());
+    }
+    const blockedAck = jest.fn();
+    sendHandler?.({ type: 'TEXT', content: 'msg-31' }, blockedAck);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sendMessageRealtime).toHaveBeenCalledTimes(30);
+    expect(blockedAck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+      }),
+    );
   });
 
   it('ngắt client khi JWT không hợp lệ', async () => {

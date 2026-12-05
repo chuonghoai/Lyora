@@ -1,5 +1,6 @@
 import { PaginationMetaDto } from '../../../common/dto/api-response.dto';
 import { UserRole } from '../../../common/enums/role.enum';
+import { LastMessageSummary } from '../../messages/interfaces/message.interface';
 import {
   SupportConversationMemberRole,
   SupportConversationStatus,
@@ -88,6 +89,7 @@ export interface SupportConversationSummaryResponse {
   canSendMessage: boolean;
   isLocked: boolean;
   lockReason: string | null;
+  lastMessage?: LastMessageSummary | null;
 }
 
 export interface SupportConversationDetailResponse extends SupportConversationSummaryResponse {

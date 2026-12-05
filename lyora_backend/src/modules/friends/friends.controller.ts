@@ -12,9 +12,11 @@ import {
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { ApiResponseDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import { AcceptedFriendsQueryDto } from './dto/accepted-friends-query.dto';
 import { FriendResponseDto } from './dto/friend-response.dto';
 import { FriendDiscoveryResponseDto } from './dto/friend-discovery-response.dto';
 import { FriendSearchQueryDto } from './dto/friend-search-query.dto';
@@ -31,6 +33,24 @@ export class FriendsController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ): Promise<FriendResponseDto[]> {
     return this.friendsService.getAcceptedFriends(currentUser.id);
+  }
+
+  @Get('paginated')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy danh sách bạn bè phân trang thành công')
+  async getFriendsPaginated(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Query() query: AcceptedFriendsQueryDto,
+  ) {
+    const result = await this.friendsService.getAcceptedFriendsPaginated(
+      currentUser.id,
+      query,
+    );
+    return new ApiResponseDto(
+      true,
+      'Lấy danh sách bạn bè phân trang thành công',
+      result,
+    );
   }
 
   @Get('suggestions')

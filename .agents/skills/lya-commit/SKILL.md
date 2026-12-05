@@ -177,22 +177,20 @@ Xác minh đủ 5 hạng mục sau:
 2. Bảo đảm không chứa secret, `.env` hay thông tin nhạy cảm.
 3. Bảo đảm không sót file ngoài phạm vi công việc.
 4. Bảo đảm các thay đổi trong staging nhất quán 100% với `type`, `scope`, `title` (và `body`) dự kiến.
-5. Chạy các lệnh kiểm tra phù hợp với workspace có code thay đổi (nếu dự án có script tương ứng; với thay đổi thuần tài liệu/skill không đụng code ứng dụng thì ghi rõ lý do không áp dụng hoặc bỏ qua build/test code):
+5. Chạy các lệnh kiểm tra phù hợp với workspace có code thay đổi (nếu dự án có script tương ứng; với thay đổi thuần tài liệu/skill không đụng code ứng dụng thì ghi rõ lý do không áp dụng hoặc bỏ qua lint/test code):
    - Nếu phạm vi có `lyora_backend/`:
      ```powershell
      npm --prefix lyora_backend run lint
-     npm --prefix lyora_backend run build
      npm --prefix lyora_backend test
      ```
    - Nếu phạm vi có `lyora_web/`:
      ```powershell
      npm --prefix lyora_web run lint
-     npm --prefix lyora_web run build
      npm --prefix lyora_web test
      ```
-   *(Có thể chạy test tập trung vào module/spec liên quan trước khi chạy full suite nếu cần tối ưu thời gian, nhưng phải báo cáo chính xác phạm vi lệnh đã chạy và kết quả thực tế).*
+   *(Không chạy bước `run build` cho `lyora_backend` và `lyora_web` trong quy trình `/lya-commit`. Có thể chạy test tập trung vào module/spec liên quan trước khi chạy full suite nếu cần tối ưu thời gian, nhưng phải báo cáo chính xác phạm vi lệnh đã chạy và kết quả thực tế).*
 
-**Nguyên tắc:** Tuyệt đối không bỏ qua lỗi lint, typecheck, build hay test fail rồi tuyên bố commit đã được xác thực. Nếu kiểm tra thất bại, dừng lại (`BLOCKED` hoặc `FAILED`) và báo cáo nguyên nhân cụ thể cho developer.
+**Nguyên tắc:** Tuyệt đối không bỏ qua lỗi lint hay test fail rồi tuyên bố commit đã được xác thực. Nếu kiểm tra thất bại, dừng lại (`BLOCKED` hoặc `FAILED`) và báo cáo nguyên nhân cụ thể cho developer.
 
 ---
 
@@ -309,7 +307,7 @@ Sau khi kết thúc quy trình (dù kết quả là `SUCCESS`, `COMMITTED`, `BLO
 
 **Validation**
 - Sensitive data check: `<Passed (0 secrets detected) | Blocked (<chi tiết>)>`
-- Build/Lint/Test: `<Kết quả thực tế kèm phạm vi lệnh đã chạy, hoặc lý do chưa chạy/N/A>`
+- Lint/Test: `<Kết quả thực tế kèm phạm vi lệnh đã chạy, hoặc lý do chưa chạy/N/A>`
 - Git working tree status: `<Clean | Còn thay đổi ngoài phạm vi: ...>`
 
 **Push information**

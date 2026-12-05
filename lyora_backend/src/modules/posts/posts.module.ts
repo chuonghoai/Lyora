@@ -41,6 +41,6 @@ import { PostAiSuggestionService } from './services/post-ai-suggestion.service';
     MediaUploadService,
     PostAiSuggestionService,
   ],
-  exports: [PostsService, AdminPostsService],
+  exports: [PostsService, AdminPostsService, CloudinaryService],
 })
 export class PostsModule {}

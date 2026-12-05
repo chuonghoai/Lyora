@@ -32,6 +32,7 @@ export const MessagesPage: React.FC = () => {
           conversations={controller.conversations}
           selectedId={controller.selectedConversationId}
           onSelect={controller.handleSelectConversation}
+          onPrefetch={controller.handlePrefetchConversation}
           isLoading={controller.isLoadingConversations}
           isError={controller.isConversationsError}
           onRetry={controller.handleRetryConversations}
@@ -44,10 +45,12 @@ export const MessagesPage: React.FC = () => {
           supportConversations={controller.supportConversations}
           selectedSupportId={controller.selectedSupportConversationId}
           onSelectSupport={controller.handleSelectSupportConversation}
+          onPrefetchSupport={controller.handlePrefetchSupportConversation}
           isLoadingSupport={controller.isLoadingSupportConversations}
           isSupportError={controller.isSupportConversationsError}
           onRetrySupport={controller.handleRetrySupportConversations}
           onOpenSupportPage={() => controller.handleNavigateToSupport()}
+          unreadSummary={controller.unreadSummary}
         />
       </div>
 
@@ -80,7 +83,7 @@ export const MessagesPage: React.FC = () => {
 
       {/* 3. Right Info Panel: Collapsible on desktop, full modal on mobile if open */}
       {controller.isInfoPanelOpen && hasAnySelection && (
-        <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-80 lg:static lg:z-auto lg:w-80 shrink-0 shadow-lg lg:shadow-none bg-card">
+        <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
           {controller.selectedSupportConversationId ? (
             <SupportConversationInfoPanel controller={controller} />
           ) : (

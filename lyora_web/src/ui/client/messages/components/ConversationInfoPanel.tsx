@@ -50,6 +50,8 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
       conversations={conversations}
       onOpenGroupModal={onOpenGroupModal}
       onOpenUserProfile={controller?.handleOpenUserProfile}
+      onOpenLightbox={controller?.handleOpenLightbox}
+      onOpenPost={controller?.handleOpenPostFromMessage}
     />
   );
 };

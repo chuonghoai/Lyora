@@ -39,4 +39,7 @@ export class ConversationMember extends AbstractBaseEntity {
     name: 'joined_at',
   })
   joinedAt: Date;
+
+  @Column({ type: 'timestamptz', nullable: true, name: 'last_read_at' })
+  lastReadAt: Date | null;
 }

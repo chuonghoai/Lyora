@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { isApiError, toast, useDebounce } from '@/core';
+import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
 import {
   useAdminUsersOnlineStatusQuery,
   useAdminUsersQuery,
@@ -10,9 +10,10 @@ import {
   type AdminUserSortBy,
   type AdminUserSortOrder,
   type AdminUserStatusFilter,
+  type AdminUserSummaryItem,
   type CreateAdminUserPayload,
 } from '@/features/user';
-import { getAdminUserDetailPath } from '@/routes/paths';
+import { getAdminUserDetailPath, ROUTES } from '@/routes/paths';
 
 export type AdminUserSortOption =
   | 'createdAt:DESC'
@@ -32,6 +33,7 @@ function parseSortOption(option: AdminUserSortOption): {
 
 export function useAdminUsersController() {
   const navigate = useNavigate();
+  const currentUser = useAuthStore((s) => s.user);
 
   const [activeRoleTab, setActiveRoleTab] = useState<AdminUserRoleTab>('ALL');
   const [statusFilter, setStatusFilter] = useState<AdminUserStatusFilter>('ALL');
@@ -147,6 +149,30 @@ export function useAdminUsersController() {
     navigate(getAdminUserDetailPath(userId));
   };
 
+  const handleMessageAdmin = (targetAdmin: AdminUserSummaryItem) => {
+    if (
+      targetAdmin.role !== 'ADMIN' ||
+      !targetAdmin.isActive ||
+      targetAdmin.id === currentUser?.id
+    ) {
+      return;
+    }
+    navigate(
+      `${ROUTES.ADMIN.MESSAGES}?tab=admin&draftAdminId=${encodeURIComponent(targetAdmin.id)}`,
+      {
+        state: {
+          draftAdmin: {
+            id: targetAdmin.id,
+            fullName: targetAdmin.fullName,
+            email: targetAdmin.email,
+            avatarUrl: targetAdmin.avatarUrl ?? null,
+            isOnline: targetAdmin.isOnline,
+          },
+        },
+      },
+    );
+  };
+
   const handleOpenCreateModal = () => {
     setCreateUserError(null);
     setIsCreateModalOpen(true);
@@ -233,6 +259,7 @@ export function useAdminUsersController() {
     isRefreshingOnlineStatus: onlineStatusQuery.isFetching,
     lastOnlineCheckedAt: onlineStatusQuery.data?.checkedAt ?? null,
     isError: usersQuery.isError,
+    currentUserId: currentUser?.id ?? null,
     isCreateModalOpen,
     isCreatingUser: createUserMutation.isPending,
     createUserError,
@@ -246,6 +273,7 @@ export function useAdminUsersController() {
     handlePageChange,
     handleRefresh,
     handleOpenUserDetail,
+    handleMessageAdmin,
     handleOpenCreateModal,
     handleCloseCreateModal,
     handleCreateUser,

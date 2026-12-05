@@ -1,8 +1,10 @@
 import React from 'react';
 import { AppImage, ErrorState } from '@/core';
+import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
+import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
+import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
+import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import type { MessagesController } from '../messages.controller';
-import { ChatComposer } from './ChatComposer';
-import { ChatMessageList } from './ChatMessageList';
 import {
   ArrowLeftIcon,
   InfoIcon,
@@ -64,10 +66,12 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
 
   const isGroup = conversation.type === 'GROUP';
   const initial = (conversation.title || 'L').charAt(0).toUpperCase();
-  const directPartnerId = !isGroup
-    ? conversation.members?.find((m) => m.userId !== controller.currentUser?.id)?.userId ??
-      conversation.members?.[0]?.userId
-    : undefined;
+  const directPartner = !isGroup
+    ? conversation.members?.find((m) => m.userId !== controller.currentUser?.id)
+        ?.user ?? conversation.members?.[0]?.user
+    : null;
+  const directPartnerId = directPartner?.id;
+  const isPartnerOnline = Boolean(directPartner?.isOnline);
 
   return (
     <div className="flex h-full flex-1 flex-col bg-background min-w-0">
@@ -104,18 +108,25 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
                     <span>{initial}</span>
                   </div>
                 )}
+                {isPartnerOnline && (
+                  <span
+                    title="Đang hoạt động"
+                    className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-success ring-2 ring-card"
+                  />
+                )}
               </div>
 
               <div className="min-w-0">
                 <h2 className="truncate text-base font-semibold text-foreground group-hover:text-primary group-hover:underline leading-tight">
                   {conversation.title}
                 </h2>
-                <p className="text-xs text-muted">Hội thoại trực tiếp</p>
+                <p className="text-xs text-muted">
+                  {isPartnerOnline ? 'Đang hoạt động' : 'Hội thoại trực tiếp'}
+                </p>
               </div>
             </button>
           ) : (
             <>
-              {/* Avatar */}
               <div className="relative shrink-0">
                 {conversation.avatarUrl ? (
                   <AppImage
@@ -141,7 +152,6 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
                 )}
               </div>
 
-              {/* Title & Status */}
               <div className="min-w-0">
                 <h2 className="truncate text-base font-semibold text-foreground leading-tight">
                   {conversation.title}
@@ -157,38 +167,94 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         </div>
 
         {/* Right Action: Toggle Info Panel */}
-        <button
-          type="button"
-          onClick={onToggleInfoPanel}
-          aria-label={
-            isInfoPanelOpen
-              ? 'Đóng bảng thông tin'
-              : 'Xem thông tin hội thoại'
-          }
-          className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-            isInfoPanelOpen
-              ? 'text-primary'
-              : 'text-foreground hover:text-primary'
-          }`}
-        >
-          <InfoIcon className="h-6 w-6" />
-        </button>
+        {!conversation.id.startsWith('temp-') && (
+          <button
+            type="button"
+            onClick={onToggleInfoPanel}
+            aria-label={
+              isInfoPanelOpen
+                ? 'Đóng bảng thông tin'
+                : 'Xem thông tin hội thoại'
+            }
+            className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              isInfoPanelOpen
+                ? 'text-primary'
+                : 'text-foreground hover:text-primary'
+            }`}
+          >
+            <InfoIcon className="h-6 w-6" />
+          </button>
+        )}
       </header>
 
       {/* Main Workspace: Messages Display Area */}
       <ChatMessageList
         messages={controller.activeMessages}
-        conversation={conversation}
         currentUserId={controller.currentUser?.id}
+        showSenderMeta={isGroup}
+        isLoading={controller.isLoadingMessages}
+        isError={controller.isMessagesError}
+        onRetry={controller.handleRetryMessages}
+        hasMoreOlder={controller.hasMoreOlderMessages}
+        isLoadingOlder={controller.isLoadingOlderMessages}
+        onLoadOlder={controller.handleLoadOlderMessages}
+        typingUsers={controller.typingUsers}
+        onOpenLightbox={controller.handleOpenLightbox}
+        onOpenPost={controller.handleOpenPostFromMessage}
         onOpenUserProfile={controller.handleOpenUserProfile}
+        onReplyMessage={controller.handleReplyMessage}
+        onForwardMessage={controller.handleOpenForwardModal}
+        onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
+        onRemoveFailedMessage={controller.handleRemoveFailedMessage}
       />
 
-      {/* Bottom Area: Chat Composer */}
-      <ChatComposer
+      {/* Bottom Area: Unified Rounded Chat Composer */}
+      <ChatComposerBar
         text={controller.composerText}
-        onChange={controller.handleComposerTextChange}
+        onTextChange={controller.handleComposerTextChange}
         onKeyDown={controller.handleComposerKeyDown}
-        disabled
+        onSend={() => void controller.handleSendMessage()}
+        pendingFiles={controller.pendingFiles}
+        onPickFiles={controller.handlePickFiles}
+        onRemovePendingFile={controller.handleRemovePendingFile}
+        recordedAudio={controller.recordedAudio}
+        onClearRecordedAudio={controller.handleClearRecordedAudio}
+        isRecordingAudio={controller.isRecordingAudio}
+        recordingDuration={controller.recordingDuration}
+        recordingLevels={controller.recordingLevels}
+        onStartRecording={() => void controller.handleStartRecording()}
+        onStopRecording={controller.handleStopRecording}
+        onCancelRecording={controller.handleCancelRecording}
+        pendingPost={controller.pendingPost}
+        onSelectPost={controller.handleSelectPost}
+        onClearPendingPost={controller.handleClearPendingPost}
+        replyingMessage={controller.replyingMessage}
+        onCancelReply={controller.handleCancelReply}
+        isSending={controller.isSendingMessage}
+        placeholder={`Nhắn tin tới ${conversation.title}...`}
+      />
+
+      <ChatMediaLightboxModal
+        lightbox={controller.lightbox}
+        onClose={controller.handleCloseLightbox}
+        onPrev={controller.handlePrevLightbox}
+        onNext={controller.handleNextLightbox}
+      />
+
+      <ChatForwardMessageModal
+        isOpen={Boolean(controller.forwardingMessage)}
+        message={controller.forwardingMessage}
+        targets={controller.forwardTargets}
+        extraTargets={controller.extraForwardTargets}
+        extraSectionTitle="Bạn bè chưa có hội thoại"
+        searchValue={controller.forwardSearch}
+        onSearchChange={controller.handleForwardSearchChange}
+        isLoadingExtra={controller.isLoadingExtraForwardTargets}
+        hasMoreExtra={controller.hasMoreExtraForwardTargets}
+        isFetchingMoreExtra={controller.isFetchingMoreExtraForwardTargets}
+        onLoadMoreExtra={controller.handleLoadMoreExtraForwardTargets}
+        onClose={controller.handleCloseForwardModal}
+        onForwardToTarget={controller.handleForwardMessageToTarget}
       />
     </div>
   );

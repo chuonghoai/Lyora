@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FriendsModule } from '../friends/friends.module';
+import { Message } from '../messages/entities/message.entity';
 import { User } from '../users/entities/user.entity';
 import { ConversationsController } from './conversations.controller';
 import { ConversationsService } from './conversations.service';
@@ -14,6 +15,7 @@ import { IdempotencyRecord } from './entities/idempotency-record.entity';
       Conversation,
       ConversationMember,
       IdempotencyRecord,
+      Message,
       User,
     ]),
     FriendsModule,

@@ -12,7 +12,9 @@ import type { JwtPayload } from '../../common/interfaces/authenticated-user.inte
 import { UserRole } from '../../common/enums/role.enum';
 import {
   REALTIME_FRIENDS_SERVICE,
+  REALTIME_MESSAGES_SERVICE,
   type RealtimeFriendsService,
+  type RealtimeMessagesService,
 } from './realtime.constants';
 
 export interface RealtimeEvent<T = unknown> {
@@ -28,19 +30,70 @@ interface FriendActionPayload {
 interface SocketActionResponse {
   success: boolean;
   message?: string;
+  data?: unknown;
 }
 
 type SocketAcknowledgement = (response: SocketActionResponse) => void;
 
+const LOCAL_DEV_ORIGIN_PATTERN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const MESSAGE_SEND_RATE_LIMIT_MAX = 30;
+const MESSAGE_SEND_RATE_LIMIT_WINDOW_MS = 10_000;
+const TYPING_RATE_LIMIT_MAX = 20;
+const TYPING_RATE_LIMIT_WINDOW_MS = 10_000;
+
+function resolveAllowedRealtimeOrigins(): string[] {
+  const raw = process.env.CORS_ORIGIN ?? '';
+  const parsed = raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return parsed.length > 0
+    ? parsed
+    : [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'http://localhost:5174',
+        'http://127.0.0.1:5174',
+      ];
+}
+
+function validateRealtimeCorsOrigin(
+  origin: string | undefined,
+  callback: (err: Error | null, allow?: boolean) => void,
+): void {
+  if (!origin) {
+    callback(null, true);
+    return;
+  }
+  const nodeEnv = (process.env.NODE_ENV ?? 'dev').toLowerCase();
+  const isDev =
+    nodeEnv === 'dev' || nodeEnv === 'development' || nodeEnv === 'test';
+  const allowedOrigins = resolveAllowedRealtimeOrigins();
+
+  if (
+    allowedOrigins.includes(origin) ||
+    (isDev && LOCAL_DEV_ORIGIN_PATTERN.test(origin))
+  ) {
+    callback(null, true);
+    return;
+  }
+  callback(
+    new Error(`Origin không được phép kết nối WebSocket: ${origin}`),
+    false,
+  );
+}
+
 @WebSocketGateway({
   namespace: '/realtime',
   cors: {
-    origin: true,
+    origin: validateRealtimeCorsOrigin,
     credentials: true,
   },
 })
 export class RealtimeGateway implements OnGatewayConnection {
   private readonly logger = new Logger(RealtimeGateway.name);
+  private readonly sendRateTimestamps = new Map<string, number[]>();
+  private readonly typingRateTimestamps = new Map<string, number[]>();
 
   @WebSocketServer()
   private server!: Server;
@@ -73,6 +126,7 @@ export class RealtimeGateway implements OnGatewayConnection {
       clientData.userId = payload.sub;
       clientData.role = payload.role;
       await client.join(this.userRoom(payload.sub));
+      this.registerMessageActionHandlers(client, payload.sub, payload.role);
       if (payload.role === UserRole.CLIENT) {
         this.registerFriendActionHandlers(client, payload.sub);
       }
@@ -99,6 +153,128 @@ export class RealtimeGateway implements OnGatewayConnection {
 
   private userRoom(userId: string): string {
     return `user:${userId}`;
+  }
+
+  private registerMessageActionHandlers(
+    client: Socket,
+    currentUserId: string,
+    role: UserRole,
+  ): void {
+    client.on(
+      'message.send',
+      (payload: unknown, acknowledge?: unknown) =>
+        void this.handleMessageSend(currentUserId, role, payload, acknowledge),
+    );
+    client.on('message.typing.start', (payload: unknown) => {
+      void this.handleTypingAction(currentUserId, role, payload, true);
+    });
+    client.on('message.typing.stop', (payload: unknown) => {
+      void this.handleTypingAction(currentUserId, role, payload, false);
+    });
+  }
+
+  private consumeRateLimit(
+    bucket: Map<string, number[]>,
+    key: string,
+    maxRequests: number,
+    windowMs: number,
+  ): boolean {
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const recent = (bucket.get(key) ?? []).filter((ts) => ts > cutoff);
+    if (recent.length >= maxRequests) {
+      bucket.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    bucket.set(key, recent);
+
+    if (bucket.size > 1000) {
+      for (const [k, list] of bucket.entries()) {
+        const active = list.filter((ts) => ts > cutoff);
+        if (active.length === 0) {
+          bucket.delete(k);
+        } else {
+          bucket.set(k, active);
+        }
+      }
+    }
+    return true;
+  }
+
+  private async handleMessageSend(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    acknowledge: unknown,
+  ): Promise<void> {
+    const respond = this.toAcknowledgement(acknowledge);
+    if (
+      !this.consumeRateLimit(
+        this.sendRateTimestamps,
+        currentUserId,
+        MESSAGE_SEND_RATE_LIMIT_MAX,
+        MESSAGE_SEND_RATE_LIMIT_WINDOW_MS,
+      )
+    ) {
+      respond?.({
+        success: false,
+        message:
+          'Bạn đang gửi tin nhắn quá nhanh. Vui lòng thử lại sau ít giây.',
+      });
+      return;
+    }
+
+    try {
+      const messagesService = this.moduleRef.get<RealtimeMessagesService>(
+        REALTIME_MESSAGES_SERVICE,
+        { strict: false },
+      );
+      const data = await messagesService.sendMessageRealtime(
+        { id: currentUserId, role },
+        payload,
+      );
+      respond?.({ success: true, data });
+    } catch (error) {
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể gửi tin nhắn thời gian thực. Vui lòng thử lại.',
+        ),
+      });
+    }
+  }
+
+  private async handleTypingAction(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    isTyping: boolean,
+  ): Promise<void> {
+    if (
+      !this.consumeRateLimit(
+        this.typingRateTimestamps,
+        currentUserId,
+        TYPING_RATE_LIMIT_MAX,
+        TYPING_RATE_LIMIT_WINDOW_MS,
+      )
+    ) {
+      return;
+    }
+    try {
+      const messagesService = this.moduleRef.get<RealtimeMessagesService>(
+        REALTIME_MESSAGES_SERVICE,
+        { strict: false },
+      );
+      await messagesService.handleTypingEvent(
+        { id: currentUserId, role },
+        payload,
+        isTyping,
+      );
+    } catch {
+      // Bỏ qua lặng lẽ nếu typing event không hợp lệ hoặc phòng đã đóng
+    }
   }
 
   private registerFriendActionHandlers(
@@ -170,7 +346,13 @@ export class RealtimeGateway implements OnGatewayConnection {
       await action(friends, targetUserId);
       respond?.({ success: true });
     } catch (error) {
-      respond?.({ success: false, message: this.getErrorMessage(error) });
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể hoàn tất thao tác bạn bè.',
+        ),
+      });
     }
   }
 
@@ -193,7 +375,10 @@ export class RealtimeGateway implements OnGatewayConnection {
       : undefined;
   }
 
-  private getErrorMessage(error: unknown): string {
+  private getErrorMessage(
+    error: unknown,
+    fallback = 'Đã xảy ra lỗi thao tác thời gian thực.',
+  ): string {
     if (error instanceof HttpException) {
       const response = error.getResponse();
       if (typeof response === 'string') return response;
@@ -202,6 +387,9 @@ export class RealtimeGateway implements OnGatewayConnection {
         return Array.isArray(message) ? message.join(', ') : String(message);
       }
     }
-    return 'Không thể hoàn tất thao tác bạn bè.';
+    if (error instanceof Error && error.message.trim().length > 0) {
+      return error.message;
+    }
+    return fallback;
   }
 }

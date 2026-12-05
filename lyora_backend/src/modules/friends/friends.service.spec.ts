@@ -339,4 +339,66 @@ describe('FriendsService', () => {
       expect(friendshipRepo.save).toHaveBeenCalledWith(pendingRequest);
     });
   });
+
+  describe('getAcceptedFriendsPaginated', () => {
+    it('trả về danh sách bạn bè phân trang kèm metadata đúng và lọc theo từ khóa', async () => {
+      const fQb = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([
+          {
+            id: 'f-1',
+            userId: 'user-1',
+            friendId: 'user-2',
+            status: FriendshipStatus.ACCEPTED,
+          },
+          {
+            id: 'f-2',
+            userId: 'user-3',
+            friendId: 'user-1',
+            status: FriendshipStatus.ACCEPTED,
+          },
+        ]),
+      };
+      (friendshipRepo.createQueryBuilder as jest.Mock).mockReturnValue(fQb);
+
+      const uQb = {
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getCount: jest.fn().mockResolvedValue(2),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([
+          {
+            id: 'user-2',
+            fullName: 'Minh Anh',
+            avatarUrl: 'https://cdn/2.png',
+            workplace: 'Lyora',
+            location: 'HCM',
+            isOnline: true,
+          },
+        ]),
+      };
+      userRepo.createQueryBuilder = jest.fn().mockReturnValue(uQb);
+
+      const res = await service.getAcceptedFriendsPaginated('user-1', {
+        page: 1,
+        limit: 1,
+        search: 'Minh',
+      });
+
+      expect(uQb.andWhere).toHaveBeenCalledWith('u.fullName ILIKE :keyword', {
+        keyword: '%Minh%',
+      });
+      expect(res.items).toHaveLength(1);
+      expect(res.items[0].id).toBe('user-2');
+      expect(res.items[0].isOnline).toBe(true);
+      expect(res.meta.totalItems).toBe(2);
+      expect(res.meta.totalPages).toBe(2);
+      expect(res.meta.hasNextPage).toBe(true);
+    });
+  });
 });

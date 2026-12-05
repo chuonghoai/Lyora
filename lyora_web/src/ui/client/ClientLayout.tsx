@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Link, Navigate, Outlet } from "react-router-dom";
+import { formatMessageBadgeCount } from "@/features/messages";
 import {
   AppImage,
   Button,
@@ -537,7 +538,11 @@ export const ClientLayout: React.FC = () => {
               type="button"
               onClick={controller.handleNavigateMessages}
               title="Tin nhắn"
-              aria-label="Tin nhắn"
+              aria-label={
+                controller.unreadMessagesCount > 0
+                  ? `Tin nhắn (${controller.unreadMessagesCount} chưa đọc)`
+                  : "Tin nhắn"
+              }
               aria-current={controller.isMessagesRoute ? "page" : undefined}
               className="group relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent border-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:rounded-full"
             >
@@ -548,6 +553,11 @@ export const ClientLayout: React.FC = () => {
                     : "text-foreground group-hover:text-primary group-focus-visible:text-primary"
                 }`}
               />
+              {controller.unreadMessagesCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-4.5 h-4.5 rounded-full bg-accent px-1 text-[11px] font-bold leading-none text-on-primary flex items-center justify-center ring-2 ring-card tabular-nums">
+                  {formatMessageBadgeCount(controller.unreadMessagesCount)}
+                </span>
+              )}
             </button>
 
             {/* Account Dropdown */}
@@ -1059,13 +1069,20 @@ export const ClientLayout: React.FC = () => {
           <button
             type="button"
             onClick={controller.handleNavigateMessages}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
               controller.isMessagesRoute
                 ? "text-primary bg-secondary/70 font-semibold"
                 : "text-muted hover:text-foreground"
             }`}
           >
-            <ChatBubbleOutlineIcon className="w-5 h-5" />
+            <span className="relative inline-flex">
+              <ChatBubbleOutlineIcon className="w-5 h-5" />
+              {controller.unreadMessagesCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 rounded-full bg-accent px-1 text-[10px] font-bold leading-none text-on-primary flex items-center justify-center ring-2 ring-card tabular-nums">
+                  {formatMessageBadgeCount(controller.unreadMessagesCount)}
+                </span>
+              )}
+            </span>
             <span>Tin nhắn</span>
           </button>
 

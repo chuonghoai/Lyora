@@ -24,6 +24,7 @@ import {
   LockIcon,
   MailIcon,
   MapPinIcon,
+  MessageSquareIcon,
   PhoneIcon,
   RefreshIcon,
   ShareIcon,
@@ -349,6 +350,18 @@ export const AdminUserDetailView: React.FC = () => {
 
             {/* Admin Moderation Action Zone */}
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {ctrl.canMessageTarget && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={ctrl.handleMessageAdmin}
+                  className="gap-1.5"
+                >
+                  <MessageSquareIcon className="w-4 h-4" />
+                  <span>Nhắn tin</span>
+                </Button>
+              )}
+
               {ctrl.canLockTarget && (
                 <Button
                   type="button"

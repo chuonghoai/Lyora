@@ -1,16 +1,15 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { AppImage, ErrorState } from '@/core';
 import { getSupportConversationTypeLabel } from '@/features/support';
+import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
+import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
+import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
+import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import type { MessagesController } from '../messages.controller';
 import {
   ArrowLeftIcon,
-  ChatOutlineIcon,
-  ImageIcon,
   InfoIcon,
   LockIcon,
-  PaperclipIcon,
-  SendIcon,
-  VideoIcon,
 } from './ConversationIcons';
 
 export interface SupportConversationWorkspaceProps {
@@ -20,17 +19,7 @@ export interface SupportConversationWorkspaceProps {
 export const SupportConversationWorkspace: React.FC<
   SupportConversationWorkspaceProps
 > = ({ controller }) => {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const conversation = controller.activeSupportConversation;
-
-  useEffect(() => {
-    if (!textareaRef.current) return;
-    textareaRef.current.style.height = 'auto';
-    textareaRef.current.style.height = `${Math.min(
-      textareaRef.current.scrollHeight,
-      120,
-    )}px`;
-  }, [controller.composerText]);
 
   if (controller.isLoadingActiveSupportConversation) {
     return (
@@ -163,107 +152,87 @@ export const SupportConversationWorkspace: React.FC<
         </div>
       )}
 
-      {/* Messages Canvas */}
-      <div className="flex flex-1 flex-col items-center justify-center p-8 text-center bg-background min-h-0">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-secondary text-primary mb-3 shadow-xs">
-          {isLocked ? (
-            <LockIcon className="h-6 w-6" />
-          ) : (
-            <ChatOutlineIcon className="h-7 w-7" />
-          )}
-        </div>
-        <h4 className="text-sm font-semibold text-foreground">
-          {isLocked
+      {/* Messages Display Area */}
+      <ChatMessageList
+        messages={controller.activeMessages}
+        currentUserId={controller.currentUser?.id}
+        showSenderMeta={true}
+        isLoading={controller.isLoadingMessages}
+        isError={controller.isMessagesError}
+        onRetry={controller.handleRetryMessages}
+        hasMoreOlder={controller.hasMoreOlderMessages}
+        isLoadingOlder={controller.isLoadingOlderMessages}
+        onLoadOlder={controller.handleLoadOlderMessages}
+        typingUsers={controller.typingUsers}
+        isLocked={isLocked}
+        emptyTitle={
+          isLocked
             ? 'Hội thoại hỗ trợ đã khóa'
-            : 'Chưa có tin nhắn hỗ trợ nào'}
-        </h4>
-        <p className="mt-1 text-xs text-muted max-w-sm leading-relaxed">
-          {isLocked
+            : 'Chưa có tin nhắn hỗ trợ nào'
+        }
+        emptyDescription={
+          isLocked
             ? 'Khi bạn gửi yêu cầu hỗ trợ mới cho quản trị viên này và được tiếp nhận, kênh hội thoại sẽ tự động mở khóa trở lại.'
-            : 'Kênh hỗ trợ giữa bạn và Quản trị viên đã sẵn sàng. Tính năng gửi và nhận tin nhắn thời gian thực sẽ được tích hợp trong giai đoạn tiếp theo.'}
-        </p>
-      </div>
+            : 'Kênh hỗ trợ giữa bạn và Quản trị viên đã sẵn sàng. Hãy gửi tin nhắn, hình ảnh, video, bản ghi âm hoặc chia sẻ bài viết cần hỗ trợ.'
+        }
+        onOpenLightbox={controller.handleOpenLightbox}
+        onOpenPost={controller.handleOpenPostFromMessage}
+        onReplyMessage={controller.handleReplyMessage}
+        onForwardMessage={controller.handleOpenForwardModal}
+        onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
+        onRemoveFailedMessage={controller.handleRemoveFailedMessage}
+      />
 
-      {/* Composer */}
-      <footer className="border-t border-border bg-card p-3 sm:p-4 shrink-0">
-        <div className="flex items-end gap-2 max-w-4xl mx-auto w-full">
-          <button
-            type="button"
-            disabled
-            aria-label="Gửi hình ảnh"
-            title={
-              isLocked
-                ? 'Hội thoại đã khóa, không thể gửi ảnh'
-                : 'Tính năng gửi media đang phát triển'
-            }
-            className="min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center rounded-xl text-muted/40 cursor-not-allowed border border-border/40 bg-background"
-          >
-            <ImageIcon className="h-5 w-5" />
-          </button>
+      {/* Unified Rounded Composer */}
+      <ChatComposerBar
+        text={controller.composerText}
+        onTextChange={controller.handleComposerTextChange}
+        onKeyDown={controller.handleComposerKeyDown}
+        onSend={() => void controller.handleSendMessage()}
+        pendingFiles={controller.pendingFiles}
+        onPickFiles={controller.handlePickFiles}
+        onRemovePendingFile={controller.handleRemovePendingFile}
+        recordedAudio={controller.recordedAudio}
+        onClearRecordedAudio={controller.handleClearRecordedAudio}
+        isRecordingAudio={controller.isRecordingAudio}
+        recordingDuration={controller.recordingDuration}
+        recordingLevels={controller.recordingLevels}
+        onStartRecording={() => void controller.handleStartRecording()}
+        onStopRecording={controller.handleStopRecording}
+        onCancelRecording={controller.handleCancelRecording}
+        pendingPost={controller.pendingPost}
+        onSelectPost={controller.handleSelectPost}
+        onClearPendingPost={controller.handleClearPendingPost}
+        replyingMessage={controller.replyingMessage}
+        onCancelReply={controller.handleCancelReply}
+        isSending={controller.isSendingMessage}
+        disabled={isLocked}
+        lockedPlaceholder="Hội thoại đã khóa do các yêu cầu hỗ trợ đã hoàn tất..."
+        placeholder="Nhập tin nhắn gửi tới Quản trị viên..."
+      />
 
-          <button
-            type="button"
-            disabled
-            aria-label="Gửi video"
-            title={
-              isLocked
-                ? 'Hội thoại đã khóa, không thể gửi video'
-                : 'Tính năng gửi media đang phát triển'
-            }
-            className="min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center rounded-xl text-muted/40 cursor-not-allowed border border-border/40 bg-background"
-          >
-            <VideoIcon className="h-5 w-5" />
-          </button>
+      <ChatMediaLightboxModal
+        lightbox={controller.lightbox}
+        onClose={controller.handleCloseLightbox}
+        onPrev={controller.handlePrevLightbox}
+        onNext={controller.handleNextLightbox}
+      />
 
-          <button
-            type="button"
-            disabled
-            aria-label="Đính kèm tệp"
-            title={
-              isLocked
-                ? 'Hội thoại đã khóa, không thể đính kèm tệp'
-                : 'Tính năng đính kèm tệp đang phát triển'
-            }
-            className="min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center rounded-xl text-muted/40 cursor-not-allowed border border-border/40 bg-background"
-          >
-            <PaperclipIcon className="h-5 w-5" />
-          </button>
-
-          <div className="relative flex-1 min-w-0">
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={controller.composerText}
-              onChange={(e) =>
-                controller.handleComposerTextChange(e.target.value)
-              }
-              onKeyDown={controller.handleComposerKeyDown}
-              disabled
-              placeholder={
-                isLocked
-                  ? 'Hội thoại đã khóa do các yêu cầu hỗ trợ đã hoàn tất...'
-                  : 'Tính năng gửi tin nhắn đang phát triển...'
-              }
-              aria-label="Nội dung tin nhắn hỗ trợ"
-              className="min-h-[44px] max-h-[120px] w-full resize-none rounded-xl border border-border/60 bg-background/60 px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted cursor-not-allowed focus:outline-none leading-relaxed transition-colors block"
-            />
-          </div>
-
-          <button
-            type="button"
-            disabled
-            aria-label="Gửi tin nhắn"
-            title={
-              isLocked
-                ? 'Hội thoại đã khóa'
-                : 'Tính năng gửi tin nhắn đang phát triển'
-            }
-            className="min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center rounded-xl text-muted/40 cursor-not-allowed bg-background border border-border/40"
-          >
-            <SendIcon className="h-5 w-5" />
-          </button>
-        </div>
-      </footer>
+      <ChatForwardMessageModal
+        isOpen={Boolean(controller.forwardingMessage)}
+        message={controller.forwardingMessage}
+        targets={controller.forwardTargets}
+        extraTargets={controller.extraForwardTargets}
+        extraSectionTitle="Bạn bè chưa có hội thoại"
+        searchValue={controller.forwardSearch}
+        onSearchChange={controller.handleForwardSearchChange}
+        isLoadingExtra={controller.isLoadingExtraForwardTargets}
+        hasMoreExtra={controller.hasMoreExtraForwardTargets}
+        isFetchingMoreExtra={controller.isFetchingMoreExtraForwardTargets}
+        onLoadMoreExtra={controller.handleLoadMoreExtraForwardTargets}
+        onClose={controller.handleCloseForwardModal}
+        onForwardToTarget={controller.handleForwardMessageToTarget}
+      />
     </div>
   );
 };

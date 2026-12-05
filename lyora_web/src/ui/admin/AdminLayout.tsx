@@ -47,6 +47,7 @@ export const AdminLayout: React.FC = () => {
           userName={ctrl.user?.fullName}
           userEmail={ctrl.user?.email}
           pendingSupportCount={ctrl.pendingSupportCount}
+          unreadMessagesCount={ctrl.unreadMessagesCount}
           isCollapsed={ctrl.isSidebarCollapsed}
           isMobileOpen={ctrl.isMobileSidebarOpen}
           isLoggingOut={ctrl.isLoggingOut}

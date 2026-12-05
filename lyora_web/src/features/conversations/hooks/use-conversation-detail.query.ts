@@ -6,7 +6,7 @@ export function useConversationDetailQuery(id: string | null) {
   return useQuery({
     queryKey: conversationKeys.detail(id ?? ''),
     queryFn: () => conversationService.getConversationDetail(id!),
-    enabled: Boolean(id),
+    enabled: Boolean(id && !id.startsWith('temp-')),
     staleTime: 10 * 1000,
   });
 }

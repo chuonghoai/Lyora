@@ -36,6 +36,7 @@ import {
   ROUTES,
 } from "@/routes/paths";
 import { subscribeVideoPipReturn } from "./videos/video-pip-session";
+import { useGlobalMessageUnreadRealtime } from "@/ui/shared/useGlobalMessageUnreadRealtime";
 
 export type AccountMenuPanel = "main" | "accessibility" | "settings" | "help";
 export type FontScalePreference = "normal" | "large";
@@ -203,6 +204,7 @@ export function useClientLayoutController() {
 
   const acceptedFriendsQuery = useAcceptedFriendsQuery();
   const discoveryQuery = useFriendSearchQuery(searchQuery);
+  const { unreadSummary } = useGlobalMessageUnreadRealtime();
   const receivedRequestsQuery = useReceivedFriendRequestsQuery();
   const acceptFriendRequestMutation = useAcceptFriendRequestMutation();
   const notificationsQuery = useNotificationsQuery();
@@ -842,6 +844,7 @@ export function useClientLayoutController() {
     acceptingRequesterId,
     isAcceptingFriendRequest: acceptFriendRequestMutation.isPending,
     unreadNotificationsCount,
+    unreadMessagesCount: unreadSummary.total,
     accountMenuRef,
     notificationRef,
     searchRef,

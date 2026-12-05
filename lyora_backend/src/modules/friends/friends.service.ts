@@ -7,10 +7,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { User } from '../users/entities/user.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { AcceptedFriendsQueryDto } from './dto/accepted-friends-query.dto';
 import { FriendResponseDto } from './dto/friend-response.dto';
 import {
   FriendDiscoveryResponseDto,
@@ -82,6 +84,82 @@ export class FriendsService {
       mutualFriendsCount: 0,
       isOnline: Boolean(u.isOnline),
     }));
+  }
+
+  /**
+   * Lấy danh sách bạn bè đã chấp thuận có phân trang & tìm kiếm (phục vụ Infinite Scroll khi chia sẻ tin nhắn).
+   */
+  async getAcceptedFriendsPaginated(
+    currentUserId: string,
+    query: AcceptedFriendsQueryDto,
+  ): Promise<{ items: FriendResponseDto[]; meta: PaginationMetaDto }> {
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(50, Math.max(1, query.limit ?? 15));
+    const keyword = query.search?.trim() ?? '';
+
+    const friendships = await this.friendshipRepository
+      .createQueryBuilder('f')
+      .where('f.status = :status', { status: FriendshipStatus.ACCEPTED })
+      .andWhere('(f.userId = :uid OR f.friendId = :uid)', {
+        uid: currentUserId,
+      })
+      .getMany();
+
+    if (friendships.length === 0) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(page, limit, 0),
+      };
+    }
+
+    const friendIds = [
+      ...new Set(
+        friendships.map((f) =>
+          f.userId === currentUserId ? f.friendId : f.userId,
+        ),
+      ),
+    ];
+
+    const qb = this.userRepository
+      .createQueryBuilder('u')
+      .select([
+        'u.id',
+        'u.fullName',
+        'u.avatarUrl',
+        'u.workplace',
+        'u.location',
+        'u.isOnline',
+      ])
+      .where('u.id IN (:...friendIds)', { friendIds })
+      .andWhere('u.isActive = true');
+
+    if (keyword) {
+      qb.andWhere('u.fullName ILIKE :keyword', { keyword: `%${keyword}%` });
+    }
+
+    const totalItems = await qb.getCount();
+    const users = await qb
+      .orderBy('u.isOnline', 'DESC')
+      .addOrderBy('u.fullName', 'ASC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getMany();
+
+    const items: FriendResponseDto[] = users.map((u) => ({
+      id: u.id,
+      fullName: u.fullName,
+      avatarUrl: u.avatarUrl ?? null,
+      workplace: u.workplace ?? null,
+      location: u.location ?? null,
+      friendshipStatus: 'FRIEND',
+      mutualFriendsCount: 0,
+      isOnline: Boolean(u.isOnline),
+    }));
+
+    return {
+      items,
+      meta: new PaginationMetaDto(page, limit, totalItems),
+    };
   }
 
   async searchMembers(

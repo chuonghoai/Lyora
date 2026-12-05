@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -17,6 +18,10 @@ import {
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { FriendsService } from '../friends/friends.service';
+import { Message } from '../messages/entities/message.entity';
+import { MessageConversationScope } from '../messages/enums/message.enums';
+import { LastMessageSummary } from '../messages/interfaces/message.interface';
+import { buildLastMessagePreviewText } from '../messages/messages.service';
 import { User } from '../users/entities/user.entity';
 import { AddGroupMembersDto } from './dto/add-group-members.dto';
 import { ConversationQueryDto } from './dto/conversation-query.dto';
@@ -62,6 +67,9 @@ export class ConversationsService {
     private readonly userRepository: Repository<User>,
     private readonly friendsService: FriendsService,
     private readonly dataSource: DataSource,
+    @Optional()
+    @InjectRepository(Message)
+    private readonly messageRepository?: Repository<Message>,
   ) {}
 
   /**
@@ -411,6 +419,8 @@ export class ConversationsService {
       memberCountMap.set(gmc.conversationId, parseInt(gmc.count, 10));
     }
 
+    const lastMessageMap = await this.loadLastMessagesMap(convIds);
+
     const items: ConversationSummaryDto[] = rawConversations.map((c) => {
       if (c.type === ConversationType.DIRECT) {
         const partner = directMemberMap.get(c.id);
@@ -421,6 +431,7 @@ export class ConversationsService {
           avatarUrl: partner?.avatarUrl ?? null,
           memberCount: 2,
           directParticipant: partner ?? null,
+          lastMessage: lastMessageMap.get(c.id) ?? null,
           createdAt: c.createdAt,
           updatedAt: c.updatedAt,
         };
@@ -433,6 +444,7 @@ export class ConversationsService {
         avatarUrl: c.avatarUrl ?? null,
         memberCount: memberCountMap.get(c.id) ?? 0,
         directParticipant: null,
+        lastMessage: lastMessageMap.get(c.id) ?? null,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
       };
@@ -442,6 +454,48 @@ export class ConversationsService {
       items,
       meta: new PaginationMetaDto(page, limit, total),
     };
+  }
+
+  private async loadLastMessagesMap(
+    conversationIds: string[],
+  ): Promise<Map<string, LastMessageSummary>> {
+    const map = new Map<string, LastMessageSummary>();
+    if (!this.messageRepository || conversationIds.length === 0) return map;
+
+    const rows = await this.messageRepository
+      .createQueryBuilder('m')
+      .leftJoinAndSelect('m.sender', 'sender')
+      .where('m.deletedAt IS NULL')
+      .andWhere('m.conversationScope = :scope', {
+        scope: MessageConversationScope.SOCIAL,
+      })
+      .andWhere('m.socialConversationId IN (:...conversationIds)', {
+        conversationIds,
+      })
+      .orderBy('m.createdAt', 'DESC')
+      .addOrderBy('m.id', 'DESC')
+      .getMany();
+
+    for (const row of rows) {
+      if (!row.socialConversationId || map.has(row.socialConversationId)) {
+        continue;
+      }
+      const attachments = Array.isArray(row.attachments) ? row.attachments : [];
+      map.set(row.socialConversationId, {
+        id: row.id,
+        type: row.type,
+        content: row.content,
+        previewText: buildLastMessagePreviewText(
+          row.type,
+          row.content,
+          attachments,
+        ),
+        senderId: row.senderId,
+        senderName: row.sender?.fullName ?? 'Người dùng Lyora',
+        createdAt: row.createdAt.toISOString(),
+      });
+    }
+    return map;
   }
 
   /**

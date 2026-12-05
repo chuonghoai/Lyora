@@ -6,14 +6,19 @@ import { UserIcon, UsersIcon } from './ConversationIcons';
 interface ConversationListItemProps {
   conversation: ConversationSummary;
   isSelected: boolean;
+  unreadCount?: number;
   onSelect: (id: string) => void;
+  onPrefetch?: (id: string) => void;
 }
 
 export const ConversationListItem: React.FC<ConversationListItemProps> = ({
   conversation,
   isSelected,
+  unreadCount = 0,
   onSelect,
+  onPrefetch,
 }) => {
+  const badgeText = unreadCount > 99 ? '99+' : unreadCount > 0 ? String(unreadCount) : '';
   const isGroup = conversation.type === 'GROUP';
   const isOnline = Boolean(conversation.directParticipant?.isOnline);
 
@@ -36,6 +41,8 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
       type="button"
       data-conversation-id={conversation.id}
       onClick={() => onSelect(conversation.id)}
+      onMouseEnter={() => onPrefetch?.(conversation.id)}
+      onFocus={() => onPrefetch?.(conversation.id)}
       className={`group flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
         isSelected
           ? 'bg-secondary text-primary font-semibold'
@@ -88,16 +95,38 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
           </span>
         </div>
 
-        <div className="mt-1 flex items-center gap-1.5 text-xs text-muted">
-          {isGroup ? (
-            <span className="inline-flex items-center gap-1 rounded bg-secondary/80 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-              <UsersIcon className="h-3 w-3" />
-              Nhóm ({conversation.memberCount})
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[11px]">
-              <UserIcon className="h-3 w-3" />
-              {isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}
+        <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted">
+          <div className="min-w-0 flex-1">
+            {conversation.lastMessage ? (
+              <p
+                className={`truncate text-xs ${
+                  unreadCount > 0 && !isSelected
+                    ? 'font-semibold text-foreground'
+                    : 'text-muted'
+                }`}
+              >
+                {isGroup && (
+                  <span className="font-medium text-foreground">
+                    {conversation.lastMessage.senderName}:{' '}
+                  </span>
+                )}
+                {conversation.lastMessage.previewText}
+              </p>
+            ) : isGroup ? (
+              <span className="inline-flex items-center gap-1 rounded bg-secondary/80 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                <UsersIcon className="h-3 w-3" />
+                Nhóm ({conversation.memberCount})
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[11px]">
+                <UserIcon className="h-3 w-3" />
+                {isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}
+              </span>
+            )}
+          </div>
+          {badgeText && (
+            <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-accent text-on-primary text-[11px] font-bold leading-none inline-flex items-center justify-center tabular-nums">
+              {badgeText}
             </span>
           )}
         </div>

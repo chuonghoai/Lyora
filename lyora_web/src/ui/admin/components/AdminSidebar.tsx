@@ -17,6 +17,7 @@ interface AdminSidebarProps {
   userEmail?: string;
   userName?: string;
   pendingSupportCount?: number;
+  unreadMessagesCount?: number;
   isCollapsed: boolean;
   isMobileOpen: boolean;
   isLoggingOut: boolean;
@@ -28,8 +29,15 @@ const SidebarNavContent: React.FC<{
   pathname: string;
   collapsed: boolean;
   pendingSupportCount?: number;
+  unreadMessagesCount?: number;
   onNavigate?: () => void;
-}> = ({ pathname, collapsed, pendingSupportCount = 0, onNavigate }) => {
+}> = ({
+  pathname,
+  collapsed,
+  pendingSupportCount = 0,
+  unreadMessagesCount = 0,
+  onNavigate,
+}) => {
   return (
     <nav aria-label="Điều hướng quản trị" className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-5">
       {ADMIN_NAV_GROUPS.map((group) => (
@@ -59,12 +67,16 @@ const SidebarNavContent: React.FC<{
                 const badgeCount =
                   item.id === 'support' && pendingSupportCount > 0
                     ? pendingSupportCount
-                    : 0;
+                    : item.id === 'messages' && unreadMessagesCount > 0
+                      ? unreadMessagesCount
+                      : 0;
                 const badgeLabel =
                   badgeCount > 99 ? '99+' : String(badgeCount);
                 const collapsedTitle =
                   badgeCount > 0
-                    ? `${item.label} (${badgeCount} chờ tiếp nhận)`
+                    ? item.id === 'messages'
+                      ? `${item.label} (${badgeCount} tin nhắn chưa đọc)`
+                      : `${item.label} (${badgeCount} chờ tiếp nhận)`
                     : item.label;
 
                 return (
@@ -244,6 +256,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   userEmail,
   userName,
   pendingSupportCount = 0,
+  unreadMessagesCount = 0,
   isCollapsed,
   isMobileOpen,
   isLoggingOut,
@@ -279,6 +292,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           pathname={pathname}
           collapsed={isCollapsed}
           pendingSupportCount={pendingSupportCount}
+          unreadMessagesCount={unreadMessagesCount}
         />
 
         <SidebarAccountFooter
@@ -331,6 +345,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               pathname={pathname}
               collapsed={false}
               pendingSupportCount={pendingSupportCount}
+              unreadMessagesCount={unreadMessagesCount}
               onNavigate={onCloseMobile}
             />
 

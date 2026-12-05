@@ -4,15 +4,23 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PostAppeal } from '../posts/entities/post-appeal.entity';
+import { Message } from '../messages/entities/message.entity';
+import {
+  MessageConversationScope,
+  MessageType,
+} from '../messages/enums/message.enums';
+import { LastMessageSummary } from '../messages/interfaces/message.interface';
+import { buildLastMessagePreviewText } from '../messages/messages.service';
 import { User } from '../users/entities/user.entity';
 import { AddSupportMemberDto } from './dto/add-support-member.dto';
 import { CreateAdminDirectConversationDto } from './dto/create-admin-direct-conversation.dto';
@@ -40,6 +48,7 @@ import {
   AdminSupportPendingCountResponse,
   PaginatedSupportResponse,
   SupportConversationDetailResponse,
+  SupportConversationMediaItem,
   SupportConversationMemberResponse,
   SupportConversationSummaryResponse,
   SupportHistoryItemResponse,
@@ -138,6 +147,9 @@ export class SupportService {
     private readonly postAppealRepository: Repository<PostAppeal>,
     private readonly notificationsService: NotificationsService,
     private readonly dataSource: DataSource,
+    @Optional()
+    @InjectRepository(Message)
+    private readonly messageRepository?: Repository<Message>,
   ) {}
 
   async createSupportRequest(
@@ -737,19 +749,19 @@ export class SupportService {
     };
   }
 
-  async createOrGetAdminDirectConversation(
-    adminUser: AuthenticatedUser,
-    dto: CreateAdminDirectConversationDto,
-  ): Promise<SupportConversationDetailResponse> {
-    if (dto.targetAdminId === adminUser.id) {
+  private async resolveValidatedAdminDirectTarget(
+    adminUserId: string,
+    targetAdminId: string,
+  ): Promise<{ currentAdmin: User; targetAdmin: User; pairKey: string }> {
+    if (targetAdminId === adminUserId) {
       throw new BadRequestException(
         'Không thể tạo hội thoại trực tiếp với chính mình',
       );
     }
 
     const [currentAdmin, targetAdmin] = await Promise.all([
-      this.requireActiveAdmin(adminUser.id),
-      this.userRepository.findOne({ where: { id: dto.targetAdminId } }),
+      this.requireActiveAdmin(adminUserId),
+      this.userRepository.findOne({ where: { id: targetAdminId } }),
     ]);
 
     if (!targetAdmin) {
@@ -761,7 +773,48 @@ export class SupportService {
       );
     }
 
-    const pairKey = buildAdminDirectPairKey(adminUser.id, dto.targetAdminId);
+    return {
+      currentAdmin,
+      targetAdmin,
+      pairKey: buildAdminDirectPairKey(adminUserId, targetAdminId),
+    };
+  }
+
+  /**
+   * Kiểm tra hội thoại nội bộ 1-1 giữa 2 quản trị viên (chỉ đọc, không tạo mới trong DB).
+   */
+  async findAdminDirectConversationByTarget(
+    adminUser: AuthenticatedUser,
+    targetAdminId: string,
+  ): Promise<SupportConversationDetailResponse | null> {
+    const { pairKey } = await this.resolveValidatedAdminDirectTarget(
+      adminUser.id,
+      targetAdminId,
+    );
+
+    const existing = await this.supportConversationRepository.findOne({
+      where: {
+        type: SupportConversationType.ADMIN_DIRECT,
+        directPairKey: pairKey,
+      },
+    });
+    if (!existing) {
+      return null;
+    }
+
+    return this.buildConversationDetail(existing);
+  }
+
+  async createOrGetAdminDirectConversation(
+    adminUser: AuthenticatedUser,
+    dto: CreateAdminDirectConversationDto,
+  ): Promise<SupportConversationDetailResponse> {
+    const { currentAdmin, targetAdmin, pairKey } =
+      await this.resolveValidatedAdminDirectTarget(
+        adminUser.id,
+        dto.targetAdminId,
+      );
+
     const existing = await this.supportConversationRepository.findOne({
       where: {
         type: SupportConversationType.ADMIN_DIRECT,
@@ -2121,6 +2174,8 @@ export class SupportService {
       ...members.map((m) => m.userId),
     ]);
 
+    const lastMessageMap = await this.loadLastMessagesMap(conversationIds);
+
     const membersByConv = new Map<
       string,
       SupportConversationMemberResponse[]
@@ -2193,6 +2248,7 @@ export class SupportService {
         canSendMessage: !isLocked,
         isLocked,
         lockReason,
+        lastMessage: lastMessageMap.get(conv.id) ?? null,
       };
     });
   }
@@ -2205,7 +2261,7 @@ export class SupportService {
       conversation.type === SupportConversationType.SUPPORT ||
       conversation.type === SupportConversationType.ADMIN_OUTREACH;
 
-    const [linkedRequests, histories] = await Promise.all([
+    const [linkedRequests, histories, mediaItems] = await Promise.all([
       isClientSupportConversation
         ? this.supportRequestRepository.find({
             where: { conversationId: conversation.id },
@@ -2216,6 +2272,7 @@ export class SupportService {
         where: { conversationId: conversation.id },
         order: { createdAt: 'ASC' },
       }),
+      this.loadSupportMediaItems(conversation.id),
     ]);
 
     const usersMap = await this.loadUsersMap(histories.map((h) => h.actorId));
@@ -2239,8 +2296,87 @@ export class SupportService {
       histories: this.mapHistories(histories, usersMap),
       request: mappedRequests[0] ?? null,
       requests: mappedRequests,
-      mediaItems: [],
+      mediaItems,
     };
+  }
+
+  private async loadLastMessagesMap(
+    conversationIds: string[],
+  ): Promise<Map<string, LastMessageSummary>> {
+    const map = new Map<string, LastMessageSummary>();
+    if (!this.messageRepository || conversationIds.length === 0) return map;
+
+    const rows = await this.messageRepository
+      .createQueryBuilder('m')
+      .leftJoinAndSelect('m.sender', 'sender')
+      .where('m.deletedAt IS NULL')
+      .andWhere('m.conversationScope = :scope', {
+        scope: MessageConversationScope.SUPPORT,
+      })
+      .andWhere('m.supportConversationId IN (:...conversationIds)', {
+        conversationIds,
+      })
+      .orderBy('m.createdAt', 'DESC')
+      .addOrderBy('m.id', 'DESC')
+      .getMany();
+
+    for (const row of rows) {
+      if (!row.supportConversationId || map.has(row.supportConversationId)) {
+        continue;
+      }
+      const attachments = Array.isArray(row.attachments) ? row.attachments : [];
+      map.set(row.supportConversationId, {
+        id: row.id,
+        type: row.type,
+        content: row.content,
+        previewText: buildLastMessagePreviewText(
+          row.type,
+          row.content,
+          attachments,
+        ),
+        senderId: row.senderId,
+        senderName: row.sender?.fullName ?? 'Người dùng Lyora',
+        createdAt: row.createdAt.toISOString(),
+      });
+    }
+    return map;
+  }
+
+  private async loadSupportMediaItems(
+    conversationId: string,
+  ): Promise<SupportConversationMediaItem[]> {
+    if (!this.messageRepository) return [];
+
+    const rows = await this.messageRepository.find({
+      where: {
+        conversationScope: MessageConversationScope.SUPPORT,
+        supportConversationId: conversationId,
+        type: In([MessageType.IMAGE, MessageType.VIDEO]),
+        deletedAt: IsNull(),
+      },
+      relations: ['sender'],
+      order: { createdAt: 'DESC' },
+      take: 50,
+    });
+
+    const items: SupportConversationMediaItem[] = [];
+    for (const row of rows) {
+      const attachments = Array.isArray(row.attachments) ? row.attachments : [];
+      for (let i = 0; i < attachments.length; i += 1) {
+        const att = attachments[i];
+        if (att.type !== 'IMAGE' && att.type !== 'VIDEO') continue;
+        items.push({
+          id: att.id || `${row.id}-${i}`,
+          type: att.type,
+          url: att.url,
+          thumbnailUrl: att.thumbnailUrl ?? null,
+          fileName: att.fileName ?? null,
+          createdAt: row.createdAt,
+          senderName: row.sender?.fullName ?? null,
+        });
+      }
+    }
+    return items;
   }
 
   private mapHistories(

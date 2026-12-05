@@ -1361,4 +1361,31 @@ describe('SupportService', () => {
       expect(searchResult.items).toHaveLength(1);
     });
   });
+
+  describe('findAdminDirectConversationByTarget (lazy lookup)', () => {
+    it('trả về null và KHÔNG ghi DB khi chưa tồn tại hội thoại 1-1 giữa 2 admin', async () => {
+      userRepo.findOne
+        .mockResolvedValueOnce(adminAEntity)
+        .mockResolvedValueOnce(adminBEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce(null);
+
+      const res = await service.findAdminDirectConversationByTarget(
+        adminA,
+        adminB.id,
+      );
+
+      expect(res).toBeNull();
+      expect(supportConvRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('chặn kiểm tra hội thoại nội bộ trực tiếp tới tài khoản CLIENT', async () => {
+      userRepo.findOne
+        .mockResolvedValueOnce(adminAEntity)
+        .mockResolvedValueOnce(clientEntity);
+
+      await expect(
+        service.findAdminDirectConversationByTarget(adminA, clientUser.id),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
 });

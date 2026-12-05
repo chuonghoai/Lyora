@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
-import { getClientProfilePath, ROUTES } from '@/routes/paths';
+import { getClientPostDetailPath, getClientProfilePath, ROUTES } from '@/routes/paths';
 import {
+  conversationKeys,
+  conversationService,
   useAddGroupMembersMutation,
   useConversationDetailQuery,
   useConversationFriendsQuery,
@@ -14,38 +17,71 @@ import {
   useRemoveGroupMemberMutation,
   useTransferGroupOwnershipMutation,
   useUpdateGroupTitleMutation,
+  type ConversationDetail,
+  type ConversationQueryParams,
   type ConversationSummary,
   type ConversationType,
 } from '@/features/conversations';
+import { useInfiniteAcceptedFriendsQuery } from '@/features/friends';
+import {
+  appendMessageToInfiniteCache,
+  applyConversationReadCache,
+  EMPTY_MESSAGE_UNREAD_SUMMARY,
+  migrateConversationMessagesCache,
+  normalizeSharedPostPath,
+  syncConversationCachesOnMessage,
+  updateOptimisticMessageStatus,
+  useMarkConversationReadMutation,
+  useMessagesCacheActions,
+  useMessageUnreadSummaryQuery,
+  useSendMessageRealtimeMutation,
+  type ChatMessage,
+  type MessageConversationScope,
+} from '@/features/messages';
 import {
   useClientSupportConversationDetailQuery,
   useClientSupportConversationsQuery,
+  useSupportCacheActions,
   type SupportConversationSummary,
 } from '@/features/support';
-import type { ChatMessageItem } from './components/ChatMessageList';
+import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
+import type { ForwardTargetConversation } from '@/ui/shared/ChatForwardMessageModal';
 
 export type MessagesFilterType = 'ALL' | ConversationType | 'SUPPORT';
 export type MessagesActiveView = 'list' | 'detail';
 
 export function useMessagesController() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { prefetchConversationMessages } = useMessagesCacheActions();
+  const { prefetchClientConversationDetail } = useSupportCacheActions();
+
+  const initialTab = searchParams.get('tab');
+  const initialConversationId = searchParams.get('conversationId')?.trim() || null;
+
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
-  >(null);
+  >(() => (initialTab !== 'support' ? initialConversationId : null));
   const [selectedSupportConversationId, setSelectedSupportConversationId] =
-    useState<string | null>(null);
+    useState<string | null>(() =>
+      initialTab === 'support' ? initialConversationId : null,
+    );
   const [transferTargetUserId, setTransferTargetUserId] = useState<
     string | null
   >(null);
   const [filterType, setFilterType] = useState<MessagesFilterType>(() =>
-    searchParams.get('tab') === 'support' ? 'SUPPORT' : 'ALL',
+    initialTab === 'support' ? 'SUPPORT' : 'ALL',
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeView, setActiveView] = useState<MessagesActiveView>('list');
+  const [activeView, setActiveView] = useState<MessagesActiveView>(() =>
+    initialConversationId ? 'detail' : 'list',
+  );
   const [isInfoPanelOpen, setIsInfoPanelOpen] = useState(false);
   const [isNewDirectModalOpen, setIsNewDirectModalOpen] = useState(false);
   const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
+  const [forwardSearch, setForwardSearch] = useState('');
+  const debouncedForwardSearch = useDebounce(forwardSearch.trim(), 250);
 
   // Group Management Modals state
   const [isRenameGroupModalOpen, setIsRenameGroupModalOpen] = useState(false);
@@ -66,7 +102,6 @@ export function useMessagesController() {
   });
 
   const currentUser = useAuthStore((s) => s.user);
-  const [composerText, setComposerText] = useState('');
 
   const debouncedSearch = useDebounce(searchQuery.trim(), 300);
 
@@ -103,35 +138,111 @@ export function useMessagesController() {
       enabled: Boolean(selectedSupportConversationId),
     });
 
+  const activeScope: MessageConversationScope | null =
+    selectedSupportConversationId
+      ? 'SUPPORT'
+      : selectedConversationId
+        ? 'SOCIAL'
+        : null;
+  const activeChatConversationId =
+    selectedSupportConversationId ?? selectedConversationId;
+  const isActiveChatLocked = selectedSupportConversationId
+    ? Boolean(
+        activeSupportConversationQuery.data?.isLocked ||
+          (activeSupportConversationQuery.data &&
+            !activeSupportConversationQuery.data.canSendMessage),
+      )
+    : false;
+
+  const handleOpenPostFromMessage = useCallback(
+    (postId: string) => {
+      navigate(getClientPostDetailPath(postId));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [navigate],
+  );
+
+  const chat = useRealtimeConversationChat({
+    scope: activeScope,
+    conversationId: activeChatConversationId,
+    currentUserId: currentUser?.id ?? null,
+    currentUser,
+    isLocked: isActiveChatLocked,
+    onOpenPost: handleOpenPostFromMessage,
+  });
+
+  // Unread summary & auto mark-read when viewing a real conversation
+  const unreadSummaryQuery = useMessageUnreadSummaryQuery();
+  const unreadSummary = unreadSummaryQuery.data ?? EMPTY_MESSAGE_UNREAD_SUMMARY;
+  const markReadMutation = useMarkConversationReadMutation();
+
+  useEffect(() => {
+    if (
+      !activeScope ||
+      !activeChatConversationId ||
+      activeChatConversationId.startsWith('temp-')
+    ) {
+      return;
+    }
+    const convKey = `${activeScope}:${activeChatConversationId}`;
+    const unreadCount = unreadSummary.byConversation[convKey] ?? 0;
+    if (unreadCount <= 0) return;
+
+    const conversationTypeHint =
+      activeScope === 'SOCIAL'
+        ? activeConversationQuery.data?.type
+        : activeSupportConversationQuery.data?.type;
+
+    applyConversationReadCache(
+      queryClient,
+      activeScope,
+      activeChatConversationId,
+      conversationTypeHint,
+    );
+    markReadMutation.mutate({
+      scope: activeScope,
+      conversationId: activeChatConversationId,
+      conversationTypeHint,
+    });
+  }, [
+    activeScope,
+    activeChatConversationId,
+    unreadSummary.byConversation,
+    activeConversationQuery.data?.type,
+    activeSupportConversationQuery.data?.type,
+    queryClient,
+    markReadMutation,
+  ]);
+
   useEffect(() => {
     const requestedTab = searchParams.get('tab');
-    const requestedConversationId = searchParams.get('conversationId');
+    const requestedConversationId =
+      searchParams.get('conversationId')?.trim() || null;
 
     if (requestedTab === 'support') {
       setFilterType('SUPPORT');
+      setSelectedConversationId(null);
       if (requestedConversationId) {
         setSelectedSupportConversationId(requestedConversationId);
-        setSelectedConversationId(null);
         setActiveView('detail');
       } else {
-        setSelectedConversationId(null);
+        setSelectedSupportConversationId(null);
+        setActiveView('list');
       }
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.delete('tab');
-      nextParams.delete('conversationId');
-      setSearchParams(nextParams, { replace: true });
       return;
     }
 
-    if (!requestedConversationId) return;
+    if (requestedConversationId) {
+      setSelectedConversationId(requestedConversationId);
+      setSelectedSupportConversationId(null);
+      setActiveView('detail');
+      return;
+    }
 
-    setSelectedConversationId(requestedConversationId);
+    setSelectedConversationId(null);
     setSelectedSupportConversationId(null);
-    setActiveView('detail');
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete('conversationId');
-    setSearchParams(nextParams, { replace: true });
-  }, [searchParams, setSearchParams]);
+    setActiveView('list');
+  }, [searchParams]);
 
   // Mutations
   const createDirectMutation = useCreateDirectConversationMutation();
@@ -142,6 +253,19 @@ export function useMessagesController() {
   const transferOwnershipMutation = useTransferGroupOwnershipMutation();
   const leaveGroupMutation = useLeaveGroupMutation();
   const dissolveGroupMutation = useDissolveGroupMutation();
+  const sendRealtimeMutation = useSendMessageRealtimeMutation();
+
+  const isForwardModalOpen = Boolean(chat.forwardingMessage);
+
+  const forwardSocialConversationsQuery = useConversationsQuery(undefined);
+  const forwardSupportConversationsQuery = useClientSupportConversationsQuery(
+    { page: 1, limit: 50 },
+    { enabled: isForwardModalOpen },
+  );
+  const forwardFriendsQuery = useInfiniteAcceptedFriendsQuery(
+    debouncedForwardSearch || undefined,
+    { enabled: isForwardModalOpen, limit: 15 },
+  );
 
   const conversations = useMemo<ConversationSummary[]>(() => {
     return conversationsQuery.data ?? [];
@@ -155,18 +279,113 @@ export function useMessagesController() {
     return friendsQuery.data ?? [];
   }, [friendsQuery.data]);
 
-  // Filter change handler (isolating social vs support selections)
-  const handleFilterChange = useCallback((nextFilter: MessagesFilterType) => {
-    setFilterType(nextFilter);
-    setComposerText('');
-    if (nextFilter === 'SUPPORT') {
-      setSelectedConversationId(null);
-      setIsInfoPanelOpen(false);
-    } else {
-      setSelectedSupportConversationId(null);
-      setIsInfoPanelOpen(false);
+  const allKnownSocialConversations = useMemo<ConversationSummary[]>(() => {
+    return forwardSocialConversationsQuery.data ?? conversations;
+  }, [forwardSocialConversationsQuery.data, conversations]);
+
+  const allKnownSupportConversations = useMemo<SupportConversationSummary[]>(() => {
+    return forwardSupportConversationsQuery.data?.items ?? supportConversations;
+  }, [forwardSupportConversationsQuery.data?.items, supportConversations]);
+
+  const forwardTargets = useMemo<ForwardTargetConversation[]>(() => {
+    const socialTargets: ForwardTargetConversation[] = allKnownSocialConversations.map((c) => ({
+      id: c.id,
+      scope: 'SOCIAL',
+      kind: 'CONVERSATION',
+      title: c.title,
+      subtitle:
+        c.type === 'GROUP'
+          ? `Nhóm · ${c.memberCount ?? 0} thành viên`
+          : 'Hội thoại trực tiếp',
+      avatarUrl: c.avatarUrl ?? null,
+    }));
+
+    const supportTargets: ForwardTargetConversation[] = allKnownSupportConversations
+      .filter((c) => !c.isLocked && c.canSendMessage !== false)
+      .map((c) => ({
+        id: c.id,
+        scope: 'SUPPORT',
+        kind: 'CONVERSATION',
+        title: c.primaryAdmin?.fullName || 'Quản trị viên Lyora',
+        subtitle: c.subject || 'Hội thoại hỗ trợ',
+        avatarUrl: c.primaryAdmin?.avatarUrl ?? null,
+      }));
+
+    return [...socialTargets, ...supportTargets];
+  }, [allKnownSocialConversations, allKnownSupportConversations]);
+
+  const extraForwardTargets = useMemo<ForwardTargetConversation[]>(() => {
+    const existingDirectUserIds = new Set<string>();
+    for (const conv of allKnownSocialConversations) {
+      if (conv.type === 'DIRECT' && conv.directParticipant?.id) {
+        existingDirectUserIds.add(conv.directParticipant.id);
+      }
     }
-  }, []);
+
+    const seenFriendIds = new Set<string>();
+    const results: ForwardTargetConversation[] = [];
+    for (const page of forwardFriendsQuery.data?.pages ?? []) {
+      for (const friend of page.items) {
+        if (!friend.id || seenFriendIds.has(friend.id)) continue;
+        seenFriendIds.add(friend.id);
+        if (existingDirectUserIds.has(friend.id)) continue;
+        results.push({
+          id: friend.id,
+          scope: 'SOCIAL',
+          kind: 'NEW_DIRECT_CLIENT',
+          targetUserId: friend.id,
+          title: friend.fullName,
+          subtitle: friend.isOnline ? 'Đang trực tuyến · Bạn bè' : 'Bạn bè',
+          avatarUrl: friend.avatarUrl ?? null,
+          isOnline: friend.isOnline,
+        });
+      }
+    }
+    return results;
+  }, [allKnownSocialConversations, forwardFriendsQuery.data?.pages]);
+
+  const handleLoadMoreExtraForwardTargets = useCallback(() => {
+    if (
+      forwardFriendsQuery.hasNextPage &&
+      !forwardFriendsQuery.isFetchingNextPage
+    ) {
+      void forwardFriendsQuery.fetchNextPage();
+    }
+  }, [forwardFriendsQuery]);
+
+  // Filter change handler (isolating social vs support selections)
+  const handleFilterChange = useCallback(
+    (nextFilter: MessagesFilterType) => {
+      setFilterType(nextFilter);
+      setIsInfoPanelOpen(false);
+      if (nextFilter === 'SUPPORT') {
+        setSelectedConversationId(null);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('tab', 'support');
+            next.delete('conversationId');
+            return next;
+          },
+          { replace: true },
+        );
+      } else {
+        setSelectedSupportConversationId(null);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            if (!selectedConversationId) {
+              next.delete('conversationId');
+            }
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    },
+    [selectedConversationId, setSearchParams],
+  );
 
   // Select social conversation
   const handleSelectConversation = useCallback(
@@ -174,21 +393,399 @@ export function useMessagesController() {
       setSelectedConversationId(id);
       setSelectedSupportConversationId(null);
       setActiveView('detail');
-      setComposerText('');
       if (id === selectedConversationId && activeConversationQuery.isError) {
         void activeConversationQuery.refetch();
       }
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('tab');
+          next.set('conversationId', id);
+          return next;
+        },
+        { replace: false },
+      );
     },
-    [selectedConversationId, activeConversationQuery],
+    [selectedConversationId, activeConversationQuery, setSearchParams],
   );
 
   // Select support conversation
-  const handleSelectSupportConversation = useCallback((id: string) => {
-    setSelectedSupportConversationId(id);
-    setSelectedConversationId(null);
-    setActiveView('detail');
-    setComposerText('');
-  }, []);
+  const handleSelectSupportConversation = useCallback(
+    (id: string) => {
+      setSelectedSupportConversationId(id);
+      setSelectedConversationId(null);
+      setActiveView('detail');
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', 'support');
+          next.set('conversationId', id);
+          return next;
+        },
+        { replace: false },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const handlePrefetchConversation = useCallback(
+    (id: string) => {
+      if (!id || id.startsWith('temp-')) return;
+      void queryClient.prefetchQuery({
+        queryKey: conversationKeys.detail(id),
+        queryFn: () => conversationService.getConversationDetail(id),
+        staleTime: 10 * 1000,
+      });
+      void prefetchConversationMessages('SOCIAL', id);
+    },
+    [queryClient, prefetchConversationMessages],
+  );
+
+  const handleOpenForwardModal = useCallback(
+    (message: ChatMessage) => {
+      setForwardSearch('');
+      chat.handleOpenForwardModal(message);
+    },
+    [chat],
+  );
+
+  const handleCloseForwardModal = useCallback(() => {
+    setForwardSearch('');
+    chat.handleCloseForwardModal();
+  }, [chat]);
+
+  const handleForwardMessageToTarget = useCallback(
+    async (message: ChatMessage, target: ForwardTargetConversation) => {
+      chat.handleCloseForwardModal();
+      setForwardSearch('');
+
+      const cleanAttachments = (message.attachments ?? []).filter(
+        (att) => Boolean(att.url) && !att.url.startsWith('blob:'),
+      );
+      const clientMessageId = `fwd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const nowIso = new Date().toISOString();
+
+      const buildOptimisticForwardedMessage = (
+        targetScope: MessageConversationScope,
+        targetConvId: string,
+      ): ChatMessage => ({
+        id: clientMessageId,
+        scope: targetScope,
+        conversationId: targetConvId,
+        senderId: currentUser?.id ?? '',
+        sender: {
+          id: currentUser?.id ?? '',
+          fullName: currentUser?.fullName ?? 'Bạn',
+          avatarUrl: currentUser?.avatarUrl ?? null,
+          role: currentUser?.role ?? 'CLIENT',
+          isOnline: true,
+        },
+        type: message.type,
+        content: message.content ?? '',
+        attachments: cleanAttachments,
+        sharedPostId: message.sharedPostId ?? null,
+        sharedPostUrl: message.sharedPostId
+          ? normalizeSharedPostPath(message.sharedPostId)
+          : null,
+        sharedPost: message.sharedPost ?? null,
+        replyToMessageId: null,
+        replyTo: null,
+        clientMessageId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        deliveryStatus: 'SENDING',
+      });
+
+      if (target.kind === 'NEW_DIRECT_CLIENT' && target.targetUserId) {
+        const tempId = `temp-direct-${target.targetUserId}-${Date.now()}`;
+        const optimisticMsg = buildOptimisticForwardedMessage('SOCIAL', tempId);
+
+        const tempSummary: ConversationSummary = {
+          id: tempId,
+          type: 'DIRECT',
+          title: target.title,
+          avatarUrl: target.avatarUrl ?? null,
+          memberCount: 2,
+          directParticipant: {
+            id: target.targetUserId,
+            fullName: target.title,
+            avatarUrl: target.avatarUrl ?? null,
+            isOnline: Boolean(target.isOnline),
+          },
+          lastMessage: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        const tempDetail: ConversationDetail = {
+          id: tempId,
+          type: 'DIRECT',
+          title: target.title,
+          avatarUrl: target.avatarUrl ?? null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          members: [
+            ...(currentUser?.id
+              ? [
+                  {
+                    id: `temp-member-self-${tempId}`,
+                    userId: currentUser.id,
+                    role: 'OWNER' as const,
+                    joinedAt: nowIso,
+                    user: {
+                      id: currentUser.id,
+                      fullName: currentUser.fullName ?? 'Bạn',
+                      avatarUrl: currentUser.avatarUrl ?? null,
+                      isOnline: true,
+                    },
+                  },
+                ]
+              : []),
+            {
+              id: `temp-member-peer-${tempId}`,
+              userId: target.targetUserId,
+              role: 'MEMBER' as const,
+              joinedAt: nowIso,
+              user: {
+                id: target.targetUserId,
+                fullName: target.title,
+                avatarUrl: target.avatarUrl ?? null,
+                isOnline: Boolean(target.isOnline),
+              },
+            },
+          ],
+        };
+
+        void queryClient.cancelQueries({ queryKey: conversationKeys.lists() });
+
+        const tempPrefix = `temp-direct-${target.targetUserId}-`;
+        const listQueries = queryClient
+          .getQueryCache()
+          .findAll({ queryKey: conversationKeys.lists() });
+
+        for (const query of listQueries) {
+          const params = query.queryKey[2] as ConversationQueryParams | undefined;
+          if (params?.search && params.search.trim().length > 0) continue;
+          if (params?.type && params.type !== 'DIRECT') continue;
+          queryClient.setQueryData<ConversationSummary[]>(
+            query.queryKey,
+            (old) => {
+              if (!old) return [tempSummary];
+              return [
+                tempSummary,
+                ...old.filter(
+                  (item) =>
+                    item.id !== tempId && !item.id.startsWith(tempPrefix),
+                ),
+              ];
+            },
+          );
+        }
+        queryClient.setQueryData<ConversationDetail>(
+          conversationKeys.detail(tempId),
+          tempDetail,
+        );
+
+        appendMessageToInfiniteCache(queryClient, optimisticMsg);
+        syncConversationCachesOnMessage(queryClient, optimisticMsg);
+
+        if (filterType === 'SUPPORT' || filterType === 'GROUP') {
+          setFilterType('ALL');
+        }
+        setSelectedConversationId(tempId);
+        setSelectedSupportConversationId(null);
+        setActiveView('detail');
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            next.set('conversationId', tempId);
+            return next;
+          },
+          { replace: false },
+        );
+
+        let resolvedId: string | null = null;
+        try {
+          const created = await createDirectMutation.mutateAsync({
+            targetUserId: target.targetUserId,
+          });
+          resolvedId = created.id;
+
+          queryClient.setQueryData<ConversationDetail>(
+            conversationKeys.detail(created.id),
+            (prev) =>
+              prev ?? {
+                ...tempDetail,
+                id: created.id,
+                title: created.title,
+                avatarUrl: created.avatarUrl,
+                createdAt: created.createdAt,
+                updatedAt: created.updatedAt,
+              },
+          );
+          void queryClient.invalidateQueries({
+            queryKey: conversationKeys.detail(created.id),
+          });
+          queryClient.setQueriesData<ConversationSummary[]>(
+            { queryKey: conversationKeys.lists() },
+            (old) => {
+              if (!old) return old;
+              const matchingTemp = old.find(
+                (item) =>
+                  item.id === tempId || item.id.startsWith(tempPrefix),
+              );
+              const existingReal = old.find((item) => item.id === created.id);
+              const resolvedLastMessage =
+                created.lastMessage ??
+                existingReal?.lastMessage ??
+                matchingTemp?.lastMessage ??
+                null;
+              const realSummary: ConversationSummary = {
+                ...created,
+                memberCount: created.memberCount ?? 2,
+                directParticipant:
+                  created.directParticipant ?? tempSummary.directParticipant,
+                lastMessage: resolvedLastMessage,
+                updatedAt:
+                  created.lastMessage || !matchingTemp?.lastMessage
+                    ? created.updatedAt
+                    : matchingTemp.updatedAt,
+              };
+              const withoutDupes = old.filter(
+                (item) =>
+                  item.id !== tempId &&
+                  !item.id.startsWith(tempPrefix) &&
+                  item.id !== created.id,
+              );
+              return [realSummary, ...withoutDupes];
+            },
+          );
+
+          migrateConversationMessagesCache(
+            queryClient,
+            'SOCIAL',
+            tempId,
+            created.id,
+          );
+          queryClient.removeQueries({
+            queryKey: conversationKeys.detail(tempId),
+          });
+
+          setSelectedConversationId(created.id);
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              next.delete('tab');
+              next.set('conversationId', created.id);
+              return next;
+            },
+            { replace: true },
+          );
+
+          await sendRealtimeMutation.mutateAsync({
+            scope: 'SOCIAL',
+            conversationId: created.id,
+            type: message.type,
+            content: message.content?.trim() || undefined,
+            attachments: cleanAttachments.length > 0 ? cleanAttachments : undefined,
+            sharedPostId: message.sharedPostId ?? undefined,
+            sharedPostUrl: message.sharedPostId
+              ? normalizeSharedPostPath(message.sharedPostId)
+              : undefined,
+            clientMessageId,
+          });
+
+          toast.success(`Đã chuyển tiếp tin nhắn tới ${target.title}`);
+        } catch (error: unknown) {
+          const msg = isApiError(error)
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : 'Không thể chuyển tiếp tin nhắn';
+          updateOptimisticMessageStatus(
+            queryClient,
+            'SOCIAL',
+            resolvedId ?? tempId,
+            clientMessageId,
+            {
+              deliveryStatus: 'FAILED',
+              localErrorMessage: msg,
+            },
+          );
+          toast.error(msg);
+        }
+        return;
+      }
+
+      // Trường hợp hội thoại đã tồn tại: Render-First trước, gửi WS nền
+      const optimisticMsg = buildOptimisticForwardedMessage(target.scope, target.id);
+      appendMessageToInfiniteCache(queryClient, optimisticMsg);
+      syncConversationCachesOnMessage(queryClient, optimisticMsg);
+
+      if (target.scope === 'SUPPORT') {
+        setFilterType('SUPPORT');
+        handleSelectSupportConversation(target.id);
+      } else {
+        if (filterType === 'SUPPORT' || filterType === 'GROUP') {
+          setFilterType('ALL');
+        }
+        handleSelectConversation(target.id);
+      }
+
+      try {
+        await sendRealtimeMutation.mutateAsync({
+          scope: target.scope,
+          conversationId: target.id,
+          type: message.type,
+          content: message.content?.trim() || undefined,
+          attachments: cleanAttachments.length > 0 ? cleanAttachments : undefined,
+          sharedPostId: message.sharedPostId ?? undefined,
+          sharedPostUrl: message.sharedPostId
+            ? normalizeSharedPostPath(message.sharedPostId)
+            : undefined,
+          clientMessageId,
+        });
+        toast.success(`Đã chuyển tiếp tin nhắn tới ${target.title}`);
+      } catch (error: unknown) {
+        const msg = isApiError(error)
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Không thể chuyển tiếp tin nhắn';
+        updateOptimisticMessageStatus(
+          queryClient,
+          target.scope,
+          target.id,
+          clientMessageId,
+          {
+            deliveryStatus: 'FAILED',
+            localErrorMessage: msg,
+          },
+        );
+        toast.error(msg);
+      }
+    },
+    [
+      chat,
+      createDirectMutation,
+      currentUser,
+      filterType,
+      handleSelectConversation,
+      handleSelectSupportConversation,
+      queryClient,
+      sendRealtimeMutation,
+      setSearchParams,
+    ],
+  );
+
+  const handlePrefetchSupportConversation = useCallback(
+    (id: string) => {
+      void prefetchClientConversationDetail(id);
+      void prefetchConversationMessages('SUPPORT', id);
+    },
+    [prefetchClientConversationDetail, prefetchConversationMessages],
+  );
 
   // Back to list (Mobile)
   const handleBackToList = useCallback(() => {
@@ -233,6 +830,15 @@ export function useMessagesController() {
         setSelectedSupportConversationId(null);
         setActiveView('detail');
         setIsNewDirectModalOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            next.set('conversationId', conversation.id);
+            return next;
+          },
+          { replace: false },
+        );
       } catch (error: unknown) {
         if (isApiError(error)) {
           toast.error(error.message);
@@ -243,7 +849,7 @@ export function useMessagesController() {
         }
       }
     },
-    [createDirectMutation],
+    [createDirectMutation, setSearchParams],
   );
 
   // Create Group Conversation với Idempotency Key
@@ -264,6 +870,15 @@ export function useMessagesController() {
         setSelectedConversationId(group.id);
         setActiveView('detail');
         setIsNewGroupModalOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            next.set('conversationId', group.id);
+            return next;
+          },
+          { replace: false },
+        );
       } catch (error: unknown) {
         if (isApiError(error)) {
           toast.error(error.message);
@@ -275,28 +890,11 @@ export function useMessagesController() {
         throw error;
       }
     },
-    [createGroupMutation, filterType],
+    [createGroupMutation, filterType, setSearchParams],
   );
 
-  // Danh sách tin nhắn cho cuộc hội thoại đang chọn (Rỗng cho đến khi Messaging Core được triển khai)
-  const activeMessages = useMemo<ChatMessageItem[]>(() => {
-    return [];
-  }, []);
-
-  // Thay đổi văn bản ô nhập
-  const handleComposerTextChange = useCallback((text: string) => {
-    setComposerText(text);
-  }, []);
-
-  // Phím tắt bàn phím trên composer (Enter chặn gửi vì tính năng đang phát triển)
-  const handleComposerKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-      }
-    },
-    [],
-  );
+  // Danh sách tin nhắn thời gian thực từ TanStack Query cache & WebSocket
+  const activeMessages = chat.messages;
 
   // Group Management Handlers
   const handleOpenRenameGroupModal = useCallback(() => {
@@ -440,6 +1038,14 @@ export function useMessagesController() {
         setSelectedConversationId(null);
         setActiveView('list');
         setIsInfoPanelOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('conversationId');
+            return next;
+          },
+          { replace: true },
+        );
       } catch (error: unknown) {
         if (isApiError(error)) {
           toast.error(error.message);
@@ -451,7 +1057,7 @@ export function useMessagesController() {
         throw error;
       }
     },
-    [selectedConversationId, leaveGroupMutation],
+    [selectedConversationId, leaveGroupMutation, setSearchParams],
   );
 
   const handleOpenDissolveGroupModal = useCallback(() => {
@@ -489,6 +1095,14 @@ export function useMessagesController() {
         setSelectedConversationId(null);
         setActiveView('list');
         setIsInfoPanelOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('conversationId');
+            return next;
+          },
+          { replace: true },
+        );
       } else if (type === 'DISSOLVE') {
         await dissolveGroupMutation.mutateAsync({
           conversationId: selectedConversationId,
@@ -498,6 +1112,14 @@ export function useMessagesController() {
         setSelectedConversationId(null);
         setActiveView('list');
         setIsInfoPanelOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('conversationId');
+            return next;
+          },
+          { replace: true },
+        );
       }
     } catch (error: unknown) {
       if (isApiError(error)) {
@@ -516,6 +1138,7 @@ export function useMessagesController() {
     leaveGroupMutation,
     dissolveGroupMutation,
     handleCloseConfirmModal,
+    setSearchParams,
   ]);
 
   // Actions
@@ -561,11 +1184,59 @@ export function useMessagesController() {
   return {
     // Current User
     currentUser,
-    // Composer & Messages state
-    composerText,
+    // Composer & Realtime Messages state
+    composerText: chat.composerText,
     activeMessages,
-    handleComposerTextChange,
-    handleComposerKeyDown,
+    isLoadingMessages: chat.isLoadingMessages,
+    isMessagesError: chat.isMessagesError,
+    hasMoreOlderMessages: chat.hasMoreOlderMessages,
+    isLoadingOlderMessages: chat.isLoadingOlderMessages,
+    typingUsers: chat.typingUsers,
+    pendingFiles: chat.pendingFiles,
+    recordedAudio: chat.recordedAudio,
+    pendingPost: chat.pendingPost,
+    replyingMessage: chat.replyingMessage,
+    forwardingMessage: chat.forwardingMessage,
+    forwardTargets,
+    extraForwardTargets,
+    forwardSearch,
+    isLoadingExtraForwardTargets: forwardFriendsQuery.isLoading,
+    hasMoreExtraForwardTargets: Boolean(forwardFriendsQuery.hasNextPage),
+    isFetchingMoreExtraForwardTargets: forwardFriendsQuery.isFetchingNextPage,
+    handleForwardSearchChange: setForwardSearch,
+    handleLoadMoreExtraForwardTargets,
+    isRecordingAudio: chat.isRecordingAudio,
+    recordingDuration: chat.recordingDuration,
+    recordingLevels: chat.recordingLevels,
+    isSendingMessage: chat.isSendingMessage,
+    lightbox: chat.lightbox,
+    handleComposerTextChange: chat.handleComposerTextChange,
+    handleComposerKeyDown: chat.handleComposerKeyDown,
+    handleSendMessage: chat.handleSendMessage,
+    handleRetryFailedMessage: chat.handleRetryFailedMessage,
+    handleRemoveFailedMessage: chat.handleRemoveFailedMessage,
+    handleReplyMessage: chat.handleReplyMessage,
+    handleCancelReply: chat.handleCancelReply,
+    handleOpenForwardModal,
+    handleCloseForwardModal,
+    handleForwardMessageToTarget,
+    handlePickFiles: chat.handlePickFiles,
+    handleRemovePendingFile: chat.handleRemovePendingFile,
+    handleStartRecording: chat.handleStartRecording,
+    handleStopRecording: chat.handleStopRecording,
+    handleCancelRecording: chat.handleCancelRecording,
+    handleClearRecordedAudio: chat.handleClearRecordedAudio,
+    handleSelectPost: chat.handleSelectPost,
+    handleClearPendingPost: chat.handleClearPendingPost,
+    handleLoadOlderMessages: chat.handleLoadOlderMessages,
+    handleRetryMessages: chat.handleRetryMessages,
+    handleOpenLightbox: chat.handleOpenLightbox,
+    handleCloseLightbox: chat.handleCloseLightbox,
+    handlePrevLightbox: chat.handlePrevLightbox,
+    handleNextLightbox: chat.handleNextLightbox,
+    handleOpenPostFromMessage,
+    handlePrefetchConversation,
+    handlePrefetchSupportConversation,
     // State
     selectedConversationId,
     selectedSupportConversationId,
@@ -583,6 +1254,7 @@ export function useMessagesController() {
     isOwnerLeaveGroupModalOpen,
     confirmModalState,
     // Data
+    unreadSummary,
     conversations,
     activeConversation: activeConversationQuery.data ?? null,
     supportConversations,

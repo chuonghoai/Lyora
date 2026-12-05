@@ -1,0 +1,135 @@
+import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAuthStore, webSocketService } from '@/core';
+import { conversationKeys } from '@/features/conversations/hooks/conversation.keys';
+import {
+  appendMessageToInfiniteCache,
+  applyConversationReadCache,
+  applyIncomingMessageUnreadCache,
+  EMPTY_MESSAGE_UNREAD_SUMMARY,
+  messageKeys,
+  messageService,
+  syncConversationCachesOnMessage,
+  useMessageUnreadSummaryQuery,
+  type ChatMessage,
+  type MessageConversationScope,
+  type MessageReadEvent,
+} from '@/features/messages';
+import { supportKeys } from '@/features/support/hooks/support.keys';
+import { ROUTES } from '@/routes/paths';
+
+function resolveActiveOpenChatFromLocation(): {
+  scope: MessageConversationScope;
+  conversationId: string;
+} | null {
+  if (typeof window === 'undefined') return null;
+  const { pathname, search } = window.location;
+  const params = new URLSearchParams(search);
+  const convId = params.get('conversationId')?.trim() || '';
+  if (!convId) return null;
+
+  if (pathname.startsWith(ROUTES.ADMIN.MESSAGES)) {
+    return { scope: 'SUPPORT', conversationId: convId };
+  }
+  if (pathname.startsWith(ROUTES.CLIENT.MESSAGES)) {
+    const scope: MessageConversationScope =
+      params.get('tab') === 'support' ? 'SUPPORT' : 'SOCIAL';
+    return { scope, conversationId: convId };
+  }
+  return null;
+}
+
+export function useGlobalMessageUnreadRealtime() {
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const currentUserId = user?.id ?? null;
+
+  const unreadQuery = useMessageUnreadSummaryQuery({
+    enabled: Boolean(isAuthenticated && currentUserId),
+  });
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) return;
+
+    const unsubscribeCreated = webSocketService.subscribe<{
+      payload?: ChatMessage;
+    }>('message.created', (event) => {
+      const incoming = event?.payload;
+      if (!incoming || !incoming.id || !incoming.conversationId) return;
+
+      appendMessageToInfiniteCache(queryClient, incoming);
+      const foundInList = syncConversationCachesOnMessage(queryClient, incoming);
+
+      const activeChat = resolveActiveOpenChatFromLocation();
+      const isViewingSameConversation = Boolean(
+        activeChat &&
+          activeChat.scope === incoming.scope &&
+          activeChat.conversationId === incoming.conversationId,
+      );
+
+      if (!foundInList) {
+        if (incoming.scope === 'SOCIAL') {
+          void queryClient.invalidateQueries({
+            queryKey: conversationKeys.lists(),
+          });
+        } else {
+          void queryClient.invalidateQueries({
+            queryKey: supportKeys.clientConversationLists(),
+          });
+          void queryClient.invalidateQueries({
+            queryKey: supportKeys.adminConversationLists(),
+          });
+        }
+      }
+
+      if (incoming.senderId !== currentUserId) {
+        if (isViewingSameConversation) {
+          void messageService
+            .markConversationRead(incoming.scope, incoming.conversationId)
+            .catch(() => {});
+        } else {
+          applyIncomingMessageUnreadCache(
+            queryClient,
+            incoming,
+            currentUserId,
+            false,
+          );
+        }
+      }
+    });
+
+    const unsubscribeRead = webSocketService.subscribe<{
+      payload?: MessageReadEvent;
+    }>('message.read', (event) => {
+      const payload = event?.payload;
+      if (!payload || !payload.conversationId || !payload.scope) return;
+      applyConversationReadCache(
+        queryClient,
+        payload.scope,
+        payload.conversationId,
+      );
+    });
+
+    let previousStatus = webSocketService.getStatus();
+    const unsubscribeStatus = webSocketService.onStatusChange((nextStatus) => {
+      if (nextStatus === 'CONNECTED' && previousStatus !== 'CONNECTED') {
+        void queryClient.invalidateQueries({
+          queryKey: messageKeys.unreadSummary(),
+        });
+      }
+      previousStatus = nextStatus;
+    });
+
+    return () => {
+      unsubscribeCreated();
+      unsubscribeRead();
+      unsubscribeStatus();
+    };
+  }, [currentUserId, isAuthenticated, queryClient]);
+
+  return {
+    unreadSummary: unreadQuery.data ?? EMPTY_MESSAGE_UNREAD_SUMMARY,
+    isLoadingUnreadSummary: unreadQuery.isLoading,
+  };
+}

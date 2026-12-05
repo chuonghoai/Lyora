@@ -62,9 +62,30 @@ function toConversationSummary(
   };
 }
 
-function upsertAdminConversationInListCaches(
+function isMatchingTempAdminDirectPlaceholder(
+  item: SupportConversationSummary,
+  detail: SupportConversationDetail,
+  targetAdminId?: string,
+): boolean {
+  if (detail.type !== 'ADMIN_DIRECT') return false;
+  if (!item.id.startsWith('temp-admin-direct-')) return false;
+  if (targetAdminId && item.id.startsWith(`temp-admin-direct-${targetAdminId}-`)) {
+    return true;
+  }
+  const detailActiveIds = new Set(
+    detail.members.filter((m) => m.isActive).map((m) => m.userId),
+  );
+  const itemActiveMembers = item.members.filter((m) => m.isActive);
+  if (itemActiveMembers.length > 0 && detailActiveIds.size > 0) {
+    return itemActiveMembers.every((m) => detailActiveIds.has(m.userId));
+  }
+  return false;
+}
+
+export function upsertAdminConversationInListCaches(
   queryClient: QueryClient,
   detail: SupportConversationDetail,
+  targetAdminId?: string,
 ): void {
   const summary = toConversationSummary(detail);
   const targetAudience =
@@ -97,17 +118,39 @@ function upsertAdminConversationInListCaches(
       continue;
     }
 
-    const exists = oldData.items.some((item) => item.id === summary.id);
+    const existingReal = oldData.items.find((item) => item.id === summary.id);
+    const matchingTemp = oldData.items.find((item) =>
+      isMatchingTempAdminDirectPlaceholder(item, detail, targetAdminId),
+    );
+    const hadMatchingEntry = Boolean(existingReal || matchingTemp);
+
+    const mergedSummary: SupportConversationSummary = {
+      ...summary,
+      lastMessage:
+        summary.lastMessage ??
+        existingReal?.lastMessage ??
+        matchingTemp?.lastMessage ??
+        null,
+      updatedAt:
+        summary.lastMessage || !matchingTemp?.lastMessage
+          ? summary.updatedAt
+          : matchingTemp.updatedAt,
+    };
+
     const nextItems = [
-      summary,
-      ...oldData.items.filter((item) => item.id !== summary.id),
+      mergedSummary,
+      ...oldData.items.filter(
+        (item) =>
+          item.id !== summary.id &&
+          !isMatchingTempAdminDirectPlaceholder(item, detail, targetAdminId),
+      ),
     ];
 
     queryClient.setQueryData<PaginatedSupportResult<SupportConversationSummary>>(
       queryKey,
       {
         items: nextItems,
-        meta: exists
+        meta: hadMatchingEntry
           ? oldData.meta
           : {
               ...oldData.meta,
@@ -173,13 +216,14 @@ function primeAdminRequestCaches(
 function primeAdminConversationCaches(
   queryClient: QueryClient,
   data: SupportConversationDetail,
+  targetAdminId?: string,
 ): Promise<unknown> {
   queryClient.setQueryData(supportKeys.adminConversationDetail(data.id), data);
   queryClient.setQueryData(
     supportKeys.adminConversationMembers(data.id),
     data.members,
   );
-  upsertAdminConversationInListCaches(queryClient, data);
+  upsertAdminConversationInListCaches(queryClient, data, targetAdminId);
 
   return Promise.all([
     queryClient.invalidateQueries({
@@ -242,7 +286,7 @@ export function useClientSupportConversationDetailQuery(
   return useQuery({
     queryKey: supportKeys.clientConversationDetail(id),
     queryFn: () => supportService.getClientConversationDetail(id),
-    enabled: Boolean(id) && (options?.enabled ?? true),
+    enabled: Boolean(id && !id.startsWith('temp-')) && (options?.enabled ?? true),
     staleTime: SUPPORT_CACHE_STALE_TIME_MS,
   });
 }
@@ -349,8 +393,21 @@ export function useAdminSupportConversationDetailQuery(
   return useQuery({
     queryKey: supportKeys.adminConversationDetail(id),
     queryFn: () => supportService.getAdminConversationDetail(id),
-    enabled: Boolean(id) && (options?.enabled ?? true),
+    enabled: Boolean(id && !id.startsWith('temp-')) && (options?.enabled ?? true),
     staleTime: SUPPORT_CACHE_STALE_TIME_MS,
+  });
+}
+
+export function useAdminDirectLookupQuery(
+  targetAdminId: string | null | undefined,
+  options?: { enabled?: boolean },
+) {
+  const id = targetAdminId?.trim() ?? '';
+  return useQuery({
+    queryKey: supportKeys.adminDirectLookup(id),
+    queryFn: () => supportService.lookupAdminDirectConversation(id),
+    enabled: Boolean(id) && (options?.enabled ?? true),
+    staleTime: 0,
   });
 }
 
@@ -372,7 +429,13 @@ export function useCreateAdminDirectConversationMutation() {
   return useMutation({
     mutationFn: (payload: CreateAdminDirectConversationPayload) =>
       supportService.createOrGetAdminDirectConversation(payload),
-    onSuccess: (data) => primeAdminConversationCaches(queryClient, data),
+    onSuccess: (data, variables) => {
+      void primeAdminConversationCaches(
+        queryClient,
+        data,
+        variables.targetAdminId,
+      );
+    },
   });
 }
 

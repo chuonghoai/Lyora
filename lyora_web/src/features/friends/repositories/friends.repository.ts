@@ -1,8 +1,17 @@
 import { apiClient, CORE_CONSTANTS, type ApiResponse, webSocketService } from '@/core';
-import type { FriendDiscoveryItem, FriendSearchResult } from '../types/friend.types';
+import type {
+  FriendDiscoveryItem,
+  FriendSearchResult,
+  PaginatedFriendsResult,
+} from '../types/friend.types';
 
 export interface IFriendsRepository {
   getAcceptedFriends(): Promise<ApiResponse<FriendDiscoveryItem[]>>;
+  getAcceptedFriendsPaginated(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+  }): Promise<ApiResponse<PaginatedFriendsResult>>;
   getSuggestions(): Promise<ApiResponse<FriendDiscoveryItem[]>>;
   search(query: string): Promise<ApiResponse<FriendSearchResult>>;
   getReceivedRequests(): Promise<ApiResponse<FriendDiscoveryItem[]>>;
@@ -17,6 +26,21 @@ export class FriendsRepository implements IFriendsRepository {
     return apiClient.get<ApiResponse<FriendDiscoveryItem[]>, ApiResponse<FriendDiscoveryItem[]>>(
       CORE_CONSTANTS.API_ENDPOINTS.FRIENDS,
     );
+  }
+
+  async getAcceptedFriendsPaginated(
+    params: { page?: number; limit?: number; search?: string } = {},
+  ): Promise<ApiResponse<PaginatedFriendsResult>> {
+    return apiClient.get<
+      ApiResponse<PaginatedFriendsResult>,
+      ApiResponse<PaginatedFriendsResult>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/paginated`, {
+      params: {
+        page: params.page ?? 1,
+        limit: params.limit ?? 15,
+        ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+      },
+    });
   }
 
   async getSuggestions(): Promise<ApiResponse<FriendDiscoveryItem[]>> {

@@ -35,6 +35,7 @@ export const AdminMessagesView: React.FC = () => {
           currentUserId={ctrl.currentUserId}
           isLoading={ctrl.isLoadingConversations}
           isError={ctrl.isConversationsError}
+          unreadSummary={ctrl.unreadSummary}
           onSelectTab={ctrl.handleSelectTab}
           onPrefetchTab={ctrl.handlePrefetchTab}
           onSearchChange={ctrl.handleSearchChange}
@@ -52,7 +53,7 @@ export const AdminMessagesView: React.FC = () => {
           ctrl.mobileView === 'list' ? 'hidden md:flex' : 'flex'
         } h-full flex-1 min-w-0`}
       >
-        {ctrl.selectedConversationId ? (
+        {ctrl.selectedConversationId || ctrl.draftDirectAdmin || ctrl.isLoadingDraftAdmin ? (
           <AdminConversationWorkspace controller={ctrl} />
         ) : (
           <div className="flex h-full flex-1 items-center justify-center p-6">
@@ -93,7 +94,7 @@ export const AdminMessagesView: React.FC = () => {
 
       {/* 3. Right Conversation Detail Drawer */}
       {ctrl.isDetailPanelOpen && ctrl.selectedConversationId && (
-        <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-80 lg:static lg:z-auto lg:w-80 xl:w-96 shrink-0 shadow-lg lg:shadow-none bg-card">
+        <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
           <AdminConversationDetailPanel controller={ctrl} />
         </div>
       )}
