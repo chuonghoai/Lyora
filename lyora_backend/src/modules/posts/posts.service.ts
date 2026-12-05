@@ -48,14 +48,18 @@ import { Post } from './entities/post.entity';
 import {
   FEED_CANDIDATE_LIMIT,
   FEED_CANDIDATE_WINDOW_DAYS,
+  FEED_SNAPSHOT_REFRESH_SECONDS,
   FeedRankingService,
 } from './services/feed-ranking.service';
+import { resolveTopicFields } from './services/post-tagging.service';
 import {
   PostAppealStatus,
   PostMediaType,
   PostModerationStatus,
   PostReactionType,
+  PostFeedbackType,
   PostShareMode,
+  PostTopicsStatus,
   PostVisibility,
 } from './enums/post.enums';
 import {
@@ -194,6 +198,7 @@ export class PostsService {
         visibility,
         media,
         taggedUserIds: taggedUserIds.length > 0 ? taggedUserIds : null,
+        ...resolveTopicFields(content),
       }),
     );
     await this.invalidateFeedSnapshot(currentUser.id);
@@ -258,6 +263,14 @@ export class PostsService {
     post.taggedUserIds =
       nextTaggedUserIds.length > 0 ? nextTaggedUserIds : null;
 
+    // Nội dung đổi thì xếp lại vào hàng chờ gắn chủ đề AI.
+    const topicFields = resolveTopicFields(nextContent, post.contentHash);
+    if (topicFields) {
+      post.contentHash = topicFields.contentHash;
+      post.topicsStatus = topicFields.topicsStatus;
+      post.topicsAttempts = 0;
+    }
+
     const saved = await this.postRepository.save(post);
     const [response] = await this.toResponses(
       [await this.getPostOrThrow(saved.id)],
@@ -314,7 +327,7 @@ export class PostsService {
   private shouldUseRecommendedFeed(query: PostQueryDto): boolean {
     const filter = query.filter ?? 'all';
     return (
-      Boolean(this.feedRankingService) &&
+      Boolean(this.feedRankingService?.isEnabled) &&
       query.sort === 'recommended' &&
       (filter === 'all' || filter === 'friends') &&
       !query.authorId &&
@@ -338,9 +351,15 @@ export class PostsService {
     const { page, limit } = query;
     const scope = query.filter === 'friends' ? 'friends' : 'all';
 
-    let rankedIds = await ranking.getSnapshot(currentUser.id, scope);
-    if (!rankedIds) {
-      const since = new Date(
+    let snapshot = await ranking.getSnapshot(currentUser.id, scope);
+    // Trang 1 với snapshot đã cũ (tải lại trang) thì dựng lại để thấy bài mới;
+    // các trang sau luôn đọc tiếp snapshot cũ để không trùng/sót bài khi cuộn.
+    const isStaleFirstPage =
+      page === 1 &&
+      snapshot !== null &&
+      Date.now() - snapshot.builtAt > FEED_SNAPSHOT_REFRESH_SECONDS * 1000;
+    if (!snapshot || isStaleFirstPage) {
+      const windowStart = new Date(
         Date.now() - FEED_CANDIDATE_WINDOW_DAYS * 24 * 3_600_000,
       );
       const candidates = await this.buildVisiblePostsQuery(
@@ -348,38 +367,87 @@ export class PostsService {
         query,
         friendIds,
       )
-        .andWhere('post.createdAt >= :feedSince', { feedSince: since })
+        .andWhere('post.createdAt >= :feedSince', { feedSince: windowStart })
         .orderBy('post.createdAt', 'DESC')
         .take(FEED_CANDIDATE_LIMIT)
         .getMany();
 
-      rankedIds = await ranking.rank(currentUser.id, friendIds, candidates);
-      await ranking.saveSnapshot(currentUser.id, scope, rankedIds);
-    }
+      // Ranh giới giữa phần được xếp hạng và phần "mới nhất" phía sau.
+      const olderThan =
+        candidates.length >= FEED_CANDIDATE_LIMIT
+          ? candidates[candidates.length - 1].createdAt
+          : windowStart;
+      const olderCount = await this.buildVisiblePostsQuery(
+        currentUser,
+        query,
+        friendIds,
+      )
+        .andWhere('post.createdAt < :feedOlderThan', {
+          feedOlderThan: olderThan,
+        })
+        .getCount();
 
-    const pageIds = rankedIds.slice((page - 1) * limit, page * limit);
-    if (pageIds.length === 0) {
-      return {
-        items: [],
-        meta: new PaginationMetaDto(page, limit, rankedIds.length),
+      const ids = await ranking.rank(currentUser.id, friendIds, candidates);
+      snapshot = {
+        ids,
+        builtAt: Date.now(),
+        olderThan: olderThan.getTime(),
+        olderCount,
       };
+      await ranking.saveSnapshot(currentUser.id, scope, snapshot);
     }
 
-    const posts = await this.buildVisiblePostsQuery(
-      currentUser,
-      query,
-      friendIds,
-    )
-      .andWhere('post.id IN (:...feedPageIds)', { feedPageIds: pageIds })
-      .getMany();
-    const byId = new Map(posts.map((post) => [post.id, post]));
-    const ordered = pageIds
-      .map((id) => byId.get(id))
-      .filter((post): post is Post => Boolean(post));
+    const rankedIds = snapshot.ids;
+    const olderCount = snapshot.olderCount ?? 0;
+    const totalItems = rankedIds.length + olderCount;
+    const start = (page - 1) * limit;
+    const end = page * limit;
+
+    // Phần 1: bài trong snapshot xếp hạng.
+    const pageIds = rankedIds.slice(start, end);
+    let ordered: Post[] = [];
+    if (pageIds.length > 0) {
+      const posts = await this.buildVisiblePostsQuery(
+        currentUser,
+        query,
+        friendIds,
+      )
+        .andWhere('post.id IN (:...feedPageIds)', { feedPageIds: pageIds })
+        .getMany();
+      const byId = new Map(posts.map((post) => [post.id, post]));
+      ordered = pageIds
+        .map((id) => byId.get(id))
+        .filter((post): post is Post => Boolean(post));
+    }
+
+    // Phần 2: hết bài xếp hạng thì nối tiếp bằng bài cũ hơn theo thứ tự mới nhất,
+    // để người dùng cuộn mãi vẫn có nội dung.
+    if (end > rankedIds.length && olderCount > 0 && snapshot.olderThan) {
+      const olderOffset = Math.max(0, start - rankedIds.length);
+      const olderTake = end - Math.max(start, rankedIds.length);
+      const olderPosts = await this.buildVisiblePostsQuery(
+        currentUser,
+        query,
+        friendIds,
+      )
+        .andWhere('post.createdAt < :feedOlderThan', {
+          feedOlderThan: new Date(snapshot.olderThan),
+        })
+        .orderBy('post.createdAt', 'DESC')
+        .skip(olderOffset)
+        .take(olderTake)
+        .getMany();
+      ordered = [...ordered, ...olderPosts];
+    }
+
+    await ranking.markSeen(
+      currentUser.id,
+      ordered.map((post) => post.id),
+    );
 
     return {
       items: await this.toResponses(ordered, currentUser),
-      meta: new PaginationMetaDto(page, limit, rankedIds.length),
+      meta: new PaginationMetaDto(page, limit, totalItems),
     };
   }
 
@@ -431,6 +499,18 @@ export class PostsService {
 
     const isAdminProfileView =
       currentUser.role === UserRole.ADMIN && Boolean(authorId);
+
+    // Bài người xem đã bấm "Ẩn bài viết này" không hiện lại trên bảng tin/tìm kiếm/video.
+    // Trang cá nhân (có authorId) và bài của chính mình vẫn hiện đầy đủ.
+    if ((filter === 'all' || filter === 'friends' || !filter) && !authorId) {
+      qb.andWhere(
+        `post.id NOT IN (SELECT feedback."postId" FROM "post_feedback" feedback WHERE feedback."userId" = :feedbackViewerId AND feedback."type" = :feedbackHideType AND feedback."deletedAt" IS NULL)`,
+        {
+          feedbackViewerId: currentUser.id,
+          feedbackHideType: PostFeedbackType.HIDE,
+        },
+      );
+    }
 
     if (!isAdminProfileView) {
       qb.andWhere(
@@ -1151,6 +1231,7 @@ export class PostsService {
             visibility: repostVisibility,
             media: [],
             sharedPostId: targetPost.id,
+            ...this.resolveRepostTopicFields(repostContent, targetPost),
           }),
         );
 
@@ -1380,6 +1461,56 @@ export class PostsService {
       throw new NotFoundException('Không tìm thấy bài viết');
     }
     return post;
+  }
+
+  /**
+   * Bài chia sẻ lại có nội dung riêng đủ dài thì cho AI gắn chủ đề; còn không thì
+   * thừa hưởng chủ đề của bài gốc.
+   */
+  private resolveRepostTopicFields(
+    repostContent: string,
+    targetPost: Post,
+  ): Partial<Post> {
+    const fields = resolveTopicFields(repostContent);
+    if (fields?.topicsStatus === PostTopicsStatus.PENDING) {
+      return fields;
+    }
+    const inherited = targetPost.topics ?? [];
+    return {
+      contentHash: fields?.contentHash ?? null,
+      topics: inherited,
+      topicsStatus:
+        inherited.length > 0 ? PostTopicsStatus.DONE : PostTopicsStatus.SKIPPED,
+    };
+  }
+
+  async hidePostFromFeed(
+    currentUser: AuthenticatedUser,
+    postId: string,
+  ): Promise<{ hidden: boolean }> {
+    const post = await this.assertCanViewPost(currentUser, postId);
+    if (post.authorId === currentUser.id) {
+      throw new BadRequestException('Không thể ẩn bài viết của chính mình');
+    }
+    if (!this.feedRankingService) {
+      throw new NotImplementedException('Tính năng ẩn bài viết chưa sẵn sàng');
+    }
+    await this.feedRankingService.hidePost(currentUser.id, post.id);
+    return { hidden: true };
+  }
+
+  async unhidePostFromFeed(
+    currentUser: AuthenticatedUser,
+    postId: string,
+  ): Promise<{ hidden: boolean }> {
+    if (!isUUID(postId, '4')) {
+      throw new NotFoundException('Không tìm thấy bài viết');
+    }
+    if (!this.feedRankingService) {
+      throw new NotImplementedException('Tính năng ẩn bài viết chưa sẵn sàng');
+    }
+    await this.feedRankingService.unhidePost(currentUser.id, postId);
+    return { hidden: false };
   }
 
   /** Để bài vừa đăng/chia sẻ hiện ngay trên bảng tin đề xuất của chính người đăng. */

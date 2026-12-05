@@ -47,7 +47,17 @@ graph TD
 
 ---
 
-## 4. Nguồn chân lý (Source of Truth)
+## 4. Bảng tin đề xuất (`GET /posts?sort=recommended`)
+
+- **Chấm điểm bằng công thức, không gọi AI khi tải bảng tin:** `FeedRankingService` lấy tối đa 500 bài trong 30 ngày (cùng điều kiện quyền xem của `findAllPaginated`), chấm điểm theo độ thân với tác giả, tương tác của bài, sở thích chủ đề, độ mới (giảm dần kiểu Hacker News), rồi đa dạng hóa (không quá 2 bài liên tiếp cùng tác giả). Bài cũ hơn cửa sổ được nối phía sau theo thứ tự mới nhất.
+- **Snapshot 10 phút:** thứ tự xếp hạng của mỗi người dùng lưu ở Redis `feed:ranked:{scope}:{userId}`; lật trang đọc tiếp snapshot nên không trùng/sót bài. Trang 1 dựng lại nếu snapshot cũ hơn 1 phút; đăng/chia sẻ/ẩn bài xóa snapshot. Bài đã hiện lưu ở `feed:seen:{userId}` (3 ngày) để giảm điểm.
+- **AI gắn chủ đề theo lô:** `PostTaggingService` (cron 2 phút, khóa Redis `lock:post-tagging`) gửi tối đa 20 bài `topicsStatus = PENDING` trong **một** request Gemini, chỉ được chọn trong danh sách cố định `constants/post-topics.constant.ts`. Lỗi thì thử lại tối đa 3 lần rồi `FAILED`; bảng tin vẫn chạy bình thường khi thiếu chủ đề.
+- **Ẩn bài:** `POST/DELETE /posts/:id/hide` ghi bảng `post_feedback`; bài bị ẩn không hiện trên bảng tin/tìm kiếm/video và làm giảm điểm tác giả + chủ đề đó.
+- **Cấu hình:** `FEED_RANKING_ENABLED`, `FEED_TOPIC_TAGGING_ENABLED`, `FEED_TOPIC_BATCH_SIZE`, các trọng số `FEED_WEIGHT_*` / `FEED_PENALTY_*` trong `config/feed.config.ts`.
+
+---
+
+## 5. Nguồn chân lý (Source of Truth)
 - Module tham chiếu chuẩn: `AuthModule` (`auth.controller.ts`, `auth.service.ts`, `jwt.strategy.ts`).
 - Đọc tiếp các quy định chi tiết tại:
   - [API Rules (Controller, Service, DTO, Repository)](api_rules.md)

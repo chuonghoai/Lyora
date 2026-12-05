@@ -2013,6 +2013,7 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
       skip: jest.fn().mockReturnThis(),
       take: jest.fn().mockReturnThis(),
       getMany: jest.fn().mockResolvedValue(getManyResult),
+      getCount: jest.fn().mockResolvedValue(0),
       getManyAndCount: jest
         .fn()
         .mockResolvedValue([getManyResult, getManyResult.length]),
@@ -2021,7 +2022,7 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
 
   function buildService(
     postRepo: Partial<Repository<Post>>,
-    feedRanking: Record<string, jest.Mock>,
+    feedRanking: Record<string, unknown>,
   ) {
     return new PostsService(
       postRepo as Repository<Post>,
@@ -2056,6 +2057,7 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
       createQueryBuilder: jest
         .fn()
         .mockReturnValueOnce(candidatesQb)
+        .mockReturnValueOnce(buildQb([]))
         .mockReturnValueOnce(pageQb),
     };
     const feedRanking = {
@@ -2063,6 +2065,8 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
       saveSnapshot: jest.fn().mockResolvedValue(undefined),
       rank: jest.fn().mockResolvedValue([p3.id, p1.id, p2.id]),
       invalidate: jest.fn(),
+      markSeen: jest.fn(),
+      isEnabled: true,
     };
     const service = buildService(postRepo, feedRanking);
 
@@ -2073,11 +2077,11 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
     });
 
     expect(feedRanking.rank).toHaveBeenCalledWith(viewer.id, [], [p1, p2, p3]);
-    expect(feedRanking.saveSnapshot).toHaveBeenCalledWith(viewer.id, 'all', [
-      p3.id,
-      p1.id,
-      p2.id,
-    ]);
+    expect(feedRanking.saveSnapshot).toHaveBeenCalledWith(
+      viewer.id,
+      'all',
+      expect.objectContaining({ ids: [p3.id, p1.id, p2.id], olderCount: 0 }),
+    );
     expect(res.items.map((item) => item.id)).toEqual([p3.id, p1.id]);
     expect(res.meta.totalItems).toBe(3);
     expect(res.meta.hasNextPage).toBe(true);
@@ -2092,10 +2096,15 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
       createQueryBuilder: jest.fn().mockReturnValue(pageQb),
     };
     const feedRanking = {
-      getSnapshot: jest.fn().mockResolvedValue([p1.id, removedId, p2.id]),
+      getSnapshot: jest.fn().mockResolvedValue({
+        ids: [p1.id, removedId, p2.id],
+        builtAt: Date.now() - 5 * 60 * 1000,
+      }),
       saveSnapshot: jest.fn(),
       rank: jest.fn(),
       invalidate: jest.fn(),
+      markSeen: jest.fn(),
+      isEnabled: true,
     };
     const service = buildService(postRepo, feedRanking);
 
@@ -2112,6 +2121,96 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
     );
     expect(res.items.map((item) => item.id)).toEqual([p2.id]);
     expect(res.meta.hasNextPage).toBe(false);
+    expect(feedRanking.markSeen).toHaveBeenCalledWith(viewer.id, [p2.id]);
+  });
+
+  it('trang 1 dựng lại snapshot nếu snapshot đã cũ hơn 1 phút (tải lại trang)', async () => {
+    const p1 = makePost('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    const postRepo = {
+      createQueryBuilder: jest
+        .fn()
+        .mockReturnValueOnce(buildQb([p1]))
+        .mockReturnValueOnce(buildQb([]))
+        .mockReturnValueOnce(buildQb([p1])),
+    };
+    const feedRanking = {
+      getSnapshot: jest.fn().mockResolvedValue({
+        ids: ['old-id'],
+        builtAt: Date.now() - 2 * 60 * 1000,
+      }),
+      saveSnapshot: jest.fn(),
+      rank: jest.fn().mockResolvedValue([p1.id]),
+      invalidate: jest.fn(),
+      markSeen: jest.fn(),
+      isEnabled: true,
+    };
+    const service = buildService(postRepo, feedRanking);
+
+    const res = await service.findAllPaginated(viewer, {
+      page: 1,
+      limit: 5,
+      sort: 'recommended',
+    });
+
+    expect(feedRanking.rank).toHaveBeenCalled();
+    expect(res.items.map((item) => item.id)).toEqual([p1.id]);
+  });
+
+  it('hết bài xếp hạng thì nối tiếp bài cũ hơn theo thứ tự mới nhất', async () => {
+    const ranked = makePost('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    const older1 = makePost('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
+    const rankedQb = buildQb([ranked]);
+    const olderQb = buildQb([older1]);
+    const postRepo = {
+      createQueryBuilder: jest
+        .fn()
+        .mockReturnValueOnce(rankedQb)
+        .mockReturnValueOnce(olderQb),
+    };
+    const olderThan = Date.now() - 30 * 24 * 3_600_000;
+    const feedRanking = {
+      getSnapshot: jest.fn().mockResolvedValue({
+        ids: [ranked.id],
+        builtAt: Date.now(),
+        olderThan,
+        olderCount: 5,
+      }),
+      markSeen: jest.fn(),
+      isEnabled: true,
+    };
+    const service = buildService(postRepo, feedRanking);
+
+    const res = await service.findAllPaginated(viewer, {
+      page: 1,
+      limit: 2,
+      sort: 'recommended',
+    });
+
+    expect(res.items.map((item) => item.id)).toEqual([ranked.id, older1.id]);
+    expect(olderQb.andWhere).toHaveBeenCalledWith(
+      'post.createdAt < :feedOlderThan',
+      { feedOlderThan: new Date(olderThan) },
+    );
+    expect(olderQb.skip).toHaveBeenCalledWith(0);
+    expect(olderQb.take).toHaveBeenCalledWith(1);
+    expect(res.meta.totalItems).toBe(6);
+    expect(res.meta.hasNextPage).toBe(true);
+  });
+
+  it('tắt FEED_RANKING_ENABLED thì về thứ tự mới nhất', async () => {
+    const qb = buildQb([]);
+    const postRepo = { createQueryBuilder: jest.fn().mockReturnValue(qb) };
+    const feedRanking = { getSnapshot: jest.fn(), isEnabled: false };
+    const service = buildService(postRepo, feedRanking);
+
+    await service.findAllPaginated(viewer, {
+      page: 1,
+      limit: 5,
+      sort: 'recommended',
+    });
+
+    expect(feedRanking.getSnapshot).not.toHaveBeenCalled();
+    expect(qb.getManyAndCount).toHaveBeenCalled();
   });
 
   it('giữ thứ tự mới nhất khi có bộ lọc khác (tìm kiếm, hồ sơ, loại media)', async () => {
@@ -2122,6 +2221,7 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
       saveSnapshot: jest.fn(),
       rank: jest.fn(),
       invalidate: jest.fn(),
+      isEnabled: true,
     };
     const service = buildService(postRepo, feedRanking);
 

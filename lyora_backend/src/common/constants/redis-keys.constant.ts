@@ -14,6 +14,8 @@ export const REDIS_KEYS = {
     `ai:quota:${userId}:${dateKey}`,
   feedSnapshot: (userId: string, scope: string): string =>
     `feed:ranked:${scope}:${userId}`,
+  feedSeen: (userId: string): string => `feed:seen:${userId}`,
+  postTaggingLock: (): string => 'lock:post-tagging',
 } as const;
 
 export const REDIS_TTL = {
@@ -25,4 +27,6 @@ export const REDIS_TTL = {
   DEFAULT_REFRESH_TOKEN_SECONDS: 30 * 24 * 3600,
   AI_DAILY_QUOTA_SECONDS: 24 * 3600,
   FEED_SNAPSHOT_SECONDS: 10 * 60,
+  FEED_SEEN_SECONDS: 3 * 24 * 3600,
+  POST_TAGGING_LOCK_SECONDS: 110,
 } as const;

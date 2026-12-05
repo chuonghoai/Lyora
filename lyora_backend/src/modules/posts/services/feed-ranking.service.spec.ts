@@ -1,9 +1,12 @@
 import { Repository } from 'typeorm';
 import { RedisService } from '../../../redis/redis.service';
 import { PostComment } from '../entities/post-comment.entity';
+import { PostFeedback } from '../entities/post-feedback.entity';
 import { PostReaction } from '../entities/post-reaction.entity';
 import {
+  buildInterestProfile,
   computeFeedScore,
+  computeInterestMatch,
   diversifyByAuthor,
   FeedCandidate,
   FeedRankingService,
@@ -119,6 +122,77 @@ describe('computeFeedScore', () => {
   });
 });
 
+describe('sở thích theo chủ đề và phản hồi', () => {
+  it('buildInterestProfile cộng theo hành động, phai theo ngày và chuẩn hóa về [-1, 1]', () => {
+    const profile = buildInterestProfile(
+      [
+        { topics: ['GAMING'], weight: 3, at: new Date(NOW) },
+        { topics: ['GAMING', 'MUSIC'], weight: 1, at: new Date(NOW) },
+        { topics: ['MUSIC'], weight: 1, at: hoursAgo(24 * 60) },
+        { topics: ['NEWS'], weight: -3, at: new Date(NOW) },
+        { topics: null, weight: 2, at: new Date(NOW) },
+      ],
+      NOW,
+    );
+    expect(profile.get('GAMING')).toBe(1);
+    expect(profile.get('NEWS')).toBe(-0.75);
+    // MUSIC: 1 (hôm nay) + 1 * 0.97^60 (2 tháng trước) ≈ 1.16 / 4
+    expect(profile.get('MUSIC')).toBeCloseTo((1 + Math.pow(0.97, 60)) / 4, 5);
+  });
+
+  it('computeInterestMatch = 0 khi bài chưa có chủ đề, bị chặn trong [-1, 1]', () => {
+    const interests = new Map([
+      ['GAMING', 1],
+      ['TECH', 0.8],
+      ['NEWS', -1],
+    ]);
+    expect(computeInterestMatch([], interests)).toBe(0);
+    expect(computeInterestMatch(['GAMING', 'TECH'], interests)).toBe(1);
+    expect(computeInterestMatch(['NEWS'], interests)).toBe(-1);
+  });
+
+  it('bài hợp sở thích được đẩy lên, bài chủ đề từng ẩn bị đẩy xuống', () => {
+    const v = viewer({
+      interests: new Map([
+        ['GAMING', 1],
+        ['NEWS', -1],
+      ]),
+    });
+    const neutral = computeFeedScore(candidate('a'), v, NOW);
+    const liked = computeFeedScore(
+      candidate('b', { topics: ['GAMING'] }),
+      v,
+      NOW,
+    );
+    const disliked = computeFeedScore(
+      candidate('c', { topics: ['NEWS'] }),
+      v,
+      NOW,
+    );
+    expect(liked).toBeGreaterThan(neutral);
+    expect(disliked).toBeLessThan(neutral);
+    expect(disliked).toBeGreaterThan(0);
+  });
+
+  it('giảm điểm bài đã thấy và tác giả từng bị ẩn bài; cộng điểm khi được gắn thẻ', () => {
+    const post = candidate('a', { authorId: 'x' });
+    const base = computeFeedScore(post, viewer(), NOW);
+    expect(
+      computeFeedScore(post, viewer({ seenPostIds: new Set(['a']) }), NOW),
+    ).toBeLessThan(base);
+    expect(
+      computeFeedScore(
+        post,
+        viewer({ hiddenAuthorCounts: new Map([['x', 2]]) }),
+        NOW,
+      ),
+    ).toBeLessThan(base);
+    expect(
+      computeFeedScore({ ...post, taggedUserIds: [VIEWER] }, viewer(), NOW),
+    ).toBeGreaterThan(base);
+  });
+});
+
 describe('diversifyByAuthor', () => {
   it('không để quá 2 bài liên tiếp cùng tác giả khi còn bài khác', () => {
     const items = [
@@ -199,8 +273,11 @@ describe('FeedRankingService', () => {
     );
 
     expect(await service.getSnapshot('u1', 'all')).toBeNull();
-    await service.saveSnapshot('u1', 'all', ['p1', 'p2']);
-    expect(await service.getSnapshot('u1', 'all')).toEqual(['p1', 'p2']);
+    await service.saveSnapshot('u1', 'all', {
+      ids: ['p1', 'p2'],
+      builtAt: Date.now(),
+    });
+    expect((await service.getSnapshot('u1', 'all'))?.ids).toEqual(['p1', 'p2']);
     expect(redis.set).toHaveBeenCalledWith(
       'feed:ranked:all:u1',
       expect.any(String),
@@ -208,6 +285,56 @@ describe('FeedRankingService', () => {
     );
     await service.invalidate('u1');
     expect(await service.getSnapshot('u1', 'all')).toBeNull();
+  });
+
+  it('ghi nhận bài đã xem, bỏ trùng và giữ thứ tự mới nhất ở cuối', async () => {
+    const store = new Map<string, string>();
+    const redis = {
+      get: jest.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
+      set: jest.fn((key: string, value: string) => {
+        store.set(key, value);
+        return Promise.resolve();
+      }),
+      del: jest.fn(),
+    };
+    const service = new FeedRankingService(
+      {} as Repository<PostReaction>,
+      {} as Repository<PostComment>,
+      redis as unknown as RedisService,
+    );
+
+    await service.markSeen('u1', ['a', 'b']);
+    await service.markSeen('u1', ['b', 'c']);
+    expect(await service.getSeenPostIds('u1')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('ẩn bài lưu phản hồi một lần và xóa snapshot; hiện lại thì xóa phản hồi', async () => {
+    const feedbackRepo = {
+      findOne: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({}),
+      create: jest.fn((v: unknown) => v),
+      save: jest.fn(),
+      delete: jest.fn(),
+    };
+    const redis = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
+    const service = new FeedRankingService(
+      {} as Repository<PostReaction>,
+      {} as Repository<PostComment>,
+      redis as unknown as RedisService,
+      undefined,
+      feedbackRepo as unknown as Repository<PostFeedback>,
+    );
+
+    await service.hidePost('u1', 'p1');
+    await service.hidePost('u1', 'p1');
+    expect(feedbackRepo.save).toHaveBeenCalledTimes(1);
+    expect(redis.del).toHaveBeenCalledWith('feed:ranked:all:u1');
+
+    await service.unhidePost('u1', 'p1');
+    expect(feedbackRepo.delete).toHaveBeenCalledWith({
+      userId: 'u1',
+      postId: 'p1',
+      type: 'HIDE',
+    });
   });
 
   it('dùng lịch sử tương tác để tính affinity khi xếp hạng', async () => {

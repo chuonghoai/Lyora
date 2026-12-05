@@ -185,6 +185,10 @@ GEMINI_FALLBACK_MODEL=gemma-4-31b-it
 AI_REQUEST_TIMEOUT_MS=20000
 AI_MAX_OUTPUT_TOKENS=2048
 AI_DAILY_QUOTA_PER_USER=30
+# Bảng tin đề xuất (tùy chọn, đây là giá trị mặc định)
+FEED_RANKING_ENABLED=true
+FEED_TOPIC_TAGGING_ENABLED=true
+FEED_TOPIC_BATCH_SIZE=20
 ```
 
 *(Note: In `NODE_ENV=dev`, TypeORM automatically synchronizes the database schema and creates necessary tables on startup).*

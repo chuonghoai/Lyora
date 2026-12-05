@@ -10,6 +10,7 @@ import { Notification } from '../modules/notifications/entities/notification.ent
 import { PostAppeal } from '../modules/posts/entities/post-appeal.entity';
 import { PostCommentReaction } from '../modules/posts/entities/post-comment-reaction.entity';
 import { PostComment } from '../modules/posts/entities/post-comment.entity';
+import { PostFeedback } from '../modules/posts/entities/post-feedback.entity';
 import { PostReaction } from '../modules/posts/entities/post-reaction.entity';
 import { PostShare } from '../modules/posts/entities/post-share.entity';
 import { Post } from '../modules/posts/entities/post.entity';
@@ -43,6 +44,7 @@ export const AppDataSource = new DataSource({
     PostCommentReaction,
     PostShare,
     PostAppeal,
+    PostFeedback,
     SupportConversation,
     SupportConversationMember,
     SupportRequest,
