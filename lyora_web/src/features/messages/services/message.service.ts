@@ -6,7 +6,9 @@ import type {
   LastMessageSummary,
   MessageAttachment,
   MessageConversationScope,
+  MessageReadEvent,
   MessageSharedPostPreview,
+  MessageUnreadSummary,
   PaginatedConversationMedia,
   PaginatedMessages,
   SendMessageRealtimePayload,
@@ -116,6 +118,36 @@ export class MessageService {
       throw new Error('Không tìm thấy bài viết');
     }
     return response.data;
+  }
+
+  async getUnreadSummary(): Promise<MessageUnreadSummary> {
+    const response = await this.repo.getUnreadSummary();
+    return (
+      response.data ?? {
+        total: 0,
+        socialTotal: 0,
+        direct: 0,
+        group: 0,
+        supportClient: 0,
+        supportAdmin: 0,
+        byConversation: {},
+      }
+    );
+  }
+
+  async markConversationRead(
+    scope: MessageConversationScope,
+    conversationId: string,
+  ): Promise<MessageReadEvent> {
+    const response = await this.repo.markConversationRead(scope, conversationId);
+    return (
+      response.data ?? {
+        scope,
+        conversationId,
+        userId: '',
+        readAt: new Date().toISOString(),
+      }
+    );
   }
 
   async uploadMedia(files: File[]): Promise<MessageAttachment[]> {

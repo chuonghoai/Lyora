@@ -242,7 +242,7 @@ export function useClientSupportConversationDetailQuery(
   return useQuery({
     queryKey: supportKeys.clientConversationDetail(id),
     queryFn: () => supportService.getClientConversationDetail(id),
-    enabled: Boolean(id) && (options?.enabled ?? true),
+    enabled: Boolean(id && !id.startsWith('temp-')) && (options?.enabled ?? true),
     staleTime: SUPPORT_CACHE_STALE_TIME_MS,
   });
 }
@@ -349,7 +349,7 @@ export function useAdminSupportConversationDetailQuery(
   return useQuery({
     queryKey: supportKeys.adminConversationDetail(id),
     queryFn: () => supportService.getAdminConversationDetail(id),
-    enabled: Boolean(id) && (options?.enabled ?? true),
+    enabled: Boolean(id && !id.startsWith('temp-')) && (options?.enabled ?? true),
     staleTime: SUPPORT_CACHE_STALE_TIME_MS,
   });
 }

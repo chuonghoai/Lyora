@@ -52,4 +52,7 @@ export class SupportConversationMember extends AbstractBaseEntity {
 
   @Column({ type: 'boolean', default: true, name: 'is_active' })
   isActive: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true, name: 'last_read_at' })
+  lastReadAt: Date | null;
 }

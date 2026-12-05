@@ -1,25 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppImage, LoadingSpinner, useClickOutside } from '@/core';
-import {
-  formatLastMessagePreview,
-  type ChatMessage,
-  type MessageSharedPostPreview,
-} from '@/features/messages';
+import type { ChatMessage, MessageSharedPostPreview } from '@/features/messages';
 import { ChatAudioPlayer } from './ChatAudioPlayer';
 import { ChatAudioRecorderBar } from './ChatAudioRecorderBar';
 import {
-  ChatAudioWaveIcon,
   ChatCloseIcon,
   ChatImageIcon,
   ChatMicIcon,
-  ChatPlayIcon,
   ChatPostLinkIcon,
-  ChatReplyIcon,
   ChatSendIcon,
   ChatVideoIcon,
 } from './ChatIcons';
 import { ChatPostEmbedCard } from './ChatPostEmbedCard';
 import { ChatPostLinkPopover } from './ChatPostLinkPopover';
+import { ChatReplyPreviewBlock } from './ChatReplyPreviewBlock';
 
 export interface PendingChatFile {
   id: string;
@@ -136,16 +130,6 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
 
   const actionDisabled = disabled || isSending || isRecordingAudio;
 
-  const formatAudioDuration = (seconds?: number | null) => {
-    const safe = Math.max(0, Math.round(seconds ?? 0));
-    const mins = Math.floor(safe / 60);
-    const secs = safe % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const replyAttachments = replyingMessage?.attachments ?? [];
-  const replyPrimaryAtt = replyAttachments[0] ?? null;
-
   return (
     <footer className="bg-background px-3 pb-3 pt-1.5 sm:px-4 sm:pb-3.5 shrink-0">
       <div ref={popoverContainerRef} className="relative w-full">
@@ -180,55 +164,18 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
               : 'bg-card shadow-sm focus-within:ring-2 focus-within:ring-primary/25'
           }`}
         >
-          {/* Banner đang trả lời tin nhắn (hiển thị cả preview media gốc nếu có) */}
+          {/* Banner đang trả lời tin nhắn (hiển thị media/bài viết rõ nét, không text thừa) */}
           {replyingMessage && (
             <div className="flex items-center justify-between gap-2.5 border-b border-border/60 px-3.5 py-2.5">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5 border-l-2 border-primary pl-2.5">
-                {replyingMessage.type === 'IMAGE' && replyPrimaryAtt?.url ? (
-                  <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-background">
-                    <AppImage
-                      src={replyPrimaryAtt.url}
-                      alt={replyPrimaryAtt.fileName || 'Ảnh đang trả lời'}
-                      className="h-full w-full object-cover rounded-none"
-                    />
-                    {replyAttachments.length > 1 && (
-                      <span className="absolute bottom-0.5 right-0.5 rounded bg-foreground/75 px-1 text-[9px] font-semibold text-card">
-                        +{replyAttachments.length - 1}
-                      </span>
-                    )}
-                  </div>
-                ) : replyingMessage.type === 'VIDEO' && replyPrimaryAtt?.url ? (
-                  <div className="relative h-10 w-12 shrink-0 overflow-hidden rounded-lg border border-border bg-foreground/10">
-                    <video
-                      src={replyPrimaryAtt.url}
-                      muted
-                      playsInline
-                      preload="metadata"
-                      className="h-full w-full object-cover pointer-events-none"
-                    />
-                    <span className="absolute inset-0 flex items-center justify-center bg-foreground/30 text-card">
-                      <ChatPlayIcon className="h-3.5 w-3.5" />
-                    </span>
-                  </div>
-                ) : replyingMessage.type === 'AUDIO' && replyPrimaryAtt ? (
-                  <span className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-2 text-primary">
-                    <ChatAudioWaveIcon className="h-3.5 w-3.5" />
-                    <span className="text-[11px] font-semibold tabular-nums text-foreground">
-                      {formatAudioDuration(replyPrimaryAtt.duration)}
-                    </span>
-                  </span>
-                ) : (
-                  <ChatReplyIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
-                )}
-
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] font-semibold text-foreground">
-                    Đang trả lời {replyingMessage.sender?.fullName ?? 'Người dùng Lyora'}
-                  </p>
-                  <p className="truncate text-[11px] text-muted">
-                    {formatLastMessagePreview(replyingMessage)}
-                  </p>
-                </div>
+              <div className="flex min-w-0 flex-1 items-center border-l-2 border-primary pl-2.5">
+                <ChatReplyPreviewBlock
+                  senderName={replyingMessage.sender?.fullName ?? 'Người dùng Lyora'}
+                  type={replyingMessage.type}
+                  content={replyingMessage.content ?? ''}
+                  attachments={replyingMessage.attachments}
+                  sharedPost={replyingMessage.sharedPost ?? null}
+                  variant="composer"
+                />
               </div>
               {onCancelReply && (
                 <button

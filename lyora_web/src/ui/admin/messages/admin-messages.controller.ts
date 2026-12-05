@@ -1,9 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
-import { useMessagesCacheActions } from '@/features/messages';
+import {
+  appendMessageToInfiniteCache,
+  applyConversationReadCache,
+  EMPTY_MESSAGE_UNREAD_SUMMARY,
+  migrateConversationMessagesCache,
+  normalizeSharedPostPath,
+  syncConversationCachesOnMessage,
+  updateOptimisticMessageStatus,
+  useMarkConversationReadMutation,
+  useMessagesCacheActions,
+  useMessageUnreadSummaryQuery,
+  useSendMessageRealtimeMutation,
+  type ChatMessage,
+} from '@/features/messages';
 import {
   createAdminGroupSchema,
+  supportKeys,
   updateAdminGroupSubjectSchema,
   useAddSupportCollaboratorMutation,
   useAdminDirectLookupQuery,
@@ -19,13 +34,19 @@ import {
   useTransferAdminGroupOwnerMutation,
   useUpdateAdminGroupSubjectMutation,
   useUploadAdminGroupAvatarMutation,
+  type PaginatedSupportResult,
   type SupportConversationAudience,
+  type SupportConversationDetail,
   type SupportConversationMember,
+  type SupportConversationSummary,
   type SupportUserSummary,
 } from '@/features/support';
 import { useAdminUserDetailQuery } from '@/features/user';
 import { ROUTES } from '@/routes/paths';
-import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
+import {
+  useRealtimeConversationChat,
+  type DraftConversationStartResult,
+} from '@/ui/shared/useRealtimeConversationChat';
 import type { ForwardTargetConversation } from '@/ui/shared/ChatForwardMessageModal';
 import type { AdminSupportPickerMode } from '../support/admin-support.controller';
 
@@ -51,6 +72,7 @@ const ALLOWED_GROUP_AVATAR_MIMES = new Set([
 export function useAdminMessagesController() {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.user);
   const { prefetchAdminConversationDetail, prefetchAdminConversations } =
@@ -88,6 +110,8 @@ export function useAdminMessagesController() {
     paramConversationId || paramDraftAdminId ? 'detail' : 'list',
   );
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
+  const [forwardSearch, setForwardSearch] = useState('');
+  const debouncedForwardSearch = useDebounce(forwardSearch.trim(), 250);
 
   // Picker modal state (ADMIN_DIRECT or ADD_COLLABORATOR)
   const [pickerMode, setPickerMode] = useState<AdminSupportPickerMode>(null);
@@ -245,29 +269,261 @@ export function useAdminMessagesController() {
   );
 
   const createDirectMutation = useCreateAdminDirectConversationMutation();
+  const sendRealtimeMutation = useSendMessageRealtimeMutation();
 
-  const ensureDraftConversationId = useCallback(async (): Promise<string | null> => {
-    if (selectedConversationId) return selectedConversationId;
-    if (!draftDirectAdmin) return null;
-    const created = await createDirectMutation.mutateAsync({
-      targetAdminId: draftDirectAdmin.id,
+  const unreadSummaryQuery = useMessageUnreadSummaryQuery();
+  const unreadSummary = unreadSummaryQuery.data ?? EMPTY_MESSAGE_UNREAD_SUMMARY;
+  const markReadMutation = useMarkConversationReadMutation();
+
+  useEffect(() => {
+    if (!selectedConversationId || selectedConversationId.startsWith('temp-')) {
+      return;
+    }
+    const convKey = `SUPPORT:${selectedConversationId}`;
+    const unreadCount = unreadSummary.byConversation[convKey] ?? 0;
+    if (unreadCount <= 0) return;
+
+    const conversationTypeHint = activeConversationQuery.data?.type;
+    applyConversationReadCache(
+      queryClient,
+      'SUPPORT',
+      selectedConversationId,
+      conversationTypeHint,
+    );
+    markReadMutation.mutate({
+      scope: 'SUPPORT',
+      conversationId: selectedConversationId,
+      conversationTypeHint,
     });
-    setSelectedConversationId(created.id);
+  }, [
+    selectedConversationId,
+    unreadSummary.byConversation,
+    activeConversationQuery.data?.type,
+    queryClient,
+    markReadMutation,
+  ]);
+
+  const seedTempAdminDirectConversation = useCallback(
+    (targetAdmin: DraftDirectAdminTarget): string => {
+      const tempId = `temp-admin-direct-${targetAdmin.id}-${Date.now()}`;
+      const nowIso = new Date().toISOString();
+
+      const selfSummary: SupportUserSummary | null = currentUser?.id
+        ? {
+            id: currentUser.id,
+            fullName: currentUser.fullName ?? 'Quản trị viên',
+            email: currentUser.email ?? '',
+            avatarUrl: currentUser.avatarUrl ?? null,
+            role: currentUser.role ?? 'ADMIN',
+            isOnline: true,
+          }
+        : null;
+
+      const peerSummary: SupportUserSummary = {
+        id: targetAdmin.id,
+        fullName: targetAdmin.fullName,
+        email: targetAdmin.email ?? '',
+        avatarUrl: targetAdmin.avatarUrl ?? null,
+        role: 'ADMIN',
+        isOnline: Boolean(targetAdmin.isOnline),
+      };
+
+      const members: SupportConversationMember[] = [
+        ...(selfSummary
+          ? [
+              {
+                id: `temp-member-self-${tempId}`,
+                conversationId: tempId,
+                userId: selfSummary.id,
+                memberRole: 'PRIMARY_ADMIN' as const,
+                joinedAt: nowIso,
+                addedBy: null,
+                leftAt: null,
+                isActive: true,
+                user: selfSummary,
+              },
+            ]
+          : []),
+        {
+          id: `temp-member-peer-${tempId}`,
+          conversationId: tempId,
+          userId: peerSummary.id,
+          memberRole: 'ADMIN_COLLABORATOR' as const,
+          joinedAt: nowIso,
+          addedBy: selfSummary?.id ?? null,
+          leftAt: null,
+          isActive: true,
+          user: peerSummary,
+        },
+      ];
+
+      const tempDetail: SupportConversationDetail = {
+        id: tempId,
+        type: 'ADMIN_DIRECT',
+        subject: targetAdmin.fullName,
+        avatarUrl: targetAdmin.avatarUrl ?? null,
+        status: 'ACTIVE',
+        clientId: null,
+        relatedEntityType: null,
+        relatedEntityId: null,
+        createdBy: currentUser?.id ?? null,
+        primaryAdminId: currentUser?.id ?? null,
+        closedAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        client: null,
+        primaryAdmin: selfSummary,
+        members,
+        requestId: null,
+        activeRequestCount: 0,
+        totalRequestCount: 0,
+        canSendMessage: true,
+        isLocked: false,
+        lockReason: null,
+        lastMessage: null,
+        histories: [],
+        request: null,
+        requests: [],
+        mediaItems: [],
+      };
+
+      const {
+        histories: _histories,
+        request: _request,
+        requests: _requests,
+        mediaItems: _mediaItems,
+        ...tempSummary
+      } = tempDetail;
+
+      const listQueries = queryClient
+        .getQueryCache()
+        .findAll({ queryKey: supportKeys.adminConversationLists() });
+
+      for (const query of listQueries) {
+        const params = query.queryKey[4] as
+          | { audience?: string }
+          | undefined;
+        if (params?.audience === 'CLIENT') continue;
+        queryClient.setQueryData<PaginatedSupportResult<SupportConversationSummary>>(
+          query.queryKey,
+          (old) => {
+            if (!old) return old;
+            if (old.items.some((item) => item.id === tempId)) return old;
+            return {
+              ...old,
+              items: [tempSummary, ...old.items],
+            };
+          },
+        );
+      }
+
+      queryClient.setQueryData<SupportConversationDetail>(
+        supportKeys.adminConversationDetail(tempId),
+        tempDetail,
+      );
+
+      return tempId;
+    },
+    [currentUser, queryClient],
+  );
+
+  const promoteTempAdminDirectConversation = useCallback(
+    (tempId: string, created: SupportConversationDetail) => {
+      queryClient.setQueryData(
+        supportKeys.adminConversationDetail(created.id),
+        created,
+      );
+
+      const {
+        histories: _histories,
+        request: _request,
+        requests: _requests,
+        mediaItems: _mediaItems,
+        ...createdSummary
+      } = created;
+
+      const listQueries = queryClient
+        .getQueryCache()
+        .findAll({ queryKey: supportKeys.adminConversationLists() });
+
+      for (const query of listQueries) {
+        const params = query.queryKey[4] as
+          | { audience?: string }
+          | undefined;
+        if (params?.audience === 'CLIENT') continue;
+        queryClient.setQueryData<PaginatedSupportResult<SupportConversationSummary>>(
+          query.queryKey,
+          (old) => {
+            if (!old) return old;
+            const existingReal = old.items.find(
+              (item) => item.id === created.id,
+            );
+            const filtered = old.items.filter(
+              (item) => item.id !== tempId && item.id !== created.id,
+            );
+            return {
+              ...old,
+              items: [existingReal ?? createdSummary, ...filtered],
+            };
+          },
+        );
+      }
+
+      queryClient.removeQueries({
+        queryKey: supportKeys.adminConversationDetail(tempId),
+      });
+
+      setActiveTab('ADMIN');
+      setSelectedConversationId(created.id);
+      setMobileView('detail');
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', 'admin');
+          next.set('conversationId', created.id);
+          next.delete('draftAdminId');
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [queryClient, setSearchParams],
+  );
+
+  const beginDraftConversation = useCallback((): DraftConversationStartResult | null => {
+    if (selectedConversationId || !draftDirectAdmin) return null;
+    const target = draftDirectAdmin;
+    const tempId = seedTempAdminDirectConversation(target);
+
+    setActiveTab('ADMIN');
+    setSelectedConversationId(tempId);
     setMobileView('detail');
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('tab', 'admin');
-        next.set('conversationId', created.id);
+        next.set('conversationId', tempId);
         next.delete('draftAdminId');
         return next;
       },
       { replace: true },
     );
-    return created.id;
+
+    return {
+      tempConversationId: tempId,
+      resolveRealConversationId: async () => {
+        const created = await createDirectMutation.mutateAsync({
+          targetAdminId: target.id,
+        });
+        promoteTempAdminDirectConversation(tempId, created);
+        return created.id;
+      },
+    };
   }, [
     createDirectMutation,
     draftDirectAdmin,
+    promoteTempAdminDirectConversation,
+    seedTempAdminDirectConversation,
     selectedConversationId,
     setSearchParams,
   ]);
@@ -292,9 +548,17 @@ export function useAdminMessagesController() {
     currentUser,
     isLocked: selectedConversationId ? isActiveLocked : false,
     isDraftMode: Boolean(draftDirectAdmin && !selectedConversationId),
-    ensureConversationId: ensureDraftConversationId,
+    beginDraftConversation,
     onOpenPost: handleOpenPostFromMessage,
   });
+
+  const forwardAdminsQuery = useAdminSupportSearchAdminsQuery(
+    {
+      search: debouncedForwardSearch || undefined,
+      limit: 30,
+    },
+    { enabled: Boolean(chat.forwardingMessage) },
+  );
 
   // Chỉ cho phép Admin chia sẻ tin nhắn tới các hội thoại Admin nội bộ (1-1 hoặc nhóm Admin), tuyệt đối không hiện Client
   const forwardTargets = useMemo<ForwardTargetConversation[]>(() => {
@@ -321,12 +585,46 @@ export function useAdminMessagesController() {
         return {
           id: c.id,
           scope: 'SUPPORT' as const,
+          kind: 'CONVERSATION' as const,
           title,
           subtitle: isGroup ? 'Nhóm quản trị' : 'Quản trị viên',
           avatarUrl,
         };
       });
   }, [adminOnlyConversationsQuery.data?.items, currentUser?.id]);
+
+  const extraForwardTargets = useMemo<ForwardTargetConversation[]>(() => {
+    const existingDirectAdminIds = new Set<string>();
+    for (const c of adminOnlyConversationsQuery.data?.items ?? []) {
+      if (c.type !== 'ADMIN_DIRECT') continue;
+      const peer = c.members.find(
+        (m) => m.isActive && m.userId !== currentUser?.id,
+      );
+      if (peer?.userId) {
+        existingDirectAdminIds.add(peer.userId);
+      }
+    }
+
+    return (forwardAdminsQuery.data ?? [])
+      .filter(
+        (admin) =>
+          admin.id !== currentUser?.id && !existingDirectAdminIds.has(admin.id),
+      )
+      .map((admin) => ({
+        id: admin.id,
+        scope: 'SUPPORT' as const,
+        kind: 'NEW_DIRECT_ADMIN' as const,
+        targetUserId: admin.id,
+        title: admin.fullName,
+        subtitle: admin.email || 'Quản trị viên',
+        avatarUrl: admin.avatarUrl ?? null,
+        isOnline: admin.isOnline,
+      }));
+  }, [
+    adminOnlyConversationsQuery.data?.items,
+    currentUser?.id,
+    forwardAdminsQuery.data,
+  ]);
 
   // Automatically align tab if deep-linked directly by conversationId without ?tab=...
   useEffect(() => {
@@ -444,10 +742,206 @@ export function useAdminMessagesController() {
 
   const handlePrefetchConversation = useCallback(
     (conversationId: string) => {
+      if (!conversationId || conversationId.startsWith('temp-')) return;
       void prefetchAdminConversationDetail(conversationId);
       void prefetchConversationMessages('SUPPORT', conversationId);
     },
     [prefetchAdminConversationDetail, prefetchConversationMessages],
+  );
+
+  const handleOpenForwardModal = useCallback(
+    (message: ChatMessage) => {
+      setForwardSearch('');
+      chat.handleOpenForwardModal(message);
+    },
+    [chat],
+  );
+
+  const handleCloseForwardModal = useCallback(() => {
+    setForwardSearch('');
+    chat.handleCloseForwardModal();
+  }, [chat]);
+
+  const handleForwardMessageToTarget = useCallback(
+    async (message: ChatMessage, target: ForwardTargetConversation) => {
+      chat.handleCloseForwardModal();
+      setForwardSearch('');
+
+      const cleanAttachments = (message.attachments ?? []).filter(
+        (att) => Boolean(att.url) && !att.url.startsWith('blob:'),
+      );
+      const clientMessageId = `fwd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const nowIso = new Date().toISOString();
+
+      const buildOptimisticMessage = (targetConvId: string): ChatMessage => ({
+        id: clientMessageId,
+        scope: 'SUPPORT',
+        conversationId: targetConvId,
+        senderId: currentUser?.id ?? '',
+        sender: {
+          id: currentUser?.id ?? '',
+          fullName: currentUser?.fullName ?? 'Quản trị viên',
+          avatarUrl: currentUser?.avatarUrl ?? null,
+          role: currentUser?.role ?? 'ADMIN',
+          isOnline: true,
+        },
+        type: message.type,
+        content: message.content ?? '',
+        attachments: cleanAttachments,
+        sharedPostId: message.sharedPostId ?? null,
+        sharedPostUrl: message.sharedPostId
+          ? normalizeSharedPostPath(message.sharedPostId)
+          : null,
+        sharedPost: message.sharedPost ?? null,
+        replyToMessageId: null,
+        replyTo: null,
+        clientMessageId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        deliveryStatus: 'SENDING',
+      });
+
+      if (target.kind === 'NEW_DIRECT_ADMIN' && target.targetUserId) {
+        const tempId = seedTempAdminDirectConversation({
+          id: target.targetUserId,
+          fullName: target.title,
+          email: target.subtitle,
+          avatarUrl: target.avatarUrl,
+          isOnline: target.isOnline,
+        });
+
+        const optimisticMsg = buildOptimisticMessage(tempId);
+        appendMessageToInfiniteCache(queryClient, optimisticMsg);
+        syncConversationCachesOnMessage(queryClient, optimisticMsg);
+
+        setActiveTab('ADMIN');
+        setSelectedConversationId(tempId);
+        setMobileView('detail');
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('tab', 'admin');
+            next.set('conversationId', tempId);
+            next.delete('draftAdminId');
+            return next;
+          },
+          { replace: false },
+        );
+
+        let resolvedId: string | null = null;
+        try {
+          const created = await createDirectMutation.mutateAsync({
+            targetAdminId: target.targetUserId,
+          });
+          resolvedId = created.id;
+
+          migrateConversationMessagesCache(
+            queryClient,
+            'SUPPORT',
+            tempId,
+            created.id,
+          );
+          promoteTempAdminDirectConversation(tempId, created);
+
+          await sendRealtimeMutation.mutateAsync({
+            scope: 'SUPPORT',
+            conversationId: created.id,
+            type: message.type,
+            content: message.content?.trim() || undefined,
+            attachments:
+              cleanAttachments.length > 0 ? cleanAttachments : undefined,
+            sharedPostId: message.sharedPostId ?? undefined,
+            sharedPostUrl: message.sharedPostId
+              ? normalizeSharedPostPath(message.sharedPostId)
+              : undefined,
+            clientMessageId,
+          });
+
+          toast.success(`Đã chuyển tiếp tin nhắn tới ${target.title}`);
+        } catch (error: unknown) {
+          const msg = isApiError(error)
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : 'Không thể chuyển tiếp tin nhắn';
+          updateOptimisticMessageStatus(
+            queryClient,
+            'SUPPORT',
+            resolvedId ?? tempId,
+            clientMessageId,
+            {
+              deliveryStatus: 'FAILED',
+              localErrorMessage: msg,
+            },
+          );
+          toast.error(msg);
+        }
+        return;
+      }
+
+      // Hội thoại Admin đã tồn tại: Render-First trước, gửi WS nền
+      const optimisticMsg = buildOptimisticMessage(target.id);
+      appendMessageToInfiniteCache(queryClient, optimisticMsg);
+      syncConversationCachesOnMessage(queryClient, optimisticMsg);
+
+      setActiveTab('ADMIN');
+      setSelectedConversationId(target.id);
+      setMobileView('detail');
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', 'admin');
+          next.set('conversationId', target.id);
+          next.delete('draftAdminId');
+          return next;
+        },
+        { replace: false },
+      );
+
+      try {
+        await sendRealtimeMutation.mutateAsync({
+          scope: 'SUPPORT',
+          conversationId: target.id,
+          type: message.type,
+          content: message.content?.trim() || undefined,
+          attachments:
+            cleanAttachments.length > 0 ? cleanAttachments : undefined,
+          sharedPostId: message.sharedPostId ?? undefined,
+          sharedPostUrl: message.sharedPostId
+            ? normalizeSharedPostPath(message.sharedPostId)
+            : undefined,
+          clientMessageId,
+        });
+        toast.success(`Đã chuyển tiếp tin nhắn tới ${target.title}`);
+      } catch (error: unknown) {
+        const msg = isApiError(error)
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Không thể chuyển tiếp tin nhắn';
+        updateOptimisticMessageStatus(
+          queryClient,
+          'SUPPORT',
+          target.id,
+          clientMessageId,
+          {
+            deliveryStatus: 'FAILED',
+            localErrorMessage: msg,
+          },
+        );
+        toast.error(msg);
+      }
+    },
+    [
+      chat,
+      createDirectMutation,
+      currentUser,
+      promoteTempAdminDirectConversation,
+      queryClient,
+      seedTempAdminDirectConversation,
+      sendRealtimeMutation,
+      setSearchParams,
+    ],
   );
 
   const handleBackToList = useCallback(() => {
@@ -924,12 +1418,17 @@ export function useAdminMessagesController() {
     replyingMessage: chat.replyingMessage,
     forwardingMessage: chat.forwardingMessage,
     forwardTargets,
+    extraForwardTargets,
+    forwardSearch,
+    isLoadingExtraForwardTargets: forwardAdminsQuery.isLoading,
+    handleForwardSearchChange: setForwardSearch,
     isRecordingAudio: chat.isRecordingAudio,
     recordingDuration: chat.recordingDuration,
     recordingLevels: chat.recordingLevels,
     isSendingMessage: chat.isSendingMessage,
     lightbox: chat.lightbox,
 
+    unreadSummary,
     conversations,
     isLoadingConversations: conversationsQuery.isLoading,
     isFetchingConversations: conversationsQuery.isFetching,
@@ -1000,9 +1499,9 @@ export function useAdminMessagesController() {
     handleRemoveFailedMessage: chat.handleRemoveFailedMessage,
     handleReplyMessage: chat.handleReplyMessage,
     handleCancelReply: chat.handleCancelReply,
-    handleOpenForwardModal: chat.handleOpenForwardModal,
-    handleCloseForwardModal: chat.handleCloseForwardModal,
-    handleForwardMessageToTarget: chat.handleForwardMessageToTarget,
+    handleOpenForwardModal,
+    handleCloseForwardModal,
+    handleForwardMessageToTarget,
     handlePickFiles: chat.handlePickFiles,
     handleRemovePendingFile: chat.handleRemovePendingFile,
     handleStartRecording: chat.handleStartRecording,

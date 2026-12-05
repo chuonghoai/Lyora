@@ -1,8 +1,17 @@
 import { friendsRepository, type IFriendsRepository } from '../repositories/friends.repository';
-import type { FriendDiscoveryItem, FriendSearchResult } from '../types/friend.types';
+import type {
+  FriendDiscoveryItem,
+  FriendSearchResult,
+  PaginatedFriendsResult,
+} from '../types/friend.types';
 
 export interface IFriendsService {
   getAcceptedFriends(): Promise<FriendDiscoveryItem[]>;
+  getAcceptedFriendsPaginated(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+  }): Promise<PaginatedFriendsResult>;
   getSuggestions(): Promise<FriendDiscoveryItem[]>;
   search(query: string): Promise<FriendSearchResult>;
   getReceivedRequests(): Promise<FriendDiscoveryItem[]>;
@@ -25,6 +34,40 @@ export class FriendsService implements IFriendsService {
 
   async getAcceptedFriends(): Promise<FriendDiscoveryItem[]> {
     return (await this.repository.getAcceptedFriends()).data;
+  }
+
+  async getAcceptedFriendsPaginated(
+    params: { page?: number; limit?: number; search?: string } = {},
+  ): Promise<PaginatedFriendsResult> {
+    const response = await this.repository.getAcceptedFriendsPaginated(params);
+    const raw = response.data as unknown;
+    if (Array.isArray(raw)) {
+      const items = raw as FriendDiscoveryItem[];
+      return {
+        items,
+        meta: response.meta ?? {
+          page: params.page ?? 1,
+          limit: params.limit ?? 15,
+          totalItems: items.length,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      };
+    }
+    return (
+      (raw as PaginatedFriendsResult | undefined) ?? {
+        items: [],
+        meta: {
+          page: params.page ?? 1,
+          limit: params.limit ?? 15,
+          totalItems: 0,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      }
+    );
   }
 
   async getSuggestions(): Promise<FriendDiscoveryItem[]> {

@@ -167,22 +167,24 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         </div>
 
         {/* Right Action: Toggle Info Panel */}
-        <button
-          type="button"
-          onClick={onToggleInfoPanel}
-          aria-label={
-            isInfoPanelOpen
-              ? 'Đóng bảng thông tin'
-              : 'Xem thông tin hội thoại'
-          }
-          className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-            isInfoPanelOpen
-              ? 'text-primary'
-              : 'text-foreground hover:text-primary'
-          }`}
-        >
-          <InfoIcon className="h-6 w-6" />
-        </button>
+        {!conversation.id.startsWith('temp-') && (
+          <button
+            type="button"
+            onClick={onToggleInfoPanel}
+            aria-label={
+              isInfoPanelOpen
+                ? 'Đóng bảng thông tin'
+                : 'Xem thông tin hội thoại'
+            }
+            className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              isInfoPanelOpen
+                ? 'text-primary'
+                : 'text-foreground hover:text-primary'
+            }`}
+          >
+            <InfoIcon className="h-6 w-6" />
+          </button>
+        )}
       </header>
 
       {/* Main Workspace: Messages Display Area */}
@@ -243,6 +245,14 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         isOpen={Boolean(controller.forwardingMessage)}
         message={controller.forwardingMessage}
         targets={controller.forwardTargets}
+        extraTargets={controller.extraForwardTargets}
+        extraSectionTitle="Bạn bè chưa có hội thoại"
+        searchValue={controller.forwardSearch}
+        onSearchChange={controller.handleForwardSearchChange}
+        isLoadingExtra={controller.isLoadingExtraForwardTargets}
+        hasMoreExtra={controller.hasMoreExtraForwardTargets}
+        isFetchingMoreExtra={controller.isFetchingMoreExtraForwardTargets}
+        onLoadMoreExtra={controller.handleLoadMoreExtraForwardTargets}
         onClose={controller.handleCloseForwardModal}
         onForwardToTarget={controller.handleForwardMessageToTarget}
       />

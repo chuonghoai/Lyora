@@ -387,20 +387,22 @@ export const AdminConversationWorkspace: React.FC<
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={controller.handleToggleDetailPanel}
-            aria-expanded={controller.isDetailPanelOpen}
-            aria-label="Chi tiết"
-            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-              controller.isDetailPanelOpen
-                ? 'border-primary bg-secondary text-primary-active'
-                : 'border-border bg-card text-foreground hover:bg-background hover:text-primary'
-            }`}
-          >
-            <InfoIcon className="w-4 h-4" />
-            <span className="hidden sm:inline">Chi tiết</span>
-          </button>
+          {!conversation.id.startsWith('temp-') && (
+            <button
+              type="button"
+              onClick={controller.handleToggleDetailPanel}
+              aria-expanded={controller.isDetailPanelOpen}
+              aria-label="Chi tiết"
+              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                controller.isDetailPanelOpen
+                  ? 'border-primary bg-secondary text-primary-active'
+                  : 'border-border bg-card text-foreground hover:bg-background hover:text-primary'
+              }`}
+            >
+              <InfoIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">Chi tiết</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -504,6 +506,11 @@ export const AdminConversationWorkspace: React.FC<
         isOpen={Boolean(controller.forwardingMessage)}
         message={controller.forwardingMessage}
         targets={controller.forwardTargets}
+        extraTargets={controller.extraForwardTargets}
+        extraSectionTitle="Quản trị viên chưa có hội thoại"
+        searchValue={controller.forwardSearch}
+        onSearchChange={controller.handleForwardSearchChange}
+        isLoadingExtra={controller.isLoadingExtraForwardTargets}
         onClose={controller.handleCloseForwardModal}
         onForwardToTarget={controller.handleForwardMessageToTarget}
       />

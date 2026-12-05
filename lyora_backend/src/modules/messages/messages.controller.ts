@@ -77,6 +77,15 @@ export class MessagesController {
     return this.messagesService.uploadMessageMedia(files);
   }
 
+  @Get('unread-summary')
+  @ResponseMessage('Lấy thống kê tin nhắn chưa đọc thành công')
+  async getUnreadSummary(@CurrentUser() currentUser: AuthenticatedUser) {
+    return this.messagesService.getUnreadSummary({
+      id: currentUser.id,
+      role: currentUser.role,
+    });
+  }
+
   @Get('post-preview/:postId')
   @ResponseMessage('Lấy thông tin bài viết chia sẻ thành công')
   async getPostPreview(
@@ -86,6 +95,22 @@ export class MessagesController {
     return this.messagesService.resolvePostPreview(
       { id: currentUser.id, role: currentUser.role },
       postId,
+    );
+  }
+
+  @Post(':scope/:conversationId/read')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đánh dấu hội thoại đã đọc thành công')
+  async markConversationRead(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('scope') rawScope: string,
+    @Param('conversationId', VietnameseParseUUIDPipe) conversationId: string,
+  ) {
+    const scope = parseConversationScope(rawScope);
+    return this.messagesService.markConversationRead(
+      { id: currentUser.id, role: currentUser.role },
+      scope,
+      conversationId,
     );
   }
 

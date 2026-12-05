@@ -222,6 +222,14 @@ export const SupportConversationWorkspace: React.FC<
         isOpen={Boolean(controller.forwardingMessage)}
         message={controller.forwardingMessage}
         targets={controller.forwardTargets}
+        extraTargets={controller.extraForwardTargets}
+        extraSectionTitle="Bạn bè chưa có hội thoại"
+        searchValue={controller.forwardSearch}
+        onSearchChange={controller.handleForwardSearchChange}
+        isLoadingExtra={controller.isLoadingExtraForwardTargets}
+        hasMoreExtra={controller.hasMoreExtraForwardTargets}
+        isFetchingMoreExtra={controller.isFetchingMoreExtraForwardTargets}
+        onLoadMoreExtra={controller.handleLoadMoreExtraForwardTargets}
         onClose={controller.handleCloseForwardModal}
         onForwardToTarget={controller.handleForwardMessageToTarget}
       />

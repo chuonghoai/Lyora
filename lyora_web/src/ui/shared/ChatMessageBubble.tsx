@@ -3,7 +3,6 @@ import { AppImage, LoadingSpinner, toast, useClickOutside } from '@/core';
 import type { ChatMessage } from '@/features/messages';
 import { ChatAudioPlayer } from './ChatAudioPlayer';
 import {
-  ChatAudioWaveIcon,
   ChatCopyIcon,
   ChatDownloadIcon,
   ChatForwardIcon,
@@ -15,6 +14,7 @@ import {
 } from './ChatIcons';
 import type { ChatMediaLightboxItem } from './ChatMediaLightboxModal';
 import { ChatPostEmbedCard } from './ChatPostEmbedCard';
+import { ChatReplyPreviewBlock } from './ChatReplyPreviewBlock';
 import {
   copyTextToClipboard,
   downloadChatAttachment,
@@ -124,74 +124,27 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
     const reply = message.replyTo;
     if (!reply) return null;
 
-    const replyAttachments = !reply.isDeleted ? (reply.attachments ?? []) : [];
-    const primaryReplyAttachment = replyAttachments[0] ?? null;
-
-    const formatReplyAudioDuration = (seconds?: number | null) => {
-      const safe = Math.max(0, Math.round(seconds ?? 0));
-      const mins = Math.floor(safe / 60);
-      const secs = safe % 60;
-      return `${mins}:${secs.toString().padStart(2, '0')}`;
-    };
-
     return (
       <button
         type="button"
         disabled={reply.isDeleted}
         onClick={() => !reply.isDeleted && onJumpToMessage?.(reply.id)}
-        className={`mb-1 flex max-w-full items-center gap-2 rounded-xl border border-border bg-card/85 px-2.5 py-1.5 text-left transition-colors ${
+        className={`mb-1 flex max-w-full items-center rounded-xl border border-border bg-card/90 px-2.5 py-2 transition-colors ${
           reply.isDeleted
             ? 'cursor-default opacity-75'
-            : 'cursor-pointer hover:bg-secondary/50'
-        } ${isOutgoing ? 'border-r-2 border-r-primary flex-row-reverse text-right' : 'border-l-2 border-l-primary text-left'}`}
+            : 'cursor-pointer hover:bg-secondary/45'
+        } ${isOutgoing ? 'border-r-2 border-r-primary text-right' : 'border-l-2 border-l-primary text-left'}`}
       >
-        {reply.type === 'IMAGE' && primaryReplyAttachment?.url && (
-          <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-border bg-background">
-            <AppImage
-              src={primaryReplyAttachment.url}
-              alt={primaryReplyAttachment.fileName || 'Hình ảnh được trả lời'}
-              className="h-full w-full object-cover rounded-none"
-            />
-            {replyAttachments.length > 1 && (
-              <span className="absolute bottom-0.5 right-0.5 rounded bg-foreground/75 px-1 text-[9px] font-semibold text-card">
-                +{replyAttachments.length - 1}
-              </span>
-            )}
-          </div>
-        )}
-
-        {reply.type === 'VIDEO' && primaryReplyAttachment?.url && (
-          <div className="relative h-9 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-foreground/10">
-            <video
-              src={primaryReplyAttachment.url}
-              muted
-              playsInline
-              preload="metadata"
-              className="h-full w-full object-cover pointer-events-none"
-            />
-            <span className="absolute inset-0 flex items-center justify-center bg-foreground/30 text-card">
-              <ChatPlayIcon className="h-3 w-3" />
-            </span>
-          </div>
-        )}
-
-        {reply.type === 'AUDIO' && primaryReplyAttachment && (
-          <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border bg-background px-2 text-primary">
-            <ChatAudioWaveIcon className="h-3.5 w-3.5" />
-            <span className="text-[10px] font-semibold tabular-nums text-foreground">
-              {formatReplyAudioDuration(primaryReplyAttachment.duration)}
-            </span>
-          </span>
-        )}
-
-        <div className="flex min-w-0 flex-col">
-          <span className="max-w-full truncate text-[11px] font-semibold text-primary">
-            Trả lời {reply.senderName}
-          </span>
-          <span className="max-w-full truncate text-[11px] text-muted">
-            {reply.previewText}
-          </span>
-        </div>
+        <ChatReplyPreviewBlock
+          senderName={reply.senderName}
+          type={reply.type}
+          content={reply.content}
+          attachments={reply.isDeleted ? [] : reply.attachments}
+          sharedPost={reply.isDeleted ? null : reply.sharedPost}
+          isDeleted={reply.isDeleted}
+          variant="bubble"
+          isOutgoing={isOutgoing}
+        />
       </button>
     );
   };

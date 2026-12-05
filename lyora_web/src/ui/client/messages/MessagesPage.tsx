@@ -50,6 +50,7 @@ export const MessagesPage: React.FC = () => {
           isSupportError={controller.isSupportConversationsError}
           onRetrySupport={controller.handleRetrySupportConversations}
           onOpenSupportPage={() => controller.handleNavigateToSupport()}
+          unreadSummary={controller.unreadSummary}
         />
       </div>
 

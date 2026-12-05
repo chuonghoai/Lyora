@@ -4,7 +4,9 @@ import type {
   GetMessagesParams,
   MessageAttachment,
   MessageConversationScope,
+  MessageReadEvent,
   MessageSharedPostPreview,
+  MessageUnreadSummary,
   PaginatedConversationMedia,
   PaginatedMessages,
   ChatMessage,
@@ -23,6 +25,11 @@ export interface IMessageRepository {
     params?: GetConversationMediaParams,
   ): Promise<ApiResponse<PaginatedConversationMedia>>;
   getPostPreview(postId: string): Promise<ApiResponse<MessageSharedPostPreview>>;
+  getUnreadSummary(): Promise<ApiResponse<MessageUnreadSummary>>;
+  markConversationRead(
+    scope: MessageConversationScope,
+    conversationId: string,
+  ): Promise<ApiResponse<MessageReadEvent>>;
   uploadMedia(files: File[]): Promise<ApiResponse<MessageAttachment[]>>;
   sendMessageRealtime(payload: SendMessageRealtimePayload): Promise<ChatMessage>;
   emitTypingStart(scope: MessageConversationScope, conversationId: string): boolean;
@@ -67,6 +74,23 @@ export class MessageRepository implements IMessageRepository {
     >(
       `${this.endpoint}/post-preview/${encodeURIComponent(postId)}`,
     );
+  }
+
+  getUnreadSummary(): Promise<ApiResponse<MessageUnreadSummary>> {
+    return apiClient.get<
+      ApiResponse<MessageUnreadSummary>,
+      ApiResponse<MessageUnreadSummary>
+    >(`${this.endpoint}/unread-summary`);
+  }
+
+  markConversationRead(
+    scope: MessageConversationScope,
+    conversationId: string,
+  ): Promise<ApiResponse<MessageReadEvent>> {
+    return apiClient.post<
+      ApiResponse<MessageReadEvent>,
+      ApiResponse<MessageReadEvent>
+    >(`${this.endpoint}/${scope}/${encodeURIComponent(conversationId)}/read`);
   }
 
   uploadMedia(files: File[]): Promise<ApiResponse<MessageAttachment[]>> {

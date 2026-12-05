@@ -1,5 +1,6 @@
 import {
   type QueryClient,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -106,6 +107,28 @@ export function useAcceptedFriendsQuery(options?: { enabled?: boolean }) {
     enabled: options?.enabled ?? true,
     staleTime: 30_000,
     refetchOnMount: "always",
+  });
+}
+
+export function useInfiniteAcceptedFriendsQuery(
+  search = "",
+  options?: { enabled?: boolean; limit?: number },
+) {
+  const normalizedSearch = search.trim();
+  const limit = options?.limit ?? 15;
+  return useInfiniteQuery({
+    queryKey: friendsKeys.acceptedPaginated(normalizedSearch),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      friendsService.getAcceptedFriendsPaginated({
+        page: pageParam,
+        limit,
+        search: normalizedSearch || undefined,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.meta?.hasNextPage ? (lastPage.meta.page ?? 1) + 1 : undefined,
+    enabled: options?.enabled ?? true,
+    staleTime: 30_000,
   });
 }
 

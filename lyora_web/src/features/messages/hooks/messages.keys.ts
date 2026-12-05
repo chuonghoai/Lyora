@@ -5,6 +5,7 @@ import type {
 
 export const messageKeys = {
   all: ['messages'] as const,
+  unreadSummary: () => [...messageKeys.all, 'unread-summary'] as const,
   lists: () => [...messageKeys.all, 'list'] as const,
   list: (scope: MessageConversationScope, conversationId: string) =>
     [...messageKeys.lists(), scope, conversationId] as const,

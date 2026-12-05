@@ -44,14 +44,17 @@ import { SendMessageDto } from './dto/send-message.dto';
 import { Message } from './entities/message.entity';
 import { MessageConversationScope, MessageType } from './enums/message.enums';
 import type {
+  ChatConversationTypeTag,
   ConversationMediaItemResponse,
   LastMessageSummary,
   MessageAttachment,
+  MessageReadEventPayload,
   MessageReplyPreview,
   MessageResponse,
   MessageSenderSummary,
   MessageSharedPostPreview,
   MessageTypingPayload,
+  MessageUnreadSummaryResponse,
   PaginatedConversationMediaResponse,
   PaginatedMessagesResponse,
 } from './interfaces/message.interface';
@@ -185,6 +188,24 @@ export class MessagesService implements RealtimeMessagesService {
     conversationId: string,
     requireWritable = false,
   ): Promise<string[]> {
+    const resolved = await this.resolveConversationAccess(
+      user,
+      scope,
+      conversationId,
+      requireWritable,
+    );
+    return resolved.memberIds;
+  }
+
+  private async resolveConversationAccess(
+    user: RealtimeMessagesActor,
+    scope: MessageConversationScope,
+    conversationId: string,
+    requireWritable = false,
+  ): Promise<{
+    memberIds: string[];
+    conversationType?: ChatConversationTypeTag;
+  }> {
     if (scope === MessageConversationScope.SOCIAL) {
       if (user.role !== UserRole.CLIENT) {
         throw new ForbiddenException(
@@ -209,7 +230,11 @@ export class MessagesService implements RealtimeMessagesService {
           'Bạn không phải thành viên của cuộc hội thoại này',
         );
       }
-      return memberIds;
+      return {
+        memberIds,
+        conversationType: conversation.type as
+          ChatConversationTypeTag | undefined,
+      };
     }
 
     // SUPPORT scope (Cả CLIENT và ADMIN đều có thể tham gia nếu là thành viên active)
@@ -258,7 +283,150 @@ export class MessagesService implements RealtimeMessagesService {
       }
     }
 
-    return activeMemberIds;
+    return {
+      memberIds: activeMemberIds,
+      conversationType: supportConversation.type as
+        ChatConversationTypeTag | undefined,
+    };
+  }
+
+  async getUnreadSummary(
+    user: RealtimeMessagesActor,
+  ): Promise<MessageUnreadSummaryResponse> {
+    const summary: MessageUnreadSummaryResponse = {
+      total: 0,
+      socialTotal: 0,
+      direct: 0,
+      group: 0,
+      supportClient: 0,
+      supportAdmin: 0,
+      byConversation: {},
+    };
+
+    if (user.role === UserRole.CLIENT) {
+      const socialRows = await this.conversationMemberRepository
+        .createQueryBuilder('cm')
+        .innerJoin(
+          Conversation,
+          'c',
+          'c.id = cm.conversation_id AND c.deletedAt IS NULL',
+        )
+        .innerJoin(
+          Message,
+          'm',
+          'm.social_conversation_id = c.id AND m.conversation_scope = :socialScope AND m.deletedAt IS NULL AND m.sender_id != :userId AND m.createdAt > COALESCE(cm.last_read_at, cm.joined_at)',
+          {
+            socialScope: MessageConversationScope.SOCIAL,
+            userId: user.id,
+          },
+        )
+        .where('cm.user_id = :userId', { userId: user.id })
+        .andWhere('cm.deletedAt IS NULL')
+        .select('c.id', 'conversationId')
+        .addSelect('c.type', 'conversationType')
+        .addSelect('COUNT(m.id)', 'unreadCount')
+        .groupBy('c.id')
+        .addGroupBy('c.type')
+        .getRawMany<{
+          conversationId: string;
+          conversationType: string;
+          unreadCount: string | number;
+        }>();
+
+      for (const row of socialRows) {
+        const count = Math.max(0, Number(row.unreadCount ?? 0));
+        if (count === 0) continue;
+        summary.byConversation[`SOCIAL:${row.conversationId}`] = count;
+        summary.socialTotal += count;
+        if (row.conversationType === 'GROUP') {
+          summary.group += count;
+        } else {
+          summary.direct += count;
+        }
+      }
+    }
+
+    const supportRows = await this.supportMemberRepository
+      .createQueryBuilder('scm')
+      .innerJoin(
+        SupportConversation,
+        'sc',
+        'sc.id = scm.conversation_id AND sc.deletedAt IS NULL',
+      )
+      .innerJoin(
+        Message,
+        'm',
+        'm.support_conversation_id = sc.id AND m.conversation_scope = :supportScope AND m.deletedAt IS NULL AND m.sender_id != :userId AND m.createdAt > COALESCE(scm.last_read_at, scm.joined_at)',
+        {
+          supportScope: MessageConversationScope.SUPPORT,
+          userId: user.id,
+        },
+      )
+      .where('scm.user_id = :userId', { userId: user.id })
+      .andWhere('scm.is_active = true')
+      .andWhere('scm.deletedAt IS NULL')
+      .select('sc.id', 'conversationId')
+      .addSelect('sc.type', 'conversationType')
+      .addSelect('COUNT(m.id)', 'unreadCount')
+      .groupBy('sc.id')
+      .addGroupBy('sc.type')
+      .getRawMany<{
+        conversationId: string;
+        conversationType: string;
+        unreadCount: string | number;
+      }>();
+
+    for (const row of supportRows) {
+      const count = Math.max(0, Number(row.unreadCount ?? 0));
+      if (count === 0) continue;
+      summary.byConversation[`SUPPORT:${row.conversationId}`] = count;
+      if (
+        row.conversationType === String(SupportConversationType.ADMIN_DIRECT) ||
+        row.conversationType === String(SupportConversationType.ADMIN_GROUP)
+      ) {
+        summary.supportAdmin += count;
+      } else {
+        summary.supportClient += count;
+      }
+    }
+
+    summary.total =
+      summary.socialTotal + summary.supportClient + summary.supportAdmin;
+
+    return summary;
+  }
+
+  async markConversationRead(
+    user: RealtimeMessagesActor,
+    scope: MessageConversationScope,
+    conversationId: string,
+  ): Promise<MessageReadEventPayload> {
+    await this.assertConversationAccess(user, scope, conversationId, false);
+    const readAt = new Date();
+
+    if (scope === MessageConversationScope.SOCIAL) {
+      if (typeof this.conversationMemberRepository.update === 'function') {
+        await this.conversationMemberRepository.update(
+          { conversationId, userId: user.id },
+          { lastReadAt: readAt },
+        );
+      }
+    } else if (typeof this.supportMemberRepository.update === 'function') {
+      await this.supportMemberRepository.update(
+        { conversationId, userId: user.id, isActive: true },
+        { lastReadAt: readAt },
+      );
+    }
+
+    const eventPayload: MessageReadEventPayload = {
+      scope,
+      conversationId,
+      userId: user.id,
+      readAt: readAt.toISOString(),
+    };
+
+    this.realtimeGateway.emitToUsers([user.id], 'message.read', eventPayload);
+    return eventPayload;
   }
 
   async getMessages(
@@ -551,12 +719,13 @@ export class MessagesService implements RealtimeMessagesService {
       throw new BadRequestException(firstMessage);
     }
 
-    const memberIds = await this.assertConversationAccess(
-      user,
-      dto.scope,
-      dto.conversationId,
-      true,
-    );
+    const { memberIds, conversationType } =
+      await this.resolveConversationAccess(
+        user,
+        dto.scope,
+        dto.conversationId,
+        true,
+      );
 
     const trimmedClientMsgId = dto.clientMessageId?.trim() || null;
     if (trimmedClientMsgId) {
@@ -698,14 +867,32 @@ export class MessagesService implements RealtimeMessagesService {
       return persisted;
     });
 
+    if (dto.scope === MessageConversationScope.SOCIAL) {
+      if (typeof this.conversationMemberRepository.update === 'function') {
+        await this.conversationMemberRepository.update(
+          { conversationId: dto.conversationId, userId: user.id },
+          { lastReadAt: savedMessage.createdAt },
+        );
+      }
+    } else if (typeof this.supportMemberRepository.update === 'function') {
+      await this.supportMemberRepository.update(
+        { conversationId: dto.conversationId, userId: user.id, isActive: true },
+        { lastReadAt: savedMessage.createdAt },
+      );
+    }
+
     const loaded = await this.messageRepository.findOne({
       where: { id: savedMessage.id },
       relations: ['sender'],
     });
-    const [response] = await this.hydrateMessageResponses(
+    const [hydrated] = await this.hydrateMessageResponses(
       [loaded ?? savedMessage],
       user,
     );
+    const response: MessageResponse = {
+      ...hydrated,
+      ...(conversationType ? { conversationType } : {}),
+    };
 
     // Phát tin nhắn realtime tới toàn bộ thành viên trong hội thoại
     this.realtimeGateway.emitToUsers(memberIds, 'message.created', response);
@@ -829,15 +1016,6 @@ export class MessagesService implements RealtimeMessagesService {
       for (const u of users) extraUsersMap.set(u.id, u);
     }
 
-    const postIds = [
-      ...new Set(
-        messages
-          .filter((m) => m.type === MessageType.POST && m.sharedPostId)
-          .map((m) => m.sharedPostId as string),
-      ),
-    ];
-    const postPreviewMap = await this.loadPostPreviewsMap(postIds, viewer);
-
     const replyToIds = [
       ...new Set(
         messages
@@ -855,6 +1033,18 @@ export class MessagesService implements RealtimeMessagesService {
         replyTargetMap.set(target.id, target);
       }
     }
+
+    const postIds = [
+      ...new Set([
+        ...messages
+          .filter((m) => m.type === MessageType.POST && m.sharedPostId)
+          .map((m) => m.sharedPostId as string),
+        ...[...replyTargetMap.values()]
+          .filter((t) => t.type === MessageType.POST && t.sharedPostId)
+          .map((t) => t.sharedPostId as string),
+      ]),
+    ];
+    const postPreviewMap = await this.loadPostPreviewsMap(postIds, viewer);
 
     return messages.map((msg) => {
       const senderUser = msg.sender ?? extraUsersMap.get(msg.senderId);
@@ -888,6 +1078,13 @@ export class MessagesService implements RealtimeMessagesService {
           const targetAttachments = Array.isArray(target.attachments)
             ? target.attachments
             : [];
+          const replySharedPost =
+            target.type === MessageType.POST && target.sharedPostId
+              ? (postPreviewMap.get(target.sharedPostId) ?? {
+                  id: target.sharedPostId,
+                  isUnavailable: true,
+                })
+              : null;
           replyTo = {
             id: target.id,
             senderId: target.senderId,
@@ -902,6 +1099,7 @@ export class MessagesService implements RealtimeMessagesService {
             ...(targetAttachments.length > 0
               ? { attachments: targetAttachments.slice(0, 4) }
               : {}),
+            ...(replySharedPost ? { sharedPost: replySharedPost } : {}),
           };
         } else {
           replyTo = {

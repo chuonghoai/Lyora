@@ -3,13 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { CORE_CONSTANTS } from '@/core';
 import {
   appendMessageToInfiniteCache,
+  applyConversationReadCache,
+  applyIncomingMessageUnreadCache,
+  EMPTY_MESSAGE_UNREAD_SUMMARY,
   extractPostIdFromLink,
+  formatMessageBadgeCount,
   messageKeys,
+  migrateConversationMessagesCache,
   normalizeSharedPostPath,
   removeOptimisticMessageFromCache,
   sendTextMessageSchema,
   updateOptimisticMessageStatus,
   type ChatMessage,
+  type MessageUnreadSummary,
   type PaginatedMessages,
 } from '@/features/messages';
 import { computeMessageClusterTimestampSet, buildComposerSendPlan } from '@/ui/shared/chatMessageHelpers';
@@ -357,5 +363,135 @@ describe('Realtime Messaging Layer & Contracts', () => {
 
     expect(isClientValid).toBe(true);
     expect(isAdminValid).toBe(true);
+  });
+
+  describe('Unread Message Badges & Temp Migration Cache Helpers', () => {
+    it('formatMessageBadgeCount hiển thị chính xác giá trị và giới hạn 99+', () => {
+      expect(formatMessageBadgeCount(0)).toBe('');
+      expect(formatMessageBadgeCount(-3)).toBe('');
+      expect(formatMessageBadgeCount(1)).toBe('1');
+      expect(formatMessageBadgeCount(99)).toBe('99');
+      expect(formatMessageBadgeCount(100)).toBe('99+');
+      expect(formatMessageBadgeCount(250)).toBe('99+');
+    });
+
+    it('applyIncomingMessageUnreadCache & applyConversationReadCache cộng/trừ chính xác theo từng scope và conv', () => {
+      const queryClient = new QueryClient();
+      queryClient.setQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+        { ...EMPTY_MESSAGE_UNREAD_SUMMARY, byConversation: {} },
+      );
+
+      const baseMsg: ChatMessage = {
+        id: 'm-1',
+        scope: 'SOCIAL',
+        conversationId: 'conv-direct-1',
+        conversationType: 'DIRECT',
+        senderId: 'user-other',
+        sender: {
+          id: 'user-other',
+          fullName: 'Bạn A',
+          avatarUrl: null,
+          role: 'CLIENT',
+          isOnline: true,
+        },
+        type: 'TEXT',
+        content: 'Xin chào',
+        attachments: [],
+        sharedPostId: null,
+        sharedPostUrl: null,
+        sharedPost: null,
+        clientMessageId: 'cid-m1',
+        createdAt: '2026-12-05T03:00:00.000Z',
+        updatedAt: '2026-12-05T03:00:00.000Z',
+      };
+
+      // Tin của chính mình -> không cộng unread
+      applyIncomingMessageUnreadCache(
+        queryClient,
+        { ...baseMsg, senderId: 'me' },
+        'me',
+        false,
+      );
+      // Tin từ người khác khi không xem -> cộng vào direct, socialTotal, total
+      applyIncomingMessageUnreadCache(queryClient, baseMsg, 'me', false);
+      // Tin ở hội thoại support admin nội bộ -> cộng supportAdmin
+      applyIncomingMessageUnreadCache(
+        queryClient,
+        {
+          ...baseMsg,
+          id: 'm-2',
+          scope: 'SUPPORT',
+          conversationId: 'conv-admin-1',
+          conversationType: 'ADMIN_DIRECT',
+        },
+        'me',
+        false,
+      );
+
+      let summary = queryClient.getQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+      );
+      expect(summary?.direct).toBe(1);
+      expect(summary?.socialTotal).toBe(1);
+      expect(summary?.supportAdmin).toBe(1);
+      expect(summary?.total).toBe(2);
+      expect(summary?.byConversation['SOCIAL:conv-direct-1']).toBe(1);
+      expect(summary?.byConversation['SUPPORT:conv-admin-1']).toBe(1);
+
+      // Đọc hội thoại SOCIAL:conv-direct-1 -> chỉ giảm direct và total, giữ nguyên supportAdmin
+      applyConversationReadCache(queryClient, 'SOCIAL', 'conv-direct-1', 'DIRECT');
+      summary = queryClient.getQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+      );
+      expect(summary?.direct).toBe(0);
+      expect(summary?.socialTotal).toBe(0);
+      expect(summary?.supportAdmin).toBe(1);
+      expect(summary?.total).toBe(1);
+      expect(summary?.byConversation['SOCIAL:conv-direct-1']).toBeUndefined();
+    });
+
+    it('migrateConversationMessagesCache di chuyển tin nhắn Render-First từ temp-* sang conversation ID thật', () => {
+      const queryClient = new QueryClient();
+      const tempId = 'temp-direct-123';
+      const realId = 'real-conv-456';
+
+      appendMessageToInfiniteCache(queryClient, {
+        id: 'cid-1',
+        scope: 'SOCIAL',
+        conversationId: tempId,
+        senderId: 'me',
+        sender: {
+          id: 'me',
+          fullName: 'Me',
+          avatarUrl: null,
+          role: 'CLIENT',
+          isOnline: true,
+        },
+        type: 'TEXT',
+        content: 'Tin chuyển tiếp Render-First',
+        attachments: [],
+        sharedPostId: null,
+        sharedPostUrl: null,
+        sharedPost: null,
+        clientMessageId: 'cid-1',
+        createdAt: '2026-12-05T03:05:00.000Z',
+        updatedAt: '2026-12-05T03:05:00.000Z',
+        deliveryStatus: 'SENDING',
+      });
+
+      migrateConversationMessagesCache(queryClient, 'SOCIAL', tempId, realId);
+
+      const oldTemp = queryClient.getQueryData(messageKeys.list('SOCIAL', tempId));
+      const migrated = queryClient.getQueryData<{ pages: PaginatedMessages[] }>(
+        messageKeys.list('SOCIAL', realId),
+      );
+      expect(oldTemp).toBeUndefined();
+      expect(migrated?.pages[0].items).toHaveLength(1);
+      expect(migrated?.pages[0].items[0].conversationId).toBe(realId);
+      expect(migrated?.pages[0].items[0].content).toBe(
+        'Tin chuyển tiếp Render-First',
+      );
+    });
   });
 });

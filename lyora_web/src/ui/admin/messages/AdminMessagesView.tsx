@@ -35,6 +35,7 @@ export const AdminMessagesView: React.FC = () => {
           currentUserId={ctrl.currentUserId}
           isLoading={ctrl.isLoadingConversations}
           isError={ctrl.isConversationsError}
+          unreadSummary={ctrl.unreadSummary}
           onSelectTab={ctrl.handleSelectTab}
           onPrefetchTab={ctrl.handlePrefetchTab}
           onSearchChange={ctrl.handleSearchChange}

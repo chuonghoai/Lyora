@@ -19,9 +19,11 @@ import {
   toLastMessageSummary,
 } from '../services/message.service';
 import type {
+  ChatConversationTypeTag,
   ChatMessage,
   ConversationMediaFilter,
   MessageConversationScope,
+  MessageUnreadSummary,
   PaginatedMessages,
   SendMessageRealtimePayload,
 } from '../types/message.types';
@@ -30,9 +32,209 @@ import { messageKeys } from './messages.keys';
 const MESSAGES_STALE_TIME_MS = 60 * 1000;
 const MEDIA_STALE_TIME_MS = 60 * 1000;
 const POST_PREVIEW_STALE_TIME_MS = 5 * 60 * 1000;
+const UNREAD_SUMMARY_STALE_TIME_MS = 30 * 1000;
 const DEFAULT_MESSAGES_PAGE_SIZE = 30;
 const DEFAULT_MEDIA_PREVIEW_LIMIT = 8;
 const DEFAULT_MEDIA_MODAL_LIMIT = 24;
+
+export const EMPTY_MESSAGE_UNREAD_SUMMARY: MessageUnreadSummary = {
+  total: 0,
+  socialTotal: 0,
+  direct: 0,
+  group: 0,
+  supportClient: 0,
+  supportAdmin: 0,
+  byConversation: {},
+};
+
+export function formatMessageBadgeCount(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return '';
+  return count > 99 ? '99+' : String(Math.floor(count));
+}
+
+function resolveConversationTypeFromCaches(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  hint?: ChatConversationTypeTag,
+): ChatConversationTypeTag | undefined {
+  if (hint) return hint;
+  if (scope === 'SOCIAL') {
+    const entries = queryClient.getQueriesData<ConversationSummary[]>({
+      queryKey: conversationKeys.lists(),
+    });
+    for (const [, list] of entries) {
+      if (!Array.isArray(list)) continue;
+      const found = list.find((c) => c.id === conversationId);
+      if (found) return found.type;
+    }
+    return undefined;
+  }
+
+  const supportLists = [
+    ...queryClient.getQueriesData<PaginatedSupportResult<SupportConversationSummary>>({
+      queryKey: supportKeys.clientConversationLists(),
+    }),
+    ...queryClient.getQueriesData<PaginatedSupportResult<SupportConversationSummary>>({
+      queryKey: supportKeys.adminConversationLists(),
+    }),
+  ];
+  for (const [, page] of supportLists) {
+    const found = page?.items?.find((c) => c.id === conversationId);
+    if (found) return found.type;
+  }
+  return undefined;
+}
+
+export function applyIncomingMessageUnreadCache(
+  queryClient: QueryClient,
+  incoming: ChatMessage,
+  currentUserId: string | null | undefined,
+  isCurrentlyViewing: boolean,
+): void {
+  if (!incoming.conversationId || isCurrentlyViewing) return;
+  if (currentUserId && incoming.senderId === currentUserId) return;
+
+  const convType = resolveConversationTypeFromCaches(
+    queryClient,
+    incoming.scope,
+    incoming.conversationId,
+    incoming.conversationType,
+  );
+  const convKey = `${incoming.scope}:${incoming.conversationId}`;
+
+  queryClient.setQueryData<MessageUnreadSummary>(
+    messageKeys.unreadSummary(),
+    (prev) => {
+      const base = prev ?? EMPTY_MESSAGE_UNREAD_SUMMARY;
+      const nextByConv = {
+        ...base.byConversation,
+        [convKey]: (base.byConversation[convKey] ?? 0) + 1,
+      };
+
+      if (incoming.scope === 'SOCIAL') {
+        const isGroup = convType === 'GROUP';
+        const nextDirect = base.direct + (isGroup ? 0 : 1);
+        const nextGroup = base.group + (isGroup ? 1 : 0);
+        const nextSocialTotal = nextDirect + nextGroup;
+        return {
+          ...base,
+          direct: nextDirect,
+          group: nextGroup,
+          socialTotal: nextSocialTotal,
+          total: nextSocialTotal + base.supportClient + base.supportAdmin,
+          byConversation: nextByConv,
+        };
+      }
+
+      const isAdminInternal =
+        convType === 'ADMIN_DIRECT' || convType === 'ADMIN_GROUP';
+      const nextSupportClient =
+        base.supportClient + (isAdminInternal ? 0 : 1);
+      const nextSupportAdmin =
+        base.supportAdmin + (isAdminInternal ? 1 : 0);
+
+      return {
+        ...base,
+        supportClient: nextSupportClient,
+        supportAdmin: nextSupportAdmin,
+        total: base.socialTotal + nextSupportClient + nextSupportAdmin,
+        byConversation: nextByConv,
+      };
+    },
+  );
+}
+
+export function applyConversationReadCache(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  conversationTypeHint?: ChatConversationTypeTag,
+): void {
+  if (!conversationId) return;
+  const convKey = `${scope}:${conversationId}`;
+  const convType = resolveConversationTypeFromCaches(
+    queryClient,
+    scope,
+    conversationId,
+    conversationTypeHint,
+  );
+
+  queryClient.setQueryData<MessageUnreadSummary>(
+    messageKeys.unreadSummary(),
+    (prev) => {
+      if (!prev) return prev;
+      const currentConvUnread = prev.byConversation[convKey] ?? 0;
+      if (currentConvUnread <= 0) return prev;
+
+      const nextByConv = { ...prev.byConversation };
+      delete nextByConv[convKey];
+
+      if (scope === 'SOCIAL') {
+        const isGroup = convType === 'GROUP';
+        const nextDirect = isGroup
+          ? prev.direct
+          : Math.max(0, prev.direct - currentConvUnread);
+        const nextGroup = isGroup
+          ? Math.max(0, prev.group - currentConvUnread)
+          : prev.group;
+        const nextSocialTotal = Math.max(
+          0,
+          prev.socialTotal - currentConvUnread,
+        );
+        return {
+          ...prev,
+          direct: nextDirect,
+          group: nextGroup,
+          socialTotal: nextSocialTotal,
+          total: Math.max(0, nextSocialTotal + prev.supportClient + prev.supportAdmin),
+          byConversation: nextByConv,
+        };
+      }
+
+      const isAdminInternal =
+        convType === 'ADMIN_DIRECT' || convType === 'ADMIN_GROUP';
+      const nextSupportClient = isAdminInternal
+        ? prev.supportClient
+        : Math.max(0, prev.supportClient - currentConvUnread);
+      const nextSupportAdmin = isAdminInternal
+        ? Math.max(0, prev.supportAdmin - currentConvUnread)
+        : prev.supportAdmin;
+
+      return {
+        ...prev,
+        supportClient: nextSupportClient,
+        supportAdmin: nextSupportAdmin,
+        total: Math.max(0, prev.socialTotal + nextSupportClient + nextSupportAdmin),
+        byConversation: nextByConv,
+      };
+    },
+  );
+}
+
+export function migrateConversationMessagesCache(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  fromTempId: string,
+  toRealId: string,
+): void {
+  if (!fromTempId || !toRealId || fromTempId === toRealId) return;
+  const tempKey = messageKeys.list(scope, fromTempId);
+  const tempData = queryClient.getQueryData<
+    InfiniteData<PaginatedMessages, string | undefined>
+  >(tempKey);
+
+  if (tempData?.pages?.length) {
+    const flattened = tempData.pages.flatMap((p) => p.items);
+    for (const msg of flattened) {
+      appendMessageToInfiniteCache(queryClient, {
+        ...msg,
+        conversationId: toRealId,
+      });
+    }
+  }
+  queryClient.removeQueries({ queryKey: tempKey, exact: true });
+}
 
 export function appendMessageToInfiniteCache(
   queryClient: QueryClient,
@@ -165,8 +367,9 @@ export function removeOptimisticMessageFromCache(
 export function syncConversationCachesOnMessage(
   queryClient: QueryClient,
   message: ChatMessage,
-): void {
+): boolean {
   const lastMessage = toLastMessageSummary(message);
+  let matchedInAnyList = false;
 
   if (message.scope === 'SOCIAL') {
     const entries = queryClient.getQueriesData<ConversationSummary[]>({
@@ -176,6 +379,7 @@ export function syncConversationCachesOnMessage(
       if (!Array.isArray(list)) continue;
       const idx = list.findIndex((c) => c.id === message.conversationId);
       if (idx === -1) continue;
+      matchedInAnyList = true;
       const target = {
         ...list[idx],
         lastMessage,
@@ -195,6 +399,7 @@ export function syncConversationCachesOnMessage(
         if (!data || !Array.isArray(data.items)) continue;
         const idx = data.items.findIndex((c) => c.id === message.conversationId);
         if (idx === -1) continue;
+        matchedInAnyList = true;
         const target = {
           ...data.items[idx],
           lastMessage,
@@ -233,6 +438,39 @@ export function syncConversationCachesOnMessage(
       });
     }
   }
+
+  return matchedInAnyList;
+}
+
+export function useMessageUnreadSummaryQuery(options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: messageKeys.unreadSummary(),
+    queryFn: () => messageService.getUnreadSummary(),
+    staleTime: UNREAD_SUMMARY_STALE_TIME_MS,
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useMarkConversationReadMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      scope,
+      conversationId,
+    }: {
+      scope: MessageConversationScope;
+      conversationId: string;
+      conversationTypeHint?: ChatConversationTypeTag;
+    }) => messageService.markConversationRead(scope, conversationId),
+    onMutate: (variables) => {
+      applyConversationReadCache(
+        queryClient,
+        variables.scope,
+        variables.conversationId,
+        variables.conversationTypeHint,
+      );
+    },
+  });
 }
 
 export function useConversationMessagesQuery(
@@ -255,7 +493,7 @@ export function useConversationMessagesQuery(
       lastPage.hasMore && lastPage.nextBeforeId
         ? lastPage.nextBeforeId
         : undefined,
-    enabled: Boolean(scope && id) && (options?.enabled ?? true),
+    enabled: Boolean(scope && id && !id.startsWith('temp-')) && (options?.enabled ?? true),
     staleTime: MESSAGES_STALE_TIME_MS,
   });
 }
@@ -278,7 +516,7 @@ export function useConversationMediaQuery(
         page: options?.page ?? 1,
         limit,
       }),
-    enabled: Boolean(scope && id) && (options?.enabled ?? true),
+    enabled: Boolean(scope && id && !id.startsWith('temp-')) && (options?.enabled ?? true),
     staleTime: MEDIA_STALE_TIME_MS,
   });
 }
@@ -304,7 +542,7 @@ export function useInfiniteConversationMediaQuery(
       }),
     getNextPageParam: (lastPage) =>
       lastPage.meta?.hasNextPage ? (lastPage.meta.page ?? 1) + 1 : undefined,
-    enabled: Boolean(scope && id) && (options?.enabled ?? true),
+    enabled: Boolean(scope && id && !id.startsWith('temp-')) && (options?.enabled ?? true),
     staleTime: MEDIA_STALE_TIME_MS,
   });
 }
@@ -403,7 +641,7 @@ export function useMessagesCacheActions() {
         conversationId: string,
       ) => {
         const id = conversationId.trim();
-        if (!id) return Promise.resolve();
+        if (!id || id.startsWith('temp-')) return Promise.resolve();
         return queryClient.prefetchInfiniteQuery({
           queryKey: messageKeys.list(scope, id),
           initialPageParam: undefined as string | undefined,
@@ -420,7 +658,7 @@ export function useMessagesCacheActions() {
         conversationId: string,
       ) => {
         const id = conversationId.trim();
-        if (!id) return Promise.resolve();
+        if (!id || id.startsWith('temp-')) return Promise.resolve();
         return queryClient.prefetchQuery({
           queryKey: messageKeys.media(scope, id, 'ALL'),
           queryFn: () =>

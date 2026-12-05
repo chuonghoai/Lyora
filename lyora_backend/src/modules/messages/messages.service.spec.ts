@@ -738,5 +738,180 @@ describe('MessagesService', () => {
 
       expect(res.replyTo?.attachments).toEqual([imgAttachment]);
     });
+
+    it('hydrateMessageResponses đính kèm replyTo.sharedPost khi trả lời tin nhắn chia sẻ bài viết', async () => {
+      const targetMsgId = '77777777-7777-4777-8777-777777777779';
+      convRepo.findOne.mockResolvedValue({ id: socialConvId });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+      postRepo.find.mockResolvedValue([
+        {
+          id: postId,
+          authorId: clientB.id,
+          content: 'Bài viết gốc để trả lời',
+          visibility: PostVisibility.PUBLIC,
+          moderationStatus: PostModerationStatus.ACTIVE,
+          createdAt: new Date('2026-12-05T01:00:00.000Z'),
+          author: {
+            id: clientB.id,
+            fullName: 'Client B',
+            avatarUrl: 'https://cdn/b.png',
+          },
+          media: [{ url: 'https://cdn/post-img.jpg', type: 'IMAGE' }],
+        },
+      ]);
+
+      messageRepo.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: targetMsgId,
+          conversationScope: MessageConversationScope.SOCIAL,
+          socialConversationId: socialConvId,
+          supportConversationId: null,
+        })
+        .mockResolvedValueOnce({
+          id: '66666666-6666-4666-8666-666666666668',
+          conversationScope: MessageConversationScope.SOCIAL,
+          socialConversationId: socialConvId,
+          supportConversationId: null,
+          senderId: clientA.id,
+          sender: {
+            id: clientA.id,
+            fullName: 'Client A',
+            avatarUrl: null,
+            role: UserRole.CLIENT,
+            isOnline: true,
+          },
+          type: MessageType.TEXT,
+          content: 'Bài hay lắm',
+          attachments: [],
+          sharedPostId: null,
+          sharedPostUrl: null,
+          replyToMessageId: targetMsgId,
+          clientMessageId: 'cid-reply-post',
+          createdAt: new Date('2026-12-05T02:15:00.000Z'),
+          updatedAt: new Date('2026-12-05T02:15:00.000Z'),
+        });
+
+      messageRepo.find.mockResolvedValueOnce([
+        {
+          id: targetMsgId,
+          senderId: clientB.id,
+          sender: { fullName: 'Client B' },
+          type: MessageType.POST,
+          content: '',
+          attachments: [],
+          sharedPostId: postId,
+          sharedPostUrl: `/post/${postId}`,
+        },
+      ]);
+
+      const res = await service.sendMessageRealtime(clientA, {
+        scope: MessageConversationScope.SOCIAL,
+        conversationId: socialConvId,
+        type: MessageType.TEXT,
+        content: 'Bài hay lắm',
+        replyToMessageId: targetMsgId,
+        clientMessageId: 'cid-reply-post',
+      });
+
+      expect(res.replyTo?.type).toBe(MessageType.POST);
+      expect(res.replyTo?.sharedPost?.id).toBe(postId);
+      expect(res.replyTo?.sharedPost?.isUnavailable).toBe(false);
+      expect(res.replyTo?.sharedPost?.content).toBe('Bài viết gốc để trả lời');
+    });
+  });
+
+  describe('getUnreadSummary & markConversationRead', () => {
+    it('getUnreadSummary tổng hợp đúng số tin chưa đọc theo từng hội thoại và loại tab', async () => {
+      const socialQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockReturnThis(),
+        addGroupBy: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([
+          {
+            conversationId: socialConvId,
+            conversationType: 'DIRECT',
+            unreadCount: '4',
+          },
+          {
+            conversationId: '33333333-3333-4333-8333-333333333399',
+            conversationType: 'GROUP',
+            unreadCount: '3',
+          },
+        ]),
+      };
+      const supportQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockReturnThis(),
+        addGroupBy: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([
+          {
+            conversationId: supportConvId,
+            conversationType: SupportConversationType.SUPPORT,
+            unreadCount: '2',
+          },
+        ]),
+      };
+
+      convMemberRepo.createQueryBuilder = jest.fn().mockReturnValue(socialQb);
+      supportMemberRepo.createQueryBuilder = jest
+        .fn()
+        .mockReturnValue(supportQb);
+
+      const summary = await service.getUnreadSummary(clientA);
+
+      expect(summary.direct).toBe(4);
+      expect(summary.group).toBe(3);
+      expect(summary.socialTotal).toBe(7);
+      expect(summary.supportClient).toBe(2);
+      expect(summary.supportAdmin).toBe(0);
+      expect(summary.total).toBe(9);
+      expect(summary.byConversation).toEqual({
+        [`SOCIAL:${socialConvId}`]: 4,
+        ['SOCIAL:33333333-3333-4333-8333-333333333399']: 3,
+        [`SUPPORT:${supportConvId}`]: 2,
+      });
+    });
+
+    it('markConversationRead cập nhật lastReadAt và phát sự kiện message.read cho user', async () => {
+      convRepo.findOne.mockResolvedValue({ id: socialConvId, type: 'DIRECT' });
+      convMemberRepo.find.mockResolvedValue([{ userId: clientA.id }]);
+      convMemberRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
+
+      const result = await service.markConversationRead(
+        clientA,
+        MessageConversationScope.SOCIAL,
+        socialConvId,
+      );
+
+      const updateCall = convMemberRepo.update.mock.calls[0] as [
+        { conversationId: string; userId: string },
+        { lastReadAt: Date },
+      ];
+      expect(updateCall[0]).toEqual({
+        conversationId: socialConvId,
+        userId: clientA.id,
+      });
+      expect(updateCall[1].lastReadAt).toBeInstanceOf(Date);
+      expect(result.scope).toBe(MessageConversationScope.SOCIAL);
+      expect(result.conversationId).toBe(socialConvId);
+      expect(result.userId).toBe(clientA.id);
+      expect(realtimeGateway.emitToUsers).toHaveBeenCalledWith(
+        [clientA.id],
+        'message.read',
+        result,
+      );
+    });
   });
 });

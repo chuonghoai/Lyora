@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   isApiError,
   toast,
@@ -12,6 +13,7 @@ import {
   MAX_MESSAGE_FILES,
   MAX_MESSAGE_FILE_SIZE,
   messageService,
+  migrateConversationMessagesCache,
   normalizeSharedPostPath,
   sendTextMessageSchema,
   useConversationMessagesQuery,
@@ -37,6 +39,11 @@ import type {
 import type { TypingUserBadge } from './ChatTypingIndicator';
 import { buildComposerSendPlan } from './chatMessageHelpers';
 
+export interface DraftConversationStartResult {
+  tempConversationId: string;
+  resolveRealConversationId: () => Promise<string | null>;
+}
+
 export interface UseRealtimeConversationChatOptions {
   scope: MessageConversationScope | null;
   conversationId: string | null;
@@ -49,6 +56,7 @@ export interface UseRealtimeConversationChatOptions {
   } | null;
   isLocked: boolean;
   isDraftMode?: boolean;
+  beginDraftConversation?: () => DraftConversationStartResult | null;
   ensureConversationId?: () => Promise<string | null>;
   onOpenPost: (postId: string) => void;
 }
@@ -91,9 +99,12 @@ export function useRealtimeConversationChat(
     currentUser,
     isLocked,
     isDraftMode = false,
+    beginDraftConversation,
     ensureConversationId,
     onOpenPost,
   } = options;
+  const queryClient = useQueryClient();
+  const prevConversationIdRef = useRef<string | null>(conversationId);
   const authUser = useAuthStore((s) => s.user);
   const resolvedSender = useMemo(
     () => ({
@@ -228,7 +239,12 @@ export function useRealtimeConversationChat(
         window.clearTimeout(typingStopTimerRef.current);
         typingStopTimerRef.current = null;
       }
-      if (isTypingActiveRef.current && targetScope && targetConvId) {
+      if (
+        isTypingActiveRef.current &&
+        targetScope &&
+        targetConvId &&
+        !targetConvId.startsWith('temp-')
+      ) {
         messageService.emitTypingStop(targetScope, targetConvId);
       }
       isTypingActiveRef.current = false;
@@ -238,30 +254,40 @@ export function useRealtimeConversationChat(
   );
 
   // Dọn dẹp toàn bộ bản nháp/file/timer khi chuyển sang hội thoại khác
+  // (bỏ qua xóa nháp khi đang chuyển tiếp từ temp-* sang ID thật)
   useEffect(() => {
-    setComposerText('');
-    setPendingPost(null);
-    setReplyingMessage(null);
-    setForwardingMessage(null);
+    const prevId = prevConversationIdRef.current;
+    prevConversationIdRef.current = conversationId;
+    const isTempPromotion =
+      Boolean(prevId?.startsWith('temp-')) &&
+      Boolean(conversationId && !conversationId.startsWith('temp-'));
+
     setTypingMap({});
 
-    for (const f of pendingFilesRef.current) {
-      if (f.previewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(f.previewUrl);
+    if (!isTempPromotion) {
+      setComposerText('');
+      setPendingPost(null);
+      setReplyingMessage(null);
+      setForwardingMessage(null);
+
+      for (const f of pendingFilesRef.current) {
+        if (f.previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(f.previewUrl);
+        }
       }
-    }
-    setPendingFiles([]);
+      setPendingFiles([]);
 
-    if (recordedAudioRef.current?.previewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(recordedAudioRef.current.previewUrl);
-    }
-    setRecordedAudio(null);
+      if (recordedAudioRef.current?.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(recordedAudioRef.current.previewUrl);
+      }
+      setRecordedAudio(null);
 
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      cancelRecordingFlagRef.current = true;
-      mediaRecorderRef.current.stop();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        cancelRecordingFlagRef.current = true;
+        mediaRecorderRef.current.stop();
+      }
+      stopRecordingResources();
     }
-    stopRecordingResources();
 
     return () => {
       stopTypingSignal(scope, conversationId);
@@ -395,7 +421,8 @@ export function useRealtimeConversationChat(
         nextStatus === 'CONNECTED' &&
         previousStatus !== 'CONNECTED' &&
         current.scope &&
-        current.conversationId
+        current.conversationId &&
+        !current.conversationId.startsWith('temp-')
       ) {
         void invalidateConversationMessages(
           current.scope,
@@ -420,7 +447,7 @@ export function useRealtimeConversationChat(
   const handleComposerTextChange = useCallback(
     (nextText: string) => {
       setComposerText(nextText);
-      if (isLocked || !scope || !conversationId) return;
+      if (isLocked || !scope || !conversationId || conversationId.startsWith('temp-')) return;
 
       if (!nextText.trim()) {
         stopTypingSignal(scope, conversationId);
@@ -821,17 +848,26 @@ export function useRealtimeConversationChat(
     }
 
     let targetConversationId = conversationId;
+    let draftStart: DraftConversationStartResult | null = null;
+
     if (!targetConversationId) {
-      if (!ensureConversationId) return;
-      try {
-        targetConversationId = await ensureConversationId();
-      } catch (error: unknown) {
-        const msg = isApiError(error)
-          ? error.message
-          : error instanceof Error
+      if (beginDraftConversation) {
+        draftStart = beginDraftConversation();
+        if (!draftStart) return;
+        targetConversationId = draftStart.tempConversationId;
+      } else if (ensureConversationId) {
+        try {
+          targetConversationId = await ensureConversationId();
+        } catch (error: unknown) {
+          const msg = isApiError(error)
             ? error.message
-            : 'Không thể khởi tạo cuộc hội thoại. Vui lòng thử lại.';
-        toast.error(msg);
+            : error instanceof Error
+              ? error.message
+              : 'Không thể khởi tạo cuộc hội thoại. Vui lòng thử lại.';
+          toast.error(msg);
+          return;
+        }
+      } else {
         return;
       }
     }
@@ -858,6 +894,7 @@ export function useRealtimeConversationChat(
           content: activeReply.content ?? '',
           previewText: formatLastMessagePreview(activeReply),
           attachments: (activeReply.attachments ?? []).slice(0, 4),
+          sharedPost: activeReply.sharedPost ?? null,
         }
       : null;
 
@@ -1066,6 +1103,58 @@ export function useRealtimeConversationChat(
       }
     });
 
+    if (draftStart) {
+      let realConversationId: string | null = null;
+      try {
+        realConversationId = await draftStart.resolveRealConversationId();
+      } catch (error: unknown) {
+        const msg = isApiError(error)
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Không thể khởi tạo cuộc hội thoại. Vui lòng thử lại.';
+        for (const job of queuedJobs) {
+          const clientMsgId = job.payload.clientMessageId;
+          if (clientMsgId) {
+            updateOptimisticMessage(job.scope, job.conversationId, clientMsgId, {
+              deliveryStatus: 'FAILED',
+              localErrorMessage: msg,
+            });
+          }
+        }
+        toast.error(msg);
+        return;
+      }
+
+      if (!realConversationId) {
+        const fallbackMsg = 'Không thể khởi tạo cuộc hội thoại. Vui lòng thử lại.';
+        for (const job of queuedJobs) {
+          const clientMsgId = job.payload.clientMessageId;
+          if (clientMsgId) {
+            updateOptimisticMessage(job.scope, job.conversationId, clientMsgId, {
+              deliveryStatus: 'FAILED',
+              localErrorMessage: fallbackMsg,
+            });
+          }
+        }
+        return;
+      }
+
+      migrateConversationMessagesCache(
+        queryClient,
+        scope,
+        draftStart.tempConversationId,
+        realConversationId,
+      );
+      for (const job of queuedJobs) {
+        job.conversationId = realConversationId;
+        job.payload = {
+          ...job.payload,
+          conversationId: realConversationId,
+        };
+      }
+    }
+
     for (const job of queuedJobs) {
       await executeOptimisticSendJob(job);
     }
@@ -1073,7 +1162,9 @@ export function useRealtimeConversationChat(
     scope,
     conversationId,
     isDraftMode,
+    beginDraftConversation,
     ensureConversationId,
+    queryClient,
     isLocked,
     isRecordingAudio,
     composerText,
@@ -1084,6 +1175,7 @@ export function useRealtimeConversationChat(
     resolvedSender,
     stopTypingSignal,
     insertOptimisticMessage,
+    updateOptimisticMessage,
     executeOptimisticSendJob,
   ]);
 

@@ -5,6 +5,13 @@ export type MessageConversationScope = 'SOCIAL' | 'SUPPORT';
 export type MessageType = 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
 export type ConversationMediaFilter = 'ALL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
 export type MessageDeliveryStatus = 'SENDING' | 'SENT' | 'FAILED';
+export type ChatConversationTypeTag =
+  | 'DIRECT'
+  | 'GROUP'
+  | 'SUPPORT'
+  | 'ADMIN_OUTREACH'
+  | 'ADMIN_DIRECT'
+  | 'ADMIN_GROUP';
 
 export interface MessageReplyPreview {
   id: string;
@@ -14,6 +21,7 @@ export interface MessageReplyPreview {
   content: string;
   previewText: string;
   attachments?: MessageAttachment[];
+  sharedPost?: MessageSharedPostPreview | null;
   isDeleted?: boolean;
 }
 
@@ -55,6 +63,7 @@ export interface ChatMessage {
   id: string;
   scope: MessageConversationScope;
   conversationId: string;
+  conversationType?: ChatConversationTypeTag;
   senderId: string;
   sender: MessageSenderSummary;
   type: MessageType;
@@ -147,4 +156,21 @@ export interface GetConversationMediaParams {
   type?: ConversationMediaFilter;
   page?: number;
   limit?: number;
+}
+
+export interface MessageUnreadSummary {
+  total: number;
+  socialTotal: number;
+  direct: number;
+  group: number;
+  supportClient: number;
+  supportAdmin: number;
+  byConversation: Record<string, number>;
+}
+
+export interface MessageReadEvent {
+  scope: MessageConversationScope;
+  conversationId: string;
+  userId: string;
+  readAt: string;
 }

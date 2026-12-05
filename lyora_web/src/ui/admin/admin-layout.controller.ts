@@ -27,6 +27,7 @@ import {
   useAdminSupportPendingCountQuery,
 } from '@/features/support';
 import { ROUTES } from '@/routes/paths';
+import { useGlobalMessageUnreadRealtime } from '@/ui/shared/useGlobalMessageUnreadRealtime';
 import { filterAdminNavItems, type AdminNavItem } from './adminNav';
 
 function getRealtimeNotification(event: unknown): AppNotification | null {
@@ -101,6 +102,8 @@ export function useAdminLayoutController() {
   const supportPendingCountQuery = useAdminSupportPendingCountQuery({
     enabled: isAuthenticated,
   });
+  const { unreadSummary: unreadMessageSummary } =
+    useGlobalMessageUnreadRealtime();
   const markNotificationReadMutation = useMarkNotificationReadMutation();
   const markAllReadMutation = useMarkAllNotificationsReadMutation();
 
@@ -389,6 +392,7 @@ export function useAdminLayoutController() {
     allNotificationsPage,
     allNotificationsSearch,
     allNotificationsStatus,
+    unreadMessagesCount: unreadMessageSummary.total,
     isLoadingAllNotifications: allNotificationsQuery.isLoading,
     isFetchingAllNotifications: allNotificationsQuery.isFetching,
     isAllNotificationsError: allNotificationsQuery.isError,

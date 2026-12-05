@@ -41,6 +41,14 @@ export interface MessageSharedPostPreview {
   media?: PostMediaItem[];
 }
 
+export type ChatConversationTypeTag =
+  | 'DIRECT'
+  | 'GROUP'
+  | 'SUPPORT'
+  | 'ADMIN_OUTREACH'
+  | 'ADMIN_DIRECT'
+  | 'ADMIN_GROUP';
+
 export interface MessageReplyPreview {
   id: string;
   senderId: string;
@@ -49,6 +57,7 @@ export interface MessageReplyPreview {
   content: string;
   previewText: string;
   attachments?: MessageAttachment[];
+  sharedPost?: MessageSharedPostPreview | null;
   isDeleted?: boolean;
 }
 
@@ -56,6 +65,7 @@ export interface MessageResponse {
   id: string;
   scope: MessageConversationScope;
   conversationId: string;
+  conversationType?: ChatConversationTypeTag;
   senderId: string;
   sender: MessageSenderSummary;
   type: MessageType;
@@ -123,4 +133,21 @@ export interface MessageTypingPayload {
   fullName: string;
   avatarUrl: string | null;
   isTyping: boolean;
+}
+
+export interface MessageUnreadSummaryResponse {
+  total: number;
+  socialTotal: number;
+  direct: number;
+  group: number;
+  supportClient: number;
+  supportAdmin: number;
+  byConversation: Record<string, number>;
+}
+
+export interface MessageReadEventPayload {
+  scope: MessageConversationScope;
+  conversationId: string;
+  userId: string;
+  readAt: string;
 }
