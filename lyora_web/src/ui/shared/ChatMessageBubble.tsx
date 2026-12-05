@@ -129,11 +129,11 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
         type="button"
         disabled={reply.isDeleted}
         onClick={() => !reply.isDeleted && onJumpToMessage?.(reply.id)}
-        className={`mb-1 flex max-w-full items-center rounded-xl border border-border bg-card/90 px-2.5 py-2 transition-colors ${
+        className={`mb-1 flex max-w-full flex-col rounded-2xl border border-foreground/15 bg-foreground/10 px-3 py-2.5 transition-colors ${
           reply.isDeleted
             ? 'cursor-default opacity-75'
-            : 'cursor-pointer hover:bg-secondary/45'
-        } ${isOutgoing ? 'border-r-2 border-r-primary text-right' : 'border-l-2 border-l-primary text-left'}`}
+            : 'cursor-pointer hover:bg-foreground/15'
+        } ${isOutgoing ? 'items-end border-r-2 border-r-primary text-right' : 'items-start border-l-2 border-l-primary text-left'}`}
       >
         <ChatReplyPreviewBlock
           senderName={reply.senderName}
@@ -283,14 +283,12 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
     if (message.type === 'POST') {
       return (
         <div className={`flex max-w-full flex-col space-y-1.5 ${stackAlign}`}>
-          <div className={`p-2.5 w-full max-w-[300px] ${bubbleTone}`}>
-            <ChatPostEmbedCard
-              post={message.sharedPost}
-              postId={message.sharedPostId}
-              variant={isOutgoing ? 'outgoing' : 'incoming'}
-              onOpenPost={onOpenPost}
-            />
-          </div>
+          <ChatPostEmbedCard
+            post={message.sharedPost}
+            postId={message.sharedPostId}
+            variant={isOutgoing ? 'outgoing' : 'incoming'}
+            onOpenPost={onOpenPost}
+          />
           {textContent && (
             <div
               className={`max-w-full px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap ${bubbleTone}`}

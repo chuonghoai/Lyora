@@ -30,6 +30,8 @@ function formatAudioDuration(seconds?: number | null): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
+const STATIC_WAVE_BARS = [40, 72, 55, 90, 65, 82, 48, 70, 60, 42];
+
 export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
   senderName,
   type,
@@ -42,31 +44,51 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
 }) => {
   const primaryAtt = attachments[0] ?? null;
   const isBubble = variant === 'bubble';
+  const alignClass =
+    isBubble && isOutgoing
+      ? 'items-end text-right'
+      : 'items-start text-left';
+
+  const headerLabel = (
+    <span
+      className={`inline-flex max-w-full items-center gap-1.5 font-semibold ${
+        isBubble ? 'text-xs text-primary-active' : 'text-[11px] text-primary'
+      }`}
+    >
+      {!isBubble && <ChatReplyIcon className="h-3.5 w-3.5 shrink-0 text-primary" />}
+      <span className="truncate">Trả lời {senderName}</span>
+    </span>
+  );
 
   if (isDeleted) {
     return (
-      <div className="flex min-w-0 flex-col">
-        <span className="max-w-full truncate text-[11px] font-semibold text-muted">
+      <div className={`flex min-w-0 max-w-full flex-col gap-1 ${alignClass}`}>
+        <span
+          className={`max-w-full truncate font-semibold text-foreground/65 ${
+            isBubble ? 'text-xs' : 'text-[11px]'
+          }`}
+        >
           Trả lời {senderName}
         </span>
-        <span className="max-w-full truncate text-[11px] italic text-muted">
+        <span
+          className={`max-w-full truncate italic text-foreground/65 ${
+            isBubble ? 'text-sm leading-relaxed' : 'text-xs'
+          }`}
+        >
           Tin nhắn không còn khả dụng
         </span>
       </div>
     );
   }
 
-  // 1. Hình ảnh: phóng to rõ ràng, không hiển thị text thừa "Đã gửi một hình ảnh"
+  // 1. Hình ảnh: tiêu đề "Trả lời [tên]" ở phía trên, hình ảnh phóng to rõ ràng ở phía dưới
   if (type === 'IMAGE' && primaryAtt?.url) {
     return (
-      <div
-        className={`flex items-center gap-2.5 min-w-0 ${
-          isBubble && isOutgoing ? 'flex-row-reverse text-right' : 'text-left'
-        }`}
-      >
+      <div className={`flex min-w-0 max-w-full flex-col gap-1.5 ${alignClass}`}>
+        {headerLabel}
         <div
           className={`relative shrink-0 overflow-hidden rounded-xl border border-border bg-background ${
-            isBubble ? 'h-16 w-16 sm:h-20 sm:w-20' : 'h-14 w-14'
+            isBubble ? 'h-32 w-32 sm:h-40 sm:w-40' : 'h-16 w-16'
           }`}
         >
           <AppImage
@@ -75,31 +97,23 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
             className="h-full w-full object-cover rounded-none"
           />
           {attachments.length > 1 && (
-            <span className="absolute bottom-1 right-1 rounded bg-foreground/75 px-1.5 py-0.5 text-[10px] font-semibold text-card">
+            <span className="absolute bottom-1.5 right-1.5 rounded-md bg-foreground/75 px-1.5 py-0.5 text-[11px] font-semibold text-card tabular-nums">
               +{attachments.length - 1}
             </span>
           )}
-        </div>
-        <div className="min-w-0">
-          <span className="block max-w-full truncate text-[11px] font-semibold text-primary">
-            Trả lời {senderName}
-          </span>
         </div>
       </div>
     );
   }
 
-  // 2. Video: phóng to khung video tạm dừng kèm nút Play, không hiển thị text thừa "Đã gửi một video"
+  // 2. Video: tiêu đề "Trả lời [tên]" ở phía trên, khung video phóng to ở phía dưới
   if (type === 'VIDEO' && primaryAtt?.url) {
     return (
-      <div
-        className={`flex items-center gap-2.5 min-w-0 ${
-          isBubble && isOutgoing ? 'flex-row-reverse text-right' : 'text-left'
-        }`}
-      >
+      <div className={`flex min-w-0 max-w-full flex-col gap-1.5 ${alignClass}`}>
+        {headerLabel}
         <div
           className={`relative shrink-0 overflow-hidden rounded-xl border border-border bg-foreground/10 ${
-            isBubble ? 'h-16 w-24 sm:h-20 sm:w-28' : 'h-14 w-20'
+            isBubble ? 'h-32 w-48 sm:h-36 sm:w-56' : 'h-16 w-28'
           }`}
         >
           <video
@@ -109,73 +123,126 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
             preload="metadata"
             className="h-full w-full object-cover pointer-events-none"
           />
-          <span className="absolute inset-0 flex items-center justify-center bg-foreground/30 text-card">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-foreground/65">
-              <ChatPlayIcon className="h-3.5 w-3.5 translate-x-0.5" />
+          <span className="absolute inset-0 flex items-center justify-center bg-foreground/25 text-card">
+            <span
+              className={`inline-flex items-center justify-center rounded-full bg-foreground/65 shadow-sm ${
+                isBubble ? 'h-9 w-9' : 'h-7 w-7'
+              }`}
+            >
+              <ChatPlayIcon
+                className={`${isBubble ? 'h-4 w-4' : 'h-3.5 w-3.5'} translate-x-0.5`}
+              />
             </span>
           </span>
           {attachments.length > 1 && (
-            <span className="absolute bottom-1 right-1 rounded bg-foreground/75 px-1.5 py-0.5 text-[10px] font-semibold text-card">
+            <span className="absolute bottom-1.5 right-1.5 rounded-md bg-foreground/75 px-1.5 py-0.5 text-[11px] font-semibold text-card tabular-nums">
               +{attachments.length - 1}
             </span>
           )}
         </div>
-        <div className="min-w-0">
-          <span className="block max-w-full truncate text-[11px] font-semibold text-primary">
-            Trả lời {senderName}
+      </div>
+    );
+  }
+
+  // 3. Âm thanh: tiêu đề "Trả lời [tên]" ở phía trên, khối sóng âm phóng to rõ nét ở phía dưới
+  if (type === 'AUDIO' && primaryAtt) {
+    return (
+      <div className={`flex min-w-0 max-w-full flex-col gap-1.5 ${alignClass}`}>
+        {headerLabel}
+        <div
+          className={`inline-flex items-center rounded-xl border ${
+            isBubble
+              ? 'gap-3 border-foreground/15 bg-card/75 px-4 py-2.5 text-primary-active'
+              : 'gap-2 border-border bg-background px-3 py-1.5 text-primary'
+          }`}
+        >
+          <ChatAudioWaveIcon className={isBubble ? 'h-5 w-5 shrink-0' : 'h-4 w-4 shrink-0'} />
+          {isBubble && (
+            <span
+              aria-hidden="true"
+              className="flex h-5 items-center gap-0.5"
+            >
+              {STATIC_WAVE_BARS.map((heightPct, idx) => (
+                <span
+                  key={idx}
+                  style={{ height: `${heightPct}%` }}
+                  className="w-0.5 rounded-full bg-primary/55"
+                />
+              ))}
+            </span>
+          )}
+          <span
+            className={`font-semibold tabular-nums text-foreground ${
+              isBubble ? 'text-sm' : 'text-xs'
+            }`}
+          >
+            {formatAudioDuration(primaryAtt.duration)}
           </span>
         </div>
       </div>
     );
   }
 
-  // 3. Âm thanh: hiển thị khối sóng âm phóng rõ + thời lượng, không hiển thị "Đã gửi một tin nhắn thoại"
-  if (type === 'AUDIO' && primaryAtt) {
-    return (
-      <div
-        className={`flex flex-col gap-1 min-w-0 ${
-          isBubble && isOutgoing ? 'items-end text-right' : 'items-start text-left'
-        }`}
-      >
-        <span className="max-w-full truncate text-[11px] font-semibold text-primary">
-          Trả lời {senderName}
-        </span>
-        <span
-          className={`inline-flex items-center gap-2 rounded-xl border border-border bg-background text-primary ${
-            isBubble ? 'px-3 py-2' : 'px-2.5 py-1.5'
-          }`}
-        >
-          <ChatAudioWaveIcon className={isBubble ? 'h-4 w-4' : 'h-3.5 w-3.5'} />
-          <span className="text-xs font-semibold tabular-nums text-foreground">
-            {formatAudioDuration(primaryAtt.duration)}
-          </span>
-        </span>
-      </div>
-    );
-  }
-
-  // 4. Bài viết: hiển thị chính thông tin bài viết được trả lời, không hiển thị "Đã chia sẻ một bài viết"
+  // 4. Bài viết: tiêu đề "Trả lời [tên]" ở phía trên, thẻ xem trước bài viết ở phía dưới
   if (type === 'POST') {
-    const postThumb = sharedPost?.media?.[0];
+    const postThumb = sharedPost?.media?.find((item) => item.type !== 'AUDIO') ?? null;
     const postAuthorName = sharedPost?.author?.fullName || 'Bài viết Lyora';
     const postText = sharedPost?.content?.trim() || '';
 
     return (
-      <div
-        className={`flex flex-col gap-1 min-w-0 max-w-full ${
-          isBubble && isOutgoing ? 'items-end text-right' : 'items-start text-left'
-        }`}
-      >
-        <span className="max-w-full truncate text-[11px] font-semibold text-primary">
-          Trả lời {senderName}
-        </span>
+      <div className={`flex min-w-0 max-w-full flex-col gap-1.5 ${alignClass}`}>
+        {headerLabel}
         {!sharedPost || sharedPost.isUnavailable ? (
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background/80 px-2.5 py-1.5 text-[11px] italic text-muted">
-            <ChatPostLinkIcon className="h-3.5 w-3.5 shrink-0" />
+          <div
+            className={`inline-flex items-center gap-2 rounded-xl border border-border bg-background/80 italic text-muted ${
+              isBubble ? 'px-3 py-2 text-sm' : 'px-2.5 py-1.5 text-xs'
+            }`}
+          >
+            <ChatPostLinkIcon className="h-4 w-4 shrink-0" />
             <span>Bài viết không còn khả dụng</span>
           </div>
+        ) : isBubble ? (
+          <div className="w-[240px] sm:w-[280px] max-w-full overflow-hidden rounded-xl border border-foreground/15 bg-card/85 text-left">
+            {postThumb?.url && (
+              <div className="relative h-28 w-full overflow-hidden border-b border-border/70 bg-card">
+                {postThumb.type === 'VIDEO' ? (
+                  <>
+                    <video
+                      src={postThumb.url}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="h-full w-full object-cover pointer-events-none"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center bg-foreground/25 text-card">
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-foreground/65">
+                        <ChatPlayIcon className="h-4 w-4 translate-x-0.5" />
+                      </span>
+                    </span>
+                  </>
+                ) : (
+                  <AppImage
+                    src={postThumb.url}
+                    alt={`Bài viết của ${postAuthorName}`}
+                    className="h-full w-full object-cover rounded-none"
+                  />
+                )}
+              </div>
+            )}
+            <div className="space-y-1 p-2.5">
+              <p className="inline-flex max-w-full items-center gap-1.5 text-xs font-semibold text-foreground">
+                <ChatPostLinkIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="truncate">{postAuthorName}</span>
+              </p>
+              {postText && (
+                <p className="line-clamp-2 whitespace-pre-line break-words text-sm leading-snug text-foreground/85">
+                  {postText}
+                </p>
+              )}
+            </div>
+          </div>
         ) : (
-          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-background/90 p-2 max-w-[260px] sm:max-w-[300px] text-left">
+          <div className="flex max-w-[280px] items-center gap-2.5 rounded-xl border border-border bg-background/90 p-2 text-left">
             {postThumb?.url ? (
               <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-border bg-card">
                 {postThumb.type === 'VIDEO' ? (
@@ -205,11 +272,11 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[11px] font-semibold text-foreground">
+              <p className="truncate text-xs font-semibold text-foreground">
                 {postAuthorName}
               </p>
               {postText && (
-                <p className="line-clamp-2 text-[11px] text-muted leading-snug">
+                <p className="line-clamp-1 text-xs text-muted leading-snug">
                   {postText}
                 </p>
               )}
@@ -220,22 +287,21 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
     );
   }
 
-  // 5. Tin nhắn văn bản (hoặc fallback)
+  // 5. Tin nhắn văn bản: tiêu đề "Trả lời [tên]" ở phía trên, nội dung bằng cỡ chữ tin nhắn thường (text-sm) ở phía dưới
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      {!isBubble && (
-        <ChatReplyIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
-      )}
-      <div className="flex min-w-0 flex-col">
-        <span className="max-w-full truncate text-[11px] font-semibold text-primary">
-          Trả lời {senderName}
+    <div className={`flex min-w-0 max-w-full flex-col gap-1 ${alignClass}`}>
+      {headerLabel}
+      {content.trim() && (
+        <span
+          className={`max-w-full break-words whitespace-pre-wrap ${
+            isBubble
+              ? 'line-clamp-3 text-sm leading-relaxed text-foreground/80'
+              : 'truncate text-xs text-muted'
+          }`}
+        >
+          {content.trim()}
         </span>
-        {content.trim() && (
-          <span className="max-w-full truncate text-[11px] text-muted">
-            {content.trim()}
-          </span>
-        )}
-      </div>
+      )}
     </div>
   );
 };

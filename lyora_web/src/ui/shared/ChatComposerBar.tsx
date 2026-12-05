@@ -166,7 +166,7 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
         >
           {/* Banner đang trả lời tin nhắn (hiển thị media/bài viết rõ nét, không text thừa) */}
           {replyingMessage && (
-            <div className="flex items-center justify-between gap-2.5 border-b border-border/60 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2.5 rounded-t-[22px] border-b border-foreground/10 bg-foreground/[0.06] px-3.5 py-2.5">
               <div className="flex min-w-0 flex-1 items-center border-l-2 border-primary pl-2.5">
                 <ChatReplyPreviewBlock
                   senderName={replyingMessage.sender?.fullName ?? 'Người dùng Lyora'}
