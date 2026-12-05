@@ -6,9 +6,10 @@ import {
   type Post,
   type PostVisibility,
 } from '@/features/posts';
-import { CloseIcon, CopyIcon, GlobeIcon, LockIcon, ShareIcon, UsersIcon } from './ClientIcons';
+import { ChatBubbleOutlineIcon, CloseIcon, CopyIcon, GlobeIcon, LockIcon, ShareIcon, UsersIcon } from './ClientIcons';
 import { PostAvatarChip } from './PostCard';
 import { SharedPostEmbedCard } from './SharedPostEmbedCard';
+import { SharePostToFriendsModal } from './SharePostToFriendsModal';
 
 export interface SharePostModalProps {
   post: Post | null;
@@ -43,11 +44,13 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({
   const [content, setContent] = useState('');
   const [visibility, setVisibility] = useState<PostVisibility>('PUBLIC');
   const [formError, setFormError] = useState<string | null>(null);
+  const [isFriendsModalOpen, setIsFriendsModalOpen] = useState(false);
 
   useEffect(() => {
     setContent('');
     setVisibility('PUBLIC');
     setFormError(null);
+    setIsFriendsModalOpen(false);
   }, [post?.id]);
 
   if (!post || typeof document === 'undefined') {
@@ -89,21 +92,23 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({
     });
   };
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Chia sẻ bài viết"
-      onClick={() => {
-        if (!isSubmitting) onClose();
-      }}
-      className="fixed inset-0 z-[55] bg-foreground/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4"
-    >
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90vh] rounded-2xl border border-border bg-card shadow-md flex flex-col overflow-hidden"
-      >
+  return (
+    <>
+      {createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chia sẻ bài viết"
+          onClick={() => {
+            if (!isSubmitting) onClose();
+          }}
+          className="fixed inset-0 z-[55] bg-foreground/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4"
+        >
+          <form
+            onSubmit={(e) => void handleSubmit(e)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90vh] rounded-2xl border border-border bg-card shadow-md flex flex-col overflow-hidden"
+          >
         {/* Header */}
         <header className="shrink-0 relative flex items-center justify-center border-b border-border px-12 py-3.5">
           <h2 className="text-base sm:text-lg font-bold text-foreground truncate">
@@ -220,16 +225,28 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({
 
         {/* Footer hành động */}
         <footer className="shrink-0 border-t border-border bg-background/40 px-4 py-3 sm:px-5 flex flex-wrap items-center justify-between gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isSubmitting}
-            onClick={() => void onCopyLink()}
-            className="gap-1.5 text-xs sm:text-sm"
-          >
-            <CopyIcon className="w-4 h-4" />
-            <span>Sao chép liên kết</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmitting}
+              onClick={() => void onCopyLink()}
+              className="gap-1.5 text-xs sm:text-sm"
+            >
+              <CopyIcon className="w-4 h-4" />
+              <span>Sao chép liên kết</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmitting || isOriginalUnavailable}
+              onClick={() => setIsFriendsModalOpen(true)}
+              className="gap-1.5 text-xs sm:text-sm"
+            >
+              <ChatBubbleOutlineIcon className="w-4 h-4" />
+              <span>Chia sẻ bạn bè</span>
+            </Button>
+          </div>
 
           <div className="flex items-center gap-2 ml-auto">
             <Button
@@ -255,6 +272,19 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({
         </footer>
       </form>
     </div>,
-    document.body,
+        document.body,
+      )}
+      <SharePostToFriendsModal
+        isOpen={isFriendsModalOpen}
+        postId={targetPreview.id}
+        postSummary={targetPreview.content?.trim() || null}
+        isOriginalPrivate={isOriginalPrivate}
+        onBack={() => setIsFriendsModalOpen(false)}
+        onCloseAll={() => {
+          setIsFriendsModalOpen(false);
+          onClose();
+        }}
+      />
+    </>
   );
 };

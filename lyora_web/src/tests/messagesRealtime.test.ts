@@ -34,6 +34,10 @@ import { computeMessageClusterTimestampSet, buildComposerSendPlan } from '@/ui/s
 import type { AdminMessagesController } from '@/ui/admin/messages/admin-messages.controller';
 import type { AdminUsersController } from '@/ui/admin/users/admin-users.controller';
 import type { AdminUserDetailController } from '@/ui/admin/users/admin-user-detail.controller';
+import {
+  buildSharePostMessagePayload,
+  type SharePostToFriendsController,
+} from '@/ui/client/home/share-post-to-friends.controller';
 import type { MessagesController } from '@/ui/client/messages/messages.controller';
 
 describe('Realtime Messaging Layer & Contracts', () => {
@@ -701,6 +705,47 @@ describe('Realtime Messaging Layer & Contracts', () => {
       expect(adminList?.items[0].id).toBe('real-admin-conv-2');
       expect(adminList?.items[0].lastMessage).toEqual(optimisticLastMessage);
       expect(adminList?.meta.totalItems).toBe(1);
+    });
+  });
+
+  describe('SharePostToFriends payload & controller contract', () => {
+    it('buildSharePostMessagePayload dựng đúng payload gửi tin nhắn đính kèm bài viết chuẩn realtime', () => {
+      const payload = buildSharePostMessagePayload(
+        'conv-direct-9',
+        sampleUuid,
+        'cid-share-9',
+      );
+      expect(payload).toEqual({
+        scope: 'SOCIAL',
+        conversationId: 'conv-direct-9',
+        type: 'POST',
+        sharedPostId: sampleUuid,
+        sharedPostUrl: `/post/${sampleUuid}`,
+        clientMessageId: 'cid-share-9',
+      });
+    });
+
+    it('SharePostToFriendsController exposes required fields and handlers', () => {
+      type ExpectedShareFriendsKeys =
+        | 'friends'
+        | 'searchQuery'
+        | 'setSearchQuery'
+        | 'sendingFriendIds'
+        | 'sentFriendIds'
+        | 'isLoading'
+        | 'isError'
+        | 'hasNextPage'
+        | 'isFetchingNextPage'
+        | 'handleLoadMore'
+        | 'handleRetry'
+        | 'handleSendToFriend';
+
+      type HasKey<T, K extends string> = [K] extends [keyof T] ? true : false;
+      const isContractValid: HasKey<
+        SharePostToFriendsController,
+        ExpectedShareFriendsKeys
+      > = true;
+      expect(isContractValid).toBe(true);
     });
   });
 });
