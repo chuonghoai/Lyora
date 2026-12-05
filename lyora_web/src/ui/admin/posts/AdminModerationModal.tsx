@@ -2,6 +2,10 @@ import React from 'react';
 import { Button, formatDateTime } from '@/core';
 import { MODERATION_REASON_PRESETS } from '@/features/posts';
 import { CloseIcon } from '../components/AdminIcons';
+import {
+  formatAdminPostSummary,
+  resolveEffectiveSharedPost,
+} from '../components/AdminSharedPostCard';
 import type { AdminPostsController } from './admin-posts.controller';
 import { AdminDialog } from './AdminDialog';
 
@@ -64,17 +68,27 @@ export const AdminModerationModal: React.FC<AdminModerationModalProps> = ({
           className="flex-1 overflow-y-auto p-6 space-y-4"
         >
           {/* Quoted Post Excerpt Context */}
-          {target && (
-            <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
-                <span className="font-mono">#{target.id.slice(0, 8)}</span>
-                <span>{formatDateTime(target.createdAt)}</span>
+          {target && (() => {
+            const targetSharedPost = resolveEffectiveSharedPost(target);
+            return (
+              <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+                  <span className="font-mono">#{target.id.slice(0, 8)}</span>
+                  <span>{formatDateTime(target.createdAt)}</span>
+                </div>
+                <p className="text-xs text-foreground line-clamp-2 break-words">
+                  {formatAdminPostSummary(target)}
+                </p>
+                {targetSharedPost && (
+                  <p className="border-l-2 border-secondary-strong pl-2 text-[11px] text-muted line-clamp-1">
+                    {targetSharedPost.isUnavailable
+                      ? 'Bài viết gốc hiện không khả dụng'
+                      : `Bài gốc (${targetSharedPost.author?.fullName || 'Người dùng Lyora'}): ${targetSharedPost.content?.trim() || '(Đính kèm phương tiện)'}`}
+                  </p>
+                )}
               </div>
-              <p className="text-xs text-foreground line-clamp-2 break-words">
-                {target.content.trim() || '(Bài viết chỉ đính kèm phương tiện)'}
-              </p>
-            </div>
-          )}
+            );
+          })()}
 
           <p className="text-xs text-muted leading-relaxed">
             {isHideMode

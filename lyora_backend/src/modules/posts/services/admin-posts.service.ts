@@ -47,7 +47,10 @@ import {
   PaginatedAdminPostAppeals,
   PaginatedAdminPosts,
 } from '../interfaces/admin-post.interface';
-import { PostAppealSummaryResponse } from '../interfaces/post-response.interface';
+import {
+  PostAppealSummaryResponse,
+  SharedPostPreviewResponse,
+} from '../interfaces/post-response.interface';
 
 interface RawPostStatisticsRow {
   totalPosts?: string | number;
@@ -82,9 +85,11 @@ function createEmptyReactionBreakdown(): Record<PostReactionType, number> {
   };
 }
 
-function summarizePostExcerpt(content: string): string {
+function summarizePostExcerpt(content: string, isSharedPost = false): string {
   const normalized = content.replace(/\s+/g, ' ').trim();
-  if (!normalized) return 'bài viết đính kèm phương tiện';
+  if (!normalized) {
+    return isSharedPost ? 'bài viết chia sẻ' : 'bài viết đính kèm phương tiện';
+  }
   if (normalized.length <= 80) return `"${normalized}"`;
   return `"${normalized.slice(0, 77)}..."`;
 }
@@ -320,7 +325,10 @@ export class AdminPostsService {
     }
 
     if (post.authorId !== adminUser.id) {
-      const excerpt = summarizePostExcerpt(post.content);
+      const excerpt = summarizePostExcerpt(
+        post.content,
+        Boolean(post.sharedPostId),
+      );
       await this.notificationsService.createModerationNotice({
         recipientId: post.authorId,
         actorId: adminUser.id,
@@ -359,7 +367,10 @@ export class AdminPostsService {
     }
 
     if (post.authorId !== adminUser.id) {
-      const excerpt = summarizePostExcerpt(post.content);
+      const excerpt = summarizePostExcerpt(
+        post.content,
+        Boolean(post.sharedPostId),
+      );
       await this.notificationsService.createModerationNotice({
         recipientId: post.authorId,
         actorId: adminUser.id,
@@ -389,7 +400,10 @@ export class AdminPostsService {
     await this.postRepository.save(post);
 
     if (post.authorId !== adminUser.id) {
-      const excerpt = summarizePostExcerpt(post.content);
+      const excerpt = summarizePostExcerpt(
+        post.content,
+        Boolean(post.sharedPostId),
+      );
       await this.notificationsService.createModerationNotice({
         recipientId: post.authorId,
         actorId: adminUser.id,
@@ -428,7 +442,10 @@ export class AdminPostsService {
     await this.postRepository.softDelete(post.id);
 
     if (post.authorId !== adminUser.id) {
-      const excerpt = summarizePostExcerpt(post.content);
+      const excerpt = summarizePostExcerpt(
+        post.content,
+        Boolean(post.sharedPostId),
+      );
       const reasonSuffix = dto?.reason?.trim()
         ? ` Lý do: ${dto.reason.trim()}`
         : '';
@@ -582,9 +599,14 @@ export class AdminPostsService {
     const totalItems = filteredGroups.length;
     const offset = (page - 1) * limit;
     const pagedGroups = filteredGroups.slice(offset, offset + limit);
+    const sharedPostMap = await this.loadSharedPostMap(
+      pagedGroups.map((group) => group[0]?.post),
+    );
 
     return {
-      items: pagedGroups.map((group) => this.mapAppealItem(group[0], group)),
+      items: pagedGroups.map((group) =>
+        this.mapAppealItem(group[0], group, sharedPostMap),
+      ),
       meta: new PaginationMetaDto(page, limit, totalItems),
     };
   }
@@ -688,6 +710,7 @@ export class AdminPostsService {
     if (appeal.appellantId !== adminUser.id) {
       const excerpt = summarizePostExcerpt(
         post?.content ?? appeal.post?.content ?? '',
+        Boolean(post?.sharedPostId ?? appeal.post?.sharedPostId),
       );
       await this.notificationsService.createModerationNotice({
         recipientId: appeal.appellantId,
@@ -707,7 +730,8 @@ export class AdminPostsService {
         order: { createdAt: 'DESC', id: 'DESC' },
       }),
     ]);
-    return this.mapAppealItem(updated, postAppeals);
+    const sharedPostMap = await this.loadSharedPostMap([updated.post]);
+    return this.mapAppealItem(updated, postAppeals, sharedPostMap);
   }
 
   async rejectAppeal(
@@ -731,7 +755,10 @@ export class AdminPostsService {
     await this.postAppealRepository!.save(appeal);
 
     if (appeal.appellantId !== adminUser.id) {
-      const excerpt = summarizePostExcerpt(appeal.post?.content ?? '');
+      const excerpt = summarizePostExcerpt(
+        appeal.post?.content ?? '',
+        Boolean(appeal.post?.sharedPostId),
+      );
       await this.notificationsService.createModerationNotice({
         recipientId: appeal.appellantId,
         actorId: adminUser.id,
@@ -750,7 +777,8 @@ export class AdminPostsService {
         order: { createdAt: 'DESC', id: 'DESC' },
       }),
     ]);
-    return this.mapAppealItem(updated, postAppeals);
+    const sharedPostMap = await this.loadSharedPostMap([updated.post]);
+    return this.mapAppealItem(updated, postAppeals, sharedPostMap);
   }
 
   private async getAppealOrThrow(appealId: string): Promise<PostAppeal> {
@@ -788,9 +816,11 @@ export class AdminPostsService {
   private mapAppealItem(
     appeal: PostAppeal,
     postAppeals?: PostAppeal[],
+    sharedPostMap?: Map<string, SharedPostPreviewResponse>,
   ): AdminPostAppealItemResponse {
     const group =
       postAppeals && postAppeals.length > 0 ? postAppeals : [appeal];
+    const sharedPostId = appeal.post?.sharedPostId ?? null;
 
     return {
       id: appeal.id,
@@ -800,6 +830,13 @@ export class AdminPostsService {
         content: appeal.post?.content ?? '',
         visibility: appeal.post?.visibility ?? PostVisibility.PUBLIC,
         media: appeal.post?.media ?? [],
+        sharedPostId,
+        sharedPost: sharedPostId
+          ? (sharedPostMap?.get(sharedPostId) ?? {
+              id: sharedPostId,
+              isUnavailable: true,
+            })
+          : null,
         moderationStatus:
           appeal.post?.moderationStatus ?? PostModerationStatus.HIDDEN,
         moderationReason: appeal.post?.moderationReason ?? null,
@@ -850,6 +887,51 @@ export class AdminPostsService {
     return post;
   }
 
+  private async loadSharedPostMap(
+    posts: Array<Post | null | undefined>,
+  ): Promise<Map<string, SharedPostPreviewResponse>> {
+    const sharedPostIds = [
+      ...new Set(
+        posts
+          .map((post) => post?.sharedPostId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    const sharedPostMap = new Map<string, SharedPostPreviewResponse>();
+    if (
+      sharedPostIds.length === 0 ||
+      typeof this.postRepository.find !== 'function'
+    ) {
+      return sharedPostMap;
+    }
+
+    const loadedSharedPosts = await this.postRepository.find({
+      where: { id: In(sharedPostIds) },
+    });
+
+    for (const orig of loadedSharedPosts) {
+      sharedPostMap.set(orig.id, {
+        id: orig.id,
+        isUnavailable: false,
+        author: {
+          id: orig.author?.id ?? orig.authorId,
+          fullName: orig.author?.fullName ?? 'Người dùng Lyora',
+          email: orig.author?.email,
+          avatarUrl: orig.author?.avatarUrl ?? null,
+          avatarViolation: buildAvatarViolation(orig.author),
+        },
+        content: orig.content,
+        visibility: orig.visibility,
+        media: orig.media ?? [],
+        moderationStatus: orig.moderationStatus ?? PostModerationStatus.ACTIVE,
+        createdAt: orig.createdAt.toISOString(),
+      });
+    }
+
+    return sharedPostMap;
+  }
+
   private async mapToAdminItems(
     posts: Post[],
   ): Promise<AdminPostItemResponse[]> {
@@ -864,7 +946,7 @@ export class AdminPostsService {
       ),
     ];
 
-    const [reactions, comments, moderators] = await Promise.all([
+    const [reactions, comments, moderators, sharedPostMap] = await Promise.all([
       this.postReactionRepository.find({
         select: { id: true, postId: true },
         where: { postId: In(postIds) },
@@ -879,6 +961,7 @@ export class AdminPostsService {
             where: { id: In(moderatorIds) },
           })
         : Promise.resolve([]),
+      this.loadSharedPostMap(posts),
     ]);
 
     const reactionCountMap = new Map<string, number>();
@@ -920,6 +1003,13 @@ export class AdminPostsService {
       visibility: post.visibility,
       media: post.media ?? [],
       taggedUserIds: post.taggedUserIds ?? [],
+      sharedPostId: post.sharedPostId ?? null,
+      sharedPost: post.sharedPostId
+        ? (sharedPostMap.get(post.sharedPostId) ?? {
+            id: post.sharedPostId,
+            isUnavailable: true,
+          })
+        : null,
       moderationStatus: post.moderationStatus ?? PostModerationStatus.ACTIVE,
       moderationReason: post.moderationReason ?? null,
       moderatedAt: post.moderatedAt ? post.moderatedAt.toISOString() : null,

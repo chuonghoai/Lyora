@@ -6,6 +6,10 @@ import {
   type ApiError,
 } from '@/core';
 import {
+  formatAdminPostSummary,
+  resolveEffectiveSharedPost,
+} from '@/ui/admin/components/AdminSharedPostCard';
+import {
   applyOptimisticCommentReactionToCache,
   applyOptimisticPostReactionToCache,
   applyOptimisticReaction,
@@ -1171,5 +1175,41 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       taggedUserIds: [],
     });
     expect(updated.visibility).toBe('FRIENDS');
+  });
+
+  it('resolves and summarizes shared posts cleanly for Admin views even with empty caption', () => {
+    const withShared = {
+      content: '   ',
+      media: [],
+      sharedPostId: 'orig-1',
+      sharedPost: {
+        id: 'orig-1',
+        isUnavailable: false,
+        author: { id: 'u-2', fullName: 'Trần Minh Khôi' },
+        content: 'Nội dung gốc',
+        visibility: 'PUBLIC' as const,
+        media: [],
+      },
+    };
+    expect(resolveEffectiveSharedPost(withShared)).toEqual(
+      withShared.sharedPost,
+    );
+    expect(formatAdminPostSummary(withShared)).toBe(
+      'Đã chia sẻ bài viết của Trần Minh Khôi',
+    );
+
+    const orphanedShare = {
+      content: '',
+      media: [],
+      sharedPostId: 'orig-deleted',
+      sharedPost: null,
+    };
+    expect(resolveEffectiveSharedPost(orphanedShare)).toEqual({
+      id: 'orig-deleted',
+      isUnavailable: true,
+    });
+    expect(formatAdminPostSummary(orphanedShare)).toBe(
+      'Chia sẻ bài viết gốc (hiện không khả dụng)',
+    );
   });
 });

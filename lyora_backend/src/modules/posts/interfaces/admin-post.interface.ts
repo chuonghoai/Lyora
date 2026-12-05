@@ -11,6 +11,7 @@ import { PostMediaItem } from './post-media.interface';
 import type {
   PostAppealSummaryResponse,
   PostViolationFlagResponse,
+  SharedPostPreviewResponse,
 } from './post-response.interface';
 
 export interface AdminPostStatistics {
@@ -55,6 +56,8 @@ export interface AdminPostItemResponse {
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds: string[];
+  sharedPostId?: string | null;
+  sharedPost?: SharedPostPreviewResponse | null;
   moderationStatus: PostModerationStatus;
   moderationReason: string | null;
   moderatedAt: string | null;
@@ -85,6 +88,8 @@ export interface AdminPostAppealItemResponse {
     content: string;
     visibility: PostVisibility;
     media: PostMediaItem[];
+    sharedPostId?: string | null;
+    sharedPost?: SharedPostPreviewResponse | null;
     moderationStatus: PostModerationStatus;
     moderationReason: string | null;
     moderatedAt: string | null;

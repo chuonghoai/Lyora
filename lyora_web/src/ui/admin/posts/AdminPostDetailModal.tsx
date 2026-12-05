@@ -5,9 +5,14 @@ import {
   CloseIcon,
   EyeOffIcon,
   RotateCcwIcon,
+  ShareIcon,
   TrashIcon,
   ZoomInIcon,
 } from '../components/AdminIcons';
+import {
+  AdminSharedPostCard,
+  resolveEffectiveSharedPost,
+} from '../components/AdminSharedPostCard';
 import type { AdminPostsController } from './admin-posts.controller';
 import { AdminDialog } from './AdminDialog';
 
@@ -112,6 +117,12 @@ export const AdminPostDetailModal: React.FC<AdminPostDetailModalProps> = ({
                           Quản trị
                         </span>
                       )}
+                      {(post.sharedPost || post.sharedPostId) && (
+                        <span className="inline-flex items-center gap-1 rounded border border-secondary-strong bg-secondary/70 px-1.5 py-0.5 text-[11px] font-medium text-primary-active">
+                          <ShareIcon className="w-3 h-3" />
+                          <span>Chia sẻ bài viết</span>
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-muted truncate">
                       {post.author.email} · {formatDateTime(post.createdAt)} ·{' '}
@@ -158,100 +169,122 @@ export const AdminPostDetailModal: React.FC<AdminPostDetailModalProps> = ({
                 </div>
               )}
 
-              {/* Content */}
-              <div className="rounded-xl border border-border bg-background/50 p-4 space-y-3">
-                {post.content.trim() ? (
-                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
-                    {post.content}
-                  </p>
-                ) : (
-                  <p className="text-sm italic text-muted">
-                    Bài viết không có nội dung văn bản.
-                  </p>
-                )}
+              {/* Content & Embedded Shared Post */}
+              {(() => {
+                const effectiveSharedPost = resolveEffectiveSharedPost(post);
+                const hasText = post.content.trim().length > 0;
+                const hasMedia = post.media.length > 0;
 
-                {post.media.length > 0 && (() => {
-                  const visualMedia = post.media.filter(
-                    (m) => m.type === 'IMAGE' || m.type === 'VIDEO',
-                  );
+                return (
+                  <div className="rounded-xl border border-border bg-background/50 p-4 space-y-3">
+                    {hasText ? (
+                      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
+                        {post.content}
+                      </p>
+                    ) : !effectiveSharedPost ? (
+                      <p className="text-sm italic text-muted">
+                        Bài viết không có nội dung văn bản.
+                      </p>
+                    ) : (
+                      <p className="text-xs italic text-muted">
+                        Người dùng đã chia sẻ lại bài viết gốc dưới đây (không kèm lời bình):
+                      </p>
+                    )}
 
-                  return (
-                    <div
-                      className={`grid gap-2.5 pt-1 ${
-                        post.media.length === 1
-                          ? 'grid-cols-1'
-                          : 'grid-cols-1 sm:grid-cols-2'
-                      }`}
-                    >
-                      {post.media.map((item, idx) => {
-                        const visualIndex = visualMedia.indexOf(item);
+                    {hasMedia && (() => {
+                      const visualMedia = post.media.filter(
+                        (m) => m.type === 'IMAGE' || m.type === 'VIDEO',
+                      );
 
-                        return (
-                          <div
-                            key={item.id ?? `${item.url}-${idx}`}
-                            className={`rounded-lg border border-border bg-card overflow-hidden ${
-                              item.type === 'AUDIO' && post.media.length > 1
-                                ? 'sm:col-span-2'
-                                : ''
-                            }`}
-                          >
-                            {item.type === 'IMAGE' ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  controller.handleOpenLightbox(
-                                    visualMedia,
-                                    visualIndex >= 0 ? visualIndex : 0,
-                                  )
-                                }
-                                title="Nhấn để phóng to ảnh ngay trong trang"
-                                className="group relative block w-full bg-background/60 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
-                              >
-                                <AppImage
-                                  src={item.url}
-                                  alt={item.alt || `Ảnh đính kèm ${idx + 1}`}
-                                  objectFit="contain"
-                                  className={`w-full h-auto rounded-none ${
-                                    post.media.length === 1
-                                      ? 'max-h-[70dvh]'
-                                      : 'max-h-[400px]'
-                                  }`}
-                                />
-                                <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full border border-border bg-card/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-xs opacity-90 group-hover:opacity-100 transition-opacity">
-                                  <ZoomInIcon className="w-3.5 h-3.5 text-primary" />
-                                  <span>Phóng to</span>
-                                </span>
-                              </button>
-                            ) : item.type === 'VIDEO' ? (
-                              <video
-                                src={item.url}
-                                controls
-                                playsInline
-                                className={`w-full h-auto object-contain bg-foreground ${
-                                  post.media.length === 1
-                                    ? 'max-h-[70dvh]'
-                                    : 'max-h-[400px]'
+                      return (
+                        <div
+                          className={`grid gap-2.5 pt-1 ${
+                            post.media.length === 1
+                              ? 'grid-cols-1'
+                              : 'grid-cols-1 sm:grid-cols-2'
+                          }`}
+                        >
+                          {post.media.map((item, idx) => {
+                            const visualIndex = visualMedia.indexOf(item);
+
+                            return (
+                              <div
+                                key={item.id ?? `${item.url}-${idx}`}
+                                className={`rounded-lg border border-border bg-card overflow-hidden ${
+                                  item.type === 'AUDIO' && post.media.length > 1
+                                    ? 'sm:col-span-2'
+                                    : ''
                                 }`}
-                              />
-                            ) : (
-                              <div className="p-3 space-y-1">
-                                <p className="text-xs font-medium text-muted">
-                                  Bản ghi âm đính kèm
-                                </p>
-                                <audio
-                                  src={item.url}
-                                  controls
-                                  className="w-full"
-                                />
+                              >
+                                {item.type === 'IMAGE' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      controller.handleOpenLightbox(
+                                        visualMedia,
+                                        visualIndex >= 0 ? visualIndex : 0,
+                                      )
+                                    }
+                                    title="Nhấn để phóng to ảnh ngay trong trang"
+                                    className="group relative block w-full bg-background/60 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
+                                  >
+                                    <AppImage
+                                      src={item.url}
+                                      alt={item.alt || `Ảnh đính kèm ${idx + 1}`}
+                                      objectFit="contain"
+                                      className={`w-full h-auto rounded-none ${
+                                        post.media.length === 1
+                                          ? 'max-h-[70dvh]'
+                                          : 'max-h-[400px]'
+                                      }`}
+                                    />
+                                    <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full border border-border bg-card/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-xs opacity-90 group-hover:opacity-100 transition-opacity">
+                                      <ZoomInIcon className="w-3.5 h-3.5 text-primary" />
+                                      <span>Phóng to</span>
+                                    </span>
+                                  </button>
+                                ) : item.type === 'VIDEO' ? (
+                                  <video
+                                    src={item.url}
+                                    controls
+                                    playsInline
+                                    className={`w-full h-auto object-contain bg-foreground ${
+                                      post.media.length === 1
+                                        ? 'max-h-[70dvh]'
+                                        : 'max-h-[400px]'
+                                    }`}
+                                  />
+                                ) : (
+                                  <div className="p-3 space-y-1">
+                                    <p className="text-xs font-medium text-muted">
+                                      Bản ghi âm đính kèm
+                                    </p>
+                                    <audio
+                                      src={item.url}
+                                      controls
+                                      className="w-full"
+                                    />
+                                  </div>
+                                )}
                               </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
-              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+
+                    {effectiveSharedPost && (
+                      <AdminSharedPostCard
+                        sharedPost={effectiveSharedPost}
+                        onOpenOriginalPost={(origId) =>
+                          controller.handleOpenDetail(origId)
+                        }
+                        onOpenLightbox={controller.handleOpenLightbox}
+                      />
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Reaction Summary */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs">

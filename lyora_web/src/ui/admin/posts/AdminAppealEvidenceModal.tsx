@@ -2,6 +2,7 @@ import React from 'react';
 import { Button, formatDateTime } from '@/core';
 import type { AdminPostAppealItem } from '@/features/posts';
 import { CloseIcon } from '../components/AdminIcons';
+import { formatAdminPostSummary } from '../components/AdminSharedPostCard';
 import { AdminDialog } from './AdminDialog';
 
 export interface AdminAppealEvidenceModalProps {
@@ -74,7 +75,7 @@ export const AdminAppealEvidenceModal: React.FC<
                   <span>{formatDateTime(appeal.post.createdAt)}</span>
                 </div>
                 <p className="text-xs text-foreground line-clamp-2 break-words">
-                  {appeal.post.content.trim() || '(Bài viết chỉ đính kèm phương tiện)'}
+                  {formatAdminPostSummary(appeal.post)}
                 </p>
                 {appeal.post.moderationReason && (
                   <p className="text-xs text-warning pt-1 border-t border-border/70">

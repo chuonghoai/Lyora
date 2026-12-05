@@ -56,6 +56,7 @@ export interface SharedPostPreviewResponse {
   content?: string;
   visibility?: PostVisibility;
   media?: PostMediaItem[];
+  moderationStatus?: PostModerationStatus;
   createdAt?: string;
 }
 

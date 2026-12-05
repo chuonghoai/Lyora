@@ -56,12 +56,14 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
   }
 
   function setupService() {
+    const findPosts = jest.fn().mockResolvedValue([]);
     const findOnePost = jest.fn();
     const savePost = jest.fn();
     const softDeletePost = jest.fn().mockResolvedValue(undefined);
     const createPostQb = jest.fn();
 
     const postRepo = {
+      find: findPosts,
       findOne: findOnePost,
       save: savePost,
       softDelete: softDeletePost,
@@ -146,6 +148,7 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
 
     return {
       service,
+      findPosts,
       findOnePost,
       savePost,
       softDeletePost,
@@ -633,5 +636,85 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
 
     const unflagged = await service.unflagPostViolation(adminUser, postId);
     expect(unflagged.violationFlag).toBeNull();
+  });
+
+  it('embeds sharedPost preview for shared posts in findAllPaginated and findOneDetail, and marks deleted originals unavailable', async () => {
+    const { service, findPosts, findOnePost, createPostQb } = setupService();
+    const originalPostId = '12121212-1212-4121-8121-121212121212';
+    const missingOriginalId = '34343434-3434-4343-8343-343434343434';
+
+    const originalPost: Post = {
+      ...createFixture(memberId),
+      id: originalPostId,
+      content: 'Nội dung bài viết gốc được chia sẻ',
+      visibility: PostVisibility.FRIENDS,
+      moderationStatus: PostModerationStatus.HIDDEN,
+      media: [
+        {
+          id: 'm1',
+          url: 'https://cdn.lyora.vn/orig.jpg',
+          type: 'IMAGE',
+        },
+      ],
+    };
+
+    const sharedRepost: Post = {
+      ...createFixture(adminUser.id),
+      id: postId,
+      content: '',
+      media: [],
+      sharedPostId: originalPostId,
+    };
+
+    const orphanedRepost: Post = {
+      ...createFixture(memberId),
+      id: '56565656-5656-4565-8565-565656565656',
+      content: '',
+      media: [],
+      sharedPostId: missingOriginalId,
+    };
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest
+        .fn()
+        .mockResolvedValue([[sharedRepost, orphanedRepost], 2]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+    findPosts.mockResolvedValue([originalPost]);
+
+    const listRes = await service.findAllPaginated({ page: 1, limit: 10 });
+    expect(listRes.items[0]?.sharedPostId).toBe(originalPostId);
+    expect(listRes.items[0]?.sharedPost).toMatchObject({
+      id: originalPostId,
+      isUnavailable: false,
+      content: 'Nội dung bài viết gốc được chia sẻ',
+      visibility: PostVisibility.FRIENDS,
+      moderationStatus: PostModerationStatus.HIDDEN,
+      media: [
+        {
+          id: 'm1',
+          url: 'https://cdn.lyora.vn/orig.jpg',
+          type: 'IMAGE',
+        },
+      ],
+    });
+    expect(listRes.items[1]?.sharedPostId).toBe(missingOriginalId);
+    expect(listRes.items[1]?.sharedPost).toEqual({
+      id: missingOriginalId,
+      isUnavailable: true,
+    });
+
+    findOnePost.mockResolvedValueOnce(sharedRepost);
+    const detailRes = await service.findOneDetail(postId);
+    expect(detailRes.sharedPostId).toBe(originalPostId);
+    expect(detailRes.sharedPost?.isUnavailable).toBe(false);
+    expect(detailRes.sharedPost?.content).toBe(
+      'Nội dung bài viết gốc được chia sẻ',
+    );
   });
 });

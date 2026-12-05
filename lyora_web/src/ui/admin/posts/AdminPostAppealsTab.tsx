@@ -18,6 +18,7 @@ import {
   SupportHeadsetIcon,
 } from '../components/AdminIcons';
 import { AdminPostVisibilityChip } from '../components/AdminPostVisibilityChip';
+import { formatAdminPostSummary } from '../components/AdminSharedPostCard';
 import type { AdminPostsController } from './admin-posts.controller';
 
 const APPEAL_STATUS_FILTERS: {
@@ -342,8 +343,7 @@ export const AdminPostAppealsTab: React.FC<AdminPostAppealsTabProps> = ({
                         Bài viết (#{appeal.postId.slice(0, 8)})
                       </p>
                       <p className="text-foreground line-clamp-2 break-words leading-relaxed">
-                        {appeal.post.content.trim() ||
-                          '(Bài viết chỉ đính kèm phương tiện)'}
+                        {formatAdminPostSummary(appeal.post)}
                       </p>
                       {!isPostRestored ? (
                         <p className="text-warning pt-1 border-t border-border/70">

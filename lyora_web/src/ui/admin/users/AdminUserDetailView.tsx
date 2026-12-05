@@ -32,6 +32,11 @@ import {
 } from '../components/AdminIcons';
 import { AdminPostVisibilityChip } from '../components/AdminPostVisibilityChip';
 import {
+  AdminSharedPostCard,
+  formatAdminPostSummary,
+  resolveEffectiveSharedPost,
+} from '../components/AdminSharedPostCard';
+import {
   AvatarViolationButton,
   CoverViolationButton,
   PostViolationBadge,
@@ -576,6 +581,7 @@ export const AdminUserDetailView: React.FC = () => {
                 const authorInitial = authorName.charAt(0).toUpperCase();
                 const topReactions = getTopReactions(post.reactionBreakdown, 3);
                 const isPostHidden = post.moderationStatus === 'HIDDEN';
+                const effectiveSharedPost = resolveEffectiveSharedPost(post);
 
                 return (
                   <article
@@ -604,6 +610,12 @@ export const AdminUserDetailView: React.FC = () => {
                                 {authorName}
                               </span>
                               <AdminPostVisibilityChip visibility={post.visibility} />
+                              {effectiveSharedPost && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-secondary-strong bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-primary-active whitespace-nowrap">
+                                  <ShareIcon className="w-3 h-3" />
+                                  <span>Chia sẻ bài viết</span>
+                                </span>
+                              )}
                               {isPostHidden && (
                                 <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning whitespace-nowrap">
                                   <EyeOffIcon className="w-3 h-3" />
@@ -619,7 +631,7 @@ export const AdminUserDetailView: React.FC = () => {
                                       subjectName: authorName,
                                       reason: post.violationFlag!.reason,
                                       flaggedAt: post.violationFlag!.flaggedAt,
-                                      postExcerpt: post.content,
+                                      postExcerpt: formatAdminPostSummary(post),
                                     })
                                   }
                                 />
@@ -693,6 +705,16 @@ export const AdminUserDetailView: React.FC = () => {
                             ),
                           )}
                         </div>
+                      )}
+
+                      {effectiveSharedPost && (
+                        <AdminSharedPostCard
+                          sharedPost={effectiveSharedPost}
+                          onOpenOriginalPost={(origId) =>
+                            ctrl.handleOpenPostDetail(origId)
+                          }
+                          compact
+                        />
                       )}
 
                       <footer className="border-t border-border pt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
@@ -865,6 +887,7 @@ export const AdminUserDetailView: React.FC = () => {
         onRetryComments={ctrl.handleRetryDetailComments}
         onLoadMoreComments={ctrl.handleLoadMoreDetailComments}
         onInspectAuthor={ctrl.handleInspectUserProfile}
+        onOpenOriginalPost={ctrl.handleOpenPostDetail}
         onOpenReactionsModal={ctrl.handleOpenReactionsModal}
         onOpenSharesModal={ctrl.handleOpenSharesModal}
         onHidePost={ctrl.handleOpenHidePostModal}
@@ -881,7 +904,7 @@ export const AdminUserDetailView: React.FC = () => {
             subjectName: targetPost.author.fullName?.trim() || displayName,
             reason: targetPost.violationFlag.reason,
             flaggedAt: targetPost.violationFlag.flaggedAt,
-            postExcerpt: targetPost.content,
+            postExcerpt: formatAdminPostSummary(targetPost),
           });
         }}
         onRemovePost={ctrl.handleOpenRemovePostModal}

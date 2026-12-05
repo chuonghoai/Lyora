@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Button, formatDateTime } from '@/core';
 import type { Post, PostAppealSummary } from '@/features/posts';
 import { CloseIcon } from '../components/AdminIcons';
+import { formatAdminPostSummary } from '../components/AdminSharedPostCard';
 
 export interface AdminUserAppealEvidenceTarget {
   post: Post;
@@ -95,7 +96,7 @@ export const AdminUserAppealEvidenceModal: React.FC<
                 <span>{formatDateTime(post.createdAt)}</span>
               </div>
               <p className="text-xs text-foreground line-clamp-2 break-words">
-                {post.content.trim() || '(Bài viết chỉ đính kèm phương tiện)'}
+                {formatAdminPostSummary(post)}
               </p>
               {post.moderationReason && (
                 <p className="text-xs text-warning pt-1 border-t border-border/70">

@@ -16,6 +16,10 @@ import {
   ShareIcon,
 } from '../components/AdminIcons';
 import { AdminPostVisibilityChip } from '../components/AdminPostVisibilityChip';
+import {
+  AdminSharedPostCard,
+  resolveEffectiveSharedPost,
+} from '../components/AdminSharedPostCard';
 import { PostViolationBadge } from '@/ui/shared/ViolationIndicators';
 import { AdminCommentBubbleItem } from './AdminPostCommentsSection';
 import { AdminUserPostActionMenu } from './AdminUserPostActionMenu';
@@ -47,6 +51,7 @@ export interface AdminUserPostDetailModalProps {
   onRetryComments: () => void;
   onLoadMoreComments: () => void;
   onInspectAuthor: (userId: string) => void;
+  onOpenOriginalPost?: (postId: string) => void;
   onOpenReactionsModal: (postId: string) => void;
   onOpenSharesModal: (postId: string) => void;
   onHidePost: (post: Post) => void;
@@ -88,6 +93,7 @@ export const AdminUserPostDetailModal: React.FC<
   onRetryComments,
   onLoadMoreComments,
   onInspectAuthor,
+  onOpenOriginalPost,
   onOpenReactionsModal,
   onOpenSharesModal,
   onHidePost,
@@ -156,6 +162,7 @@ export const AdminUserPostDetailModal: React.FC<
   const authorInitial = authorName.charAt(0).toUpperCase();
   const topReactions = post ? getTopReactions(post.reactionBreakdown, 3) : [];
   const isHidden = post?.moderationStatus === 'HIDDEN';
+  const effectiveSharedPost = post ? resolveEffectiveSharedPost(post) : null;
 
   return createPortal(
     <div
@@ -263,6 +270,12 @@ export const AdminUserPostDetailModal: React.FC<
                         {authorName}
                       </span>
                       <AdminPostVisibilityChip visibility={post.visibility} />
+                      {effectiveSharedPost && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-secondary-strong bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-primary-active">
+                          <ShareIcon className="w-3 h-3" />
+                          <span>Chia sẻ bài viết</span>
+                        </span>
+                      )}
                       {isHidden && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">
                           <EyeOffIcon className="w-3 h-3" />
@@ -343,6 +356,14 @@ export const AdminUserPostDetailModal: React.FC<
                     ),
                   )}
                 </div>
+              )}
+
+              {/* Embedded Shared Post */}
+              {effectiveSharedPost && (
+                <AdminSharedPostCard
+                  sharedPost={effectiveSharedPost}
+                  onOpenOriginalPost={onOpenOriginalPost}
+                />
               )}
 
               {/* Stats Row */}

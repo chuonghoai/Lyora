@@ -9,6 +9,7 @@ import {
   EyeOffIcon,
   RotateCcwIcon,
 } from '../components/AdminIcons';
+import { formatAdminPostSummary } from '../components/AdminSharedPostCard';
 import { AdminDialog } from './AdminDialog';
 
 export interface AdminPostAppealHistoryModalProps {
@@ -179,8 +180,7 @@ export const AdminPostAppealHistoryModal: React.FC<
               </div>
 
               <p className="text-foreground line-clamp-2 break-words leading-relaxed">
-                {appealTarget.post.content.trim() ||
-                  '(Bài viết chỉ đính kèm phương tiện)'}
+                {formatAdminPostSummary(appealTarget.post)}
               </p>
 
               {!isPostRestored && (

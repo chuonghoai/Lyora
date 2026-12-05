@@ -1467,6 +1467,12 @@ export class PostsService {
         content: orig.content,
         visibility: orig.visibility,
         media: orig.media ?? [],
+        ...(isAdmin
+          ? {
+              moderationStatus:
+                orig.moderationStatus ?? PostModerationStatus.ACTIVE,
+            }
+          : {}),
         createdAt: orig.createdAt.toISOString(),
       });
     }

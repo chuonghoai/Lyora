@@ -12,6 +12,7 @@ import {
   type AdminUserDetail,
 } from '@/features/user';
 import { CloseIcon } from '../components/AdminIcons';
+import { formatAdminPostSummary } from '../components/AdminSharedPostCard';
 
 export type AdminUserModerationTarget =
   | { mode: 'HIDE_POST'; post: Post }
@@ -130,9 +131,11 @@ export const AdminUserPostModerationModal: React.FC<
       ? targetUser?.coverUrl
       : null;
 
-  const excerptFallback = isCommentMode
-    ? '(Bình luận chỉ đính kèm phương tiện)'
-    : '(Bài viết chỉ đính kèm phương tiện)';
+  const targetExcerpt = isCommentMode
+    ? target.comment.content.trim() || '(Bình luận chỉ đính kèm phương tiện)'
+    : !isMediaFlagMode
+      ? formatAdminPostSummary(target.post)
+      : '';
 
   return createPortal(
     <div
@@ -201,7 +204,7 @@ export const AdminUserPostModerationModal: React.FC<
                 <span>{formatDateTime(targetItem.createdAt)}</span>
               </div>
               <p className="text-xs text-foreground line-clamp-2 break-words">
-                {targetItem.content.trim() || excerptFallback}
+                {targetExcerpt}
               </p>
             </div>
           ) : null}

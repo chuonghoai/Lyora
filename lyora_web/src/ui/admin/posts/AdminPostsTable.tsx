@@ -6,9 +6,15 @@ import {
   EyeOffIcon,
   ImageIcon,
   RotateCcwIcon,
+  ShareIcon,
   TrashIcon,
 } from '../components/AdminIcons';
 import { AdminPostVisibilityChip } from '../components/AdminPostVisibilityChip';
+import {
+  formatAdminPostSummary,
+  resolveEffectiveSharedPost,
+  summarizeSharedMediaCount,
+} from '../components/AdminSharedPostCard';
 import type { AdminPostsController } from './admin-posts.controller';
 
 export interface AdminPostsTableProps {
@@ -159,9 +165,27 @@ export const AdminPostsTable: React.FC<AdminPostsTableProps> = ({
 
           <tbody>
             {controller.posts.map((post) => {
+              const effectiveSharedPost = resolveEffectiveSharedPost(post);
               const mediaSummary = summarizeMediaLabel(post);
-              const firstVisual = post.media.find((m) => m.type === 'IMAGE');
+              const sharedMediaSummary =
+                effectiveSharedPost && !effectiveSharedPost.isUnavailable
+                  ? summarizeSharedMediaCount(effectiveSharedPost.media)
+                  : null;
+              const firstVisual =
+                post.media.find((m) => m.type === 'IMAGE') ??
+                (effectiveSharedPost && !effectiveSharedPost.isUnavailable
+                  ? effectiveSharedPost.media?.find((m) => m.type === 'IMAGE')
+                  : undefined);
               const isRestoring = controller.restoringPostId === post.id;
+              const summaryText = formatAdminPostSummary(post);
+              const hasOwnText = post.content.trim().length > 0;
+              const sharedPreviewExcerpt =
+                effectiveSharedPost && !effectiveSharedPost.isUnavailable
+                  ? effectiveSharedPost.content?.trim() ||
+                    (sharedMediaSummary
+                      ? `(${sharedMediaSummary})`
+                      : '(Không có nội dung văn bản)')
+                  : null;
 
               return (
                 <tr
@@ -179,6 +203,10 @@ export const AdminPostsTable: React.FC<AdminPostsTableProps> = ({
                           alt={firstVisual.alt || 'Ảnh bài viết'}
                           className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover"
                         />
+                      ) : effectiveSharedPost ? (
+                        <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-secondary-strong bg-secondary/40 text-primary-active">
+                          <ShareIcon className="w-4 h-4" />
+                        </span>
                       ) : mediaSummary ? (
                         <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted">
                           <ImageIcon className="w-4 h-4" />
@@ -191,19 +219,45 @@ export const AdminPostsTable: React.FC<AdminPostsTableProps> = ({
                           onClick={() => controller.handleOpenDetail(post.id)}
                           className="block w-full text-left text-sm font-medium text-foreground hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded"
                         >
-                          <span className="line-clamp-2 break-words">
-                            {post.content.trim() || (
-                              <span className="italic font-normal text-muted">
-                                (Bài viết chỉ đính kèm phương tiện)
-                              </span>
-                            )}
+                          <span
+                            className={`line-clamp-2 break-words ${
+                              !hasOwnText && !effectiveSharedPost
+                                ? 'italic font-normal text-muted'
+                                : ''
+                            }`}
+                          >
+                            {summaryText}
                           </span>
                         </button>
+
+                        {effectiveSharedPost && (
+                          <p className="border-l-2 border-secondary-strong pl-2 text-xs text-muted line-clamp-1">
+                            {effectiveSharedPost.isUnavailable ? (
+                              <span>Bài viết gốc hiện không khả dụng</span>
+                            ) : (
+                              <span>
+                                <strong className="font-medium text-foreground/85">
+                                  Bài gốc ·{' '}
+                                  {effectiveSharedPost.author?.fullName ||
+                                    'Người dùng Lyora'}
+                                  :
+                                </strong>{' '}
+                                {sharedPreviewExcerpt}
+                              </span>
+                            )}
+                          </p>
+                        )}
 
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
                           <span className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] border border-border/80">
                             #{post.id.slice(0, 8)}
                           </span>
+                          {effectiveSharedPost && (
+                            <span className="inline-flex items-center gap-1 rounded bg-secondary/60 px-1.5 py-0.5 text-[11px] font-medium text-primary-active border border-secondary-strong/70">
+                              <ShareIcon className="w-3 h-3" />
+                              <span>Chia sẻ</span>
+                            </span>
+                          )}
                           {mediaSummary && (
                             <span className="inline-flex items-center gap-1 rounded bg-background px-1.5 py-0.5 text-[11px] border border-border/80">
                               <ImageIcon className="w-3 h-3" />

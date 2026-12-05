@@ -52,6 +52,7 @@ export interface SharedPostPreview {
   content?: string;
   visibility?: PostVisibility;
   media?: PostMediaItem[];
+  moderationStatus?: PostModerationStatus;
   createdAt?: string;
 }
 
@@ -304,6 +305,8 @@ export interface AdminPostItem {
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds: string[];
+  sharedPostId?: string | null;
+  sharedPost?: SharedPostPreview | null;
   moderationStatus: PostModerationStatus;
   moderationReason: string | null;
   moderatedAt: string | null;
@@ -365,6 +368,8 @@ export interface AdminPostAppealItem {
     content: string;
     visibility: PostVisibility;
     media: PostMediaItem[];
+    sharedPostId?: string | null;
+    sharedPost?: SharedPostPreview | null;
     moderationStatus: PostModerationStatus;
     moderationReason: string | null;
     moderatedAt: string | null;
