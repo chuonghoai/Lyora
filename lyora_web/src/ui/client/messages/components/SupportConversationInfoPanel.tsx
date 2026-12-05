@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { AppImage, formatDateTime, formatRelativeTime } from '@/core';
 import {
   formatSupportHistoryDetail,
@@ -9,27 +9,23 @@ import {
   getSupportMemberRoleLabel,
   getSupportRequestStatusLabel,
 } from '@/features/support';
+import { ChatSharedMediaSection } from '@/ui/shared/ChatSharedMediaSection';
 import type { MessagesController } from '../messages.controller';
 import {
   ClockIcon,
   CloseIcon,
-  ImageIcon,
   LockIcon,
   SupportHeadsetIcon,
   UsersIcon,
-  VideoIcon,
 } from './ConversationIcons';
 
 export interface SupportConversationInfoPanelProps {
   controller: MessagesController;
 }
 
-type MediaFilter = 'ALL' | 'IMAGE' | 'VIDEO';
-
 export const SupportConversationInfoPanel: React.FC<
   SupportConversationInfoPanelProps
 > = ({ controller }) => {
-  const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const conversation = controller.activeSupportConversation;
 
   if (!conversation) return null;
@@ -41,14 +37,10 @@ export const SupportConversationInfoPanel: React.FC<
     conversation.primaryAdmin?.fullName || 'Đội ngũ Quản trị viên Lyora';
   const initial = displayName.charAt(0).toUpperCase();
 
-  const filteredMedia = conversation.mediaItems.filter((item) =>
-    mediaFilter === 'ALL' ? true : item.type === mediaFilter,
-  );
-
   return (
     <aside
       aria-label="Chi tiết hội thoại hỗ trợ"
-      className="flex h-full w-full flex-col border-l border-border bg-card lg:w-80 shrink-0"
+      className="flex h-full w-full flex-col border-l border-border bg-card shrink-0"
     >
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
         <h3 className="text-base font-semibold text-foreground">
@@ -144,74 +136,13 @@ export const SupportConversationInfoPanel: React.FC<
           )}
         </section>
 
-        {/* Media Section */}
-        <section className="p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h5 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              <ImageIcon className="h-3.5 w-3.5 text-primary" />
-              <span>Ảnh & Video</span>
-            </h5>
-            <span className="text-xs text-muted tabular-nums">
-              {conversation.mediaItems.length}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-3 rounded-lg border border-border bg-background p-1 gap-1">
-            {(
-              [
-                { value: 'ALL', label: 'Tất cả' },
-                { value: 'IMAGE', label: 'Ảnh' },
-                { value: 'VIDEO', label: 'Video' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setMediaFilter(opt.value)}
-                className={`rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                  mediaFilter === opt.value
-                    ? 'bg-card text-primary shadow-xs border border-border'
-                    : 'text-muted hover:text-foreground'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {filteredMedia.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-background/50 p-4 text-center space-y-1">
-              <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full bg-card border border-border text-muted">
-                {mediaFilter === 'VIDEO' ? (
-                  <VideoIcon className="h-4 w-4" />
-                ) : (
-                  <ImageIcon className="h-4 w-4" />
-                )}
-              </div>
-              <p className="text-xs text-muted">
-                Chưa có ảnh hoặc video được chia sẻ.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-3 gap-1.5">
-              {filteredMedia.map((media) => (
-                <a
-                  key={media.id}
-                  href={media.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="relative aspect-square overflow-hidden rounded-lg border border-border bg-background"
-                >
-                  <AppImage
-                    src={media.thumbnailUrl || media.url}
-                    alt={media.fileName || 'Media hỗ trợ'}
-                    className="h-full w-full object-cover"
-                  />
-                </a>
-              ))}
-            </div>
-          )}
-        </section>
+        {/* Media & Posts Section (REST API dữ liệu chi tiết hội thoại) */}
+        <ChatSharedMediaSection
+          scope="SUPPORT"
+          conversationId={conversation.id}
+          onOpenLightbox={controller.handleOpenLightbox}
+          onOpenPost={controller.handleOpenPostFromMessage}
+        />
 
         {/* Admin Participants */}
         <section className="p-4 space-y-2.5">

@@ -109,6 +109,18 @@ export class AdminSupportController {
     return this.supportService.findAdminConversations(adminUser, query);
   }
 
+  @Get('conversations/admin-direct/:targetAdminId')
+  @ResponseMessage('Kiểm tra hội thoại nội bộ quản trị thành công')
+  async findAdminDirectConversationByTarget(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('targetAdminId', VietnameseParseUUIDPipe) targetAdminId: string,
+  ) {
+    return this.supportService.findAdminDirectConversationByTarget(
+      adminUser,
+      targetAdminId,
+    );
+  }
+
   @Post('conversations/admin-direct')
   @ResponseMessage('Khởi tạo hội thoại nội bộ quản trị thành công')
   async createOrGetAdminDirectConversation(

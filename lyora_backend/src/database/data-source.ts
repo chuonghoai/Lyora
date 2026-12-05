@@ -6,6 +6,7 @@ import { ConversationMember } from '../modules/conversations/entities/conversati
 import { Conversation } from '../modules/conversations/entities/conversation.entity';
 import { IdempotencyRecord } from '../modules/conversations/entities/idempotency-record.entity';
 import { Friendship } from '../modules/friends/entities/friendship.entity';
+import { Message } from '../modules/messages/entities/message.entity';
 import { Notification } from '../modules/notifications/entities/notification.entity';
 import { PostAppeal } from '../modules/posts/entities/post-appeal.entity';
 import { PostCommentReaction } from '../modules/posts/entities/post-comment-reaction.entity';
@@ -37,6 +38,7 @@ export const AppDataSource = new DataSource({
     Conversation,
     ConversationMember,
     IdempotencyRecord,
+    Message,
     Post,
     PostReaction,
     PostComment,

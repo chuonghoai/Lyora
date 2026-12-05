@@ -144,6 +144,14 @@ export class SupportService {
     return unwrapPaginatedSupportResponse(response, params);
   }
 
+  async lookupAdminDirectConversation(
+    targetAdminId: string,
+  ): Promise<SupportConversationDetail | null> {
+    const response =
+      await this.repository.lookupAdminDirectConversation(targetAdminId);
+    return response.data ?? null;
+  }
+
   async createOrGetAdminDirectConversation(
     payload: CreateAdminDirectConversationPayload,
   ): Promise<SupportConversationDetail> {

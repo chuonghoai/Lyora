@@ -65,6 +65,8 @@ export const supportKeys = {
     ] as const,
   adminConversationDetail: (id: string) =>
     [...supportKeys.adminConversations(), 'detail', id] as const,
+  adminDirectLookup: (targetAdminId: string) =>
+    [...supportKeys.adminConversations(), 'direct-lookup', targetAdminId] as const,
   adminConversationMembers: (id: string) =>
     [...supportKeys.adminConversations(), 'members', id] as const,
   adminSearchAdmins: (params: AdminSearchAdminsQueryParams = {}) =>

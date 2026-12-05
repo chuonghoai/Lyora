@@ -168,6 +168,17 @@ export class SupportRepository {
     });
   }
 
+  lookupAdminDirectConversation(
+    targetAdminId: string,
+  ): Promise<ApiResponse<SupportConversationDetail | null>> {
+    return apiClient.get<
+      ApiResponse<SupportConversationDetail | null>,
+      ApiResponse<SupportConversationDetail | null>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_SUPPORT_CONVERSATIONS}/admin-direct/${encodeURIComponent(targetAdminId)}`,
+    );
+  }
+
   createOrGetAdminDirectConversation(
     payload: CreateAdminDirectConversationPayload,
   ): Promise<ApiResponse<SupportConversationDetail>> {

@@ -1,4 +1,5 @@
 import type { PaginationMeta, UserRole } from '@/core';
+import type { LastMessageSummary } from '@/features/messages/types/message.types';
 
 export type SupportRequestCategory =
   | 'ACCOUNT_SUPPORT'
@@ -123,6 +124,7 @@ export interface SupportConversationSummary {
   canSendMessage: boolean;
   isLocked: boolean;
   lockReason: string | null;
+  lastMessage?: LastMessageSummary | null;
 }
 
 export interface SupportConversationDetail extends SupportConversationSummary {

@@ -25,6 +25,7 @@ import { ConversationsModule } from './modules/conversations/conversations.modul
 import { FriendsModule } from './modules/friends/friends.module';
 import { HealthModule } from './modules/health/health.module';
 import { MailModule } from './modules/mail/mail.module';
+import { MessagesModule } from './modules/messages/messages.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PostsModule } from './modules/posts/posts.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
@@ -79,6 +80,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     NotificationsModule,
     RealtimeModule,
     ConversationsModule,
+    MessagesModule,
     PostsModule,
     SupportModule,
   ],

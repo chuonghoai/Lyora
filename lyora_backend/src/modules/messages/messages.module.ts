@@ -1,0 +1,44 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConversationMember } from '../conversations/entities/conversation-member.entity';
+import { Conversation } from '../conversations/entities/conversation.entity';
+import { Friendship } from '../friends/entities/friendship.entity';
+import { Post } from '../posts/entities/post.entity';
+import { PostsModule } from '../posts/posts.module';
+import { REALTIME_MESSAGES_SERVICE } from '../realtime/realtime.constants';
+import { RealtimeModule } from '../realtime/realtime.module';
+import { SupportConversationMember } from '../support/entities/support-conversation-member.entity';
+import { SupportConversation } from '../support/entities/support-conversation.entity';
+import { SupportRequest } from '../support/entities/support-request.entity';
+import { User } from '../users/entities/user.entity';
+import { Message } from './entities/message.entity';
+import { MessagesController } from './messages.controller';
+import { MessagesService } from './messages.service';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([
+      Message,
+      Conversation,
+      ConversationMember,
+      SupportConversation,
+      SupportConversationMember,
+      SupportRequest,
+      Post,
+      Friendship,
+      User,
+    ]),
+    PostsModule,
+    RealtimeModule,
+  ],
+  controllers: [MessagesController],
+  providers: [
+    MessagesService,
+    {
+      provide: REALTIME_MESSAGES_SERVICE,
+      useExisting: MessagesService,
+    },
+  ],
+  exports: [MessagesService],
+})
+export class MessagesModule {}

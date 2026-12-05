@@ -15,6 +15,7 @@ import type {
 import {
   CloseIcon,
   LockIcon,
+  MessageSquareIcon,
   RefreshIcon,
   SearchIcon,
   UserPlusIcon,
@@ -496,16 +497,33 @@ export const AdminUsersView: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-5 text-right">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            ctrl.handleOpenUserDetail(account.id);
-                          }}
-                          className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-background hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                        >
-                          Xem hồ sơ
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {account.role === 'ADMIN' &&
+                            account.isActive &&
+                            account.id !== ctrl.currentUserId && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  ctrl.handleMessageAdmin(account);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-on-primary hover:bg-primary-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                              >
+                                <MessageSquareIcon className="w-3.5 h-3.5" />
+                                <span>Nhắn tin</span>
+                              </button>
+                            )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              ctrl.handleOpenUserDetail(account.id);
+                            }}
+                            className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-background hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                          >
+                            Xem hồ sơ
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -529,7 +547,7 @@ export const AdminUsersView: React.FC = () => {
               return (
                 <li
                   key={account.id}
-                  className={isLocked ? 'bg-background/40 p-4' : 'p-4'}
+                  className={isLocked ? 'bg-background/40 p-4 space-y-2.5' : 'p-4 space-y-2.5'}
                 >
                   <button
                     type="button"
@@ -593,6 +611,22 @@ export const AdminUsersView: React.FC = () => {
                       </span>
                     </div>
                   </button>
+
+                  {account.role === 'ADMIN' &&
+                    account.isActive &&
+                    account.id !== ctrl.currentUserId && (
+                      <div className="flex justify-end pt-1">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          onClick={() => ctrl.handleMessageAdmin(account)}
+                          className="h-8 gap-1.5 px-3 text-xs"
+                        >
+                          <MessageSquareIcon className="w-3.5 h-3.5" />
+                          <span>Nhắn tin</span>
+                        </Button>
+                      </div>
+                    )}
                 </li>
               );
             })}

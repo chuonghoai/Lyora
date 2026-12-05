@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppImage } from '@/core';
 import type { ConversationDetail } from '@/features/conversations';
+import { ChatSharedMediaSection } from '@/ui/shared/ChatSharedMediaSection';
 import type { MessagesController } from '../messages.controller';
 import {
   CloseIcon,
@@ -35,7 +36,7 @@ export const GroupConversationInfoPanel: React.FC<
   return (
     <aside
       aria-label="Thông tin hội thoại nhóm"
-      className="flex h-full w-full flex-col border-l border-border bg-card lg:w-80 shrink-0"
+      className="flex h-full w-full flex-col border-l border-border bg-card shrink-0"
     >
       {/* A. Header block */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
@@ -220,6 +221,13 @@ export const GroupConversationInfoPanel: React.FC<
               })}
             </div>
           </InfoPanelSection>
+
+          <ChatSharedMediaSection
+            scope="SOCIAL"
+            conversationId={conversation.id}
+            onOpenLightbox={controller?.handleOpenLightbox}
+            onOpenPost={controller?.handleOpenPostFromMessage}
+          />
         </div>
 
         {/* E. Action Zone */}

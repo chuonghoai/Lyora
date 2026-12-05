@@ -250,6 +250,9 @@ export function useAdminUserDetailController() {
   const isSelfAccount = Boolean(
     user && currentAdmin?.id && user.id === currentAdmin.id,
   );
+  const canMessageTarget = Boolean(
+    user && user.role === 'ADMIN' && user.isActive && !isSelfAccount,
+  );
   const canLockTarget = Boolean(
     user && user.isActive && !isSelfAccount && user.role !== 'ADMIN',
   );
@@ -257,6 +260,24 @@ export function useAdminUserDetailController() {
 
   const handleBackToList = () => {
     navigate(ROUTES.ADMIN.USERS);
+  };
+
+  const handleMessageAdmin = () => {
+    if (!user || !canMessageTarget) return;
+    navigate(
+      `${ROUTES.ADMIN.MESSAGES}?tab=admin&draftAdminId=${encodeURIComponent(user.id)}`,
+      {
+        state: {
+          draftAdmin: {
+            id: user.id,
+            fullName: user.fullName,
+            email: user.email,
+            avatarUrl: user.avatarUrl ?? null,
+            isOnline: user.isOnline,
+          },
+        },
+      },
+    );
   };
 
   const handleRefreshAll = () => {
@@ -786,6 +807,7 @@ export function useAdminUserDetailController() {
     totalPosts,
     visibilityFilter,
     isSelfAccount,
+    canMessageTarget,
     canLockTarget,
     canUnlockTarget,
     isLoadingUser: userQuery.isLoading,
@@ -837,6 +859,7 @@ export function useAdminUserDetailController() {
     isClearingViolation: Boolean(violationClearingKind),
     setVisibilityFilter,
     handleBackToList,
+    handleMessageAdmin,
     handleRefreshAll,
     handleLoadMorePosts: () => void postsQuery.fetchNextPage(),
     handleRetryPosts: () => void postsQuery.refetch(),

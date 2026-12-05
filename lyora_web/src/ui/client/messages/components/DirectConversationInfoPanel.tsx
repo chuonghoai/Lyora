@@ -1,6 +1,8 @@
 import React, { useMemo } from 'react';
 import { AppImage } from '@/core';
 import type { ConversationDetail, ConversationSummary } from '@/features/conversations';
+import type { MessageAttachment } from '@/features/messages';
+import { ChatSharedMediaSection } from '@/ui/shared/ChatSharedMediaSection';
 import {
   CloseIcon,
   UsersIcon,
@@ -14,6 +16,8 @@ export interface DirectConversationInfoPanelProps {
   conversations?: ConversationSummary[];
   onOpenGroupModal?: () => void;
   onOpenUserProfile?: (userId: string) => void;
+  onOpenLightbox?: (items: MessageAttachment[], index: number) => void;
+  onOpenPost?: (postId: string) => void;
 }
 
 export const DirectConversationInfoPanel: React.FC<
@@ -24,6 +28,8 @@ export const DirectConversationInfoPanel: React.FC<
   currentUserId,
   onOpenGroupModal,
   onOpenUserProfile,
+  onOpenLightbox,
+  onOpenPost,
 }) => {
   const partner = useMemo(() => {
     if (conversation.members && conversation.members.length > 0) {
@@ -48,7 +54,7 @@ export const DirectConversationInfoPanel: React.FC<
   return (
     <aside
       aria-label="Thông tin hội thoại trực tiếp"
-      className="flex h-full w-full flex-col border-l border-border bg-card lg:w-80 shrink-0"
+      className="flex h-full w-full flex-col border-l border-border bg-card shrink-0"
     >
       {/* A. Header block */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
@@ -139,6 +145,13 @@ export const DirectConversationInfoPanel: React.FC<
             />
           </div>
         )}
+
+        <ChatSharedMediaSection
+          scope="SOCIAL"
+          conversationId={conversation.id}
+          onOpenLightbox={onOpenLightbox}
+          onOpenPost={onOpenPost}
+        />
       </div>
     </aside>
   );

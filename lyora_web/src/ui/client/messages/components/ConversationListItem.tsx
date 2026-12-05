@@ -7,12 +7,14 @@ interface ConversationListItemProps {
   conversation: ConversationSummary;
   isSelected: boolean;
   onSelect: (id: string) => void;
+  onPrefetch?: (id: string) => void;
 }
 
 export const ConversationListItem: React.FC<ConversationListItemProps> = ({
   conversation,
   isSelected,
   onSelect,
+  onPrefetch,
 }) => {
   const isGroup = conversation.type === 'GROUP';
   const isOnline = Boolean(conversation.directParticipant?.isOnline);
@@ -36,6 +38,8 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
       type="button"
       data-conversation-id={conversation.id}
       onClick={() => onSelect(conversation.id)}
+      onMouseEnter={() => onPrefetch?.(conversation.id)}
+      onFocus={() => onPrefetch?.(conversation.id)}
       className={`group flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
         isSelected
           ? 'bg-secondary text-primary font-semibold'
@@ -89,7 +93,16 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
         </div>
 
         <div className="mt-1 flex items-center gap-1.5 text-xs text-muted">
-          {isGroup ? (
+          {conversation.lastMessage ? (
+            <p className="truncate text-xs text-muted">
+              {isGroup && (
+                <span className="font-medium text-foreground">
+                  {conversation.lastMessage.senderName}:{' '}
+                </span>
+              )}
+              {conversation.lastMessage.previewText}
+            </p>
+          ) : isGroup ? (
             <span className="inline-flex items-center gap-1 rounded bg-secondary/80 px-1.5 py-0.5 text-[10px] font-medium text-primary">
               <UsersIcon className="h-3 w-3" />
               Nhóm ({conversation.memberCount})

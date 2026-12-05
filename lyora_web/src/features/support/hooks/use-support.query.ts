@@ -354,6 +354,19 @@ export function useAdminSupportConversationDetailQuery(
   });
 }
 
+export function useAdminDirectLookupQuery(
+  targetAdminId: string | null | undefined,
+  options?: { enabled?: boolean },
+) {
+  const id = targetAdminId?.trim() ?? '';
+  return useQuery({
+    queryKey: supportKeys.adminDirectLookup(id),
+    queryFn: () => supportService.lookupAdminDirectConversation(id),
+    enabled: Boolean(id) && (options?.enabled ?? true),
+    staleTime: 0,
+  });
+}
+
 export function useAdminSupportConversationMembersQuery(
   conversationId: string | null | undefined,
   options?: { enabled?: boolean },
