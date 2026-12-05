@@ -1,4 +1,5 @@
 import { PaginationMetaDto } from '../../../common/dto/api-response.dto';
+import { LastMessageSummary } from '../../messages/interfaces/message.interface';
 import { ConversationMemberRole } from '../enums/conversation-member-role.enum';
 import { ConversationType } from '../enums/conversation-type.enum';
 
@@ -24,6 +25,7 @@ export class ConversationSummaryDto {
   avatarUrl: string | null;
   memberCount: number;
   directParticipant?: ConversationUserSummaryDto | null;
+  lastMessage?: LastMessageSummary | null;
   createdAt: Date;
   updatedAt: Date;
 }

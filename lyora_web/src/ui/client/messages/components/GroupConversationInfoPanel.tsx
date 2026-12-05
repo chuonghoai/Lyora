@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppImage } from '@/core';
 import type { ConversationDetail } from '@/features/conversations';
+import { ChatSharedMediaSection } from '@/ui/shared/ChatSharedMediaSection';
 import type { MessagesController } from '../messages.controller';
 import {
   CloseIcon,
@@ -220,6 +221,13 @@ export const GroupConversationInfoPanel: React.FC<
               })}
             </div>
           </InfoPanelSection>
+
+          <ChatSharedMediaSection
+            scope="SOCIAL"
+            conversationId={conversation.id}
+            onOpenLightbox={controller?.handleOpenLightbox}
+            onOpenPost={controller?.handleOpenPostFromMessage}
+          />
         </div>
 
         {/* E. Action Zone */}

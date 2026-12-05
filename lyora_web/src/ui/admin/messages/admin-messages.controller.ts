@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
+import { useMessagesCacheActions } from '@/features/messages';
 import {
   createAdminGroupSchema,
   updateAdminGroupSubjectSchema,
@@ -22,6 +23,7 @@ import {
   type SupportUserSummary,
 } from '@/features/support';
 import { ROUTES } from '@/routes/paths';
+import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
 import type { AdminSupportPickerMode } from '../support/admin-support.controller';
 
 export type AdminMessagesMobileView = 'list' | 'detail';
@@ -41,6 +43,7 @@ export function useAdminMessagesController() {
   const currentUser = useAuthStore((s) => s.user);
   const { prefetchAdminConversationDetail, prefetchAdminConversations } =
     useSupportCacheActions();
+  const { prefetchConversationMessages } = useMessagesCacheActions();
 
   const tabParam = searchParams.get('tab');
   const paramConversationId = searchParams.get('conversationId')?.trim() || null;
@@ -58,9 +61,6 @@ export function useAdminMessagesController() {
     paramConversationId ? 'detail' : 'list',
   );
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
-
-  // Composer UI state (Realtime messaging core will be added in a later phase)
-  const [composerText, setComposerText] = useState('');
 
   // Picker modal state (ADMIN_DIRECT or ADD_COLLABORATOR)
   const [pickerMode, setPickerMode] = useState<AdminSupportPickerMode>(null);
@@ -139,6 +139,27 @@ export function useAdminMessagesController() {
     { enabled: Boolean(selectedConversationId) },
   );
 
+  const handleOpenPostFromMessage = useCallback(
+    (postId: string) => {
+      navigate(`${ROUTES.ADMIN.POSTS}?postId=${encodeURIComponent(postId)}`);
+    },
+    [navigate],
+  );
+
+  const isActiveLocked = Boolean(
+    activeConversationQuery.data &&
+      (activeConversationQuery.data.isLocked ||
+        !activeConversationQuery.data.canSendMessage),
+  );
+
+  const chat = useRealtimeConversationChat({
+    scope: selectedConversationId ? 'SUPPORT' : null,
+    conversationId: selectedConversationId,
+    currentUserId: currentUser?.id ?? null,
+    isLocked: isActiveLocked,
+    onOpenPost: handleOpenPostFromMessage,
+  });
+
   // Automatically align tab if deep-linked directly by conversationId without ?tab=...
   useEffect(() => {
     const conv = activeConversationQuery.data;
@@ -204,7 +225,6 @@ export function useAdminMessagesController() {
       setSelectedConversationId(null);
       setIsDetailPanelOpen(false);
       setMobileView('list');
-      setComposerText('');
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -234,7 +254,6 @@ export function useAdminMessagesController() {
     (conversationId: string) => {
       setSelectedConversationId(conversationId);
       setMobileView('detail');
-      setComposerText('');
       if (
         conversationId === selectedConversationId &&
         activeConversationQuery.isError
@@ -257,8 +276,9 @@ export function useAdminMessagesController() {
   const handlePrefetchConversation = useCallback(
     (conversationId: string) => {
       void prefetchAdminConversationDetail(conversationId);
+      void prefetchConversationMessages('SUPPORT', conversationId);
     },
-    [prefetchAdminConversationDetail],
+    [prefetchAdminConversationDetail, prefetchConversationMessages],
   );
 
   const handleBackToList = useCallback(() => {
@@ -275,28 +295,6 @@ export function useAdminMessagesController() {
 
   const handleSearchChange = useCallback((value: string) => {
     setSearchQuery(value);
-  }, []);
-
-  const handleComposerTextChange = useCallback((text: string) => {
-    setComposerText(text);
-  }, []);
-
-  const handleComposerKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        toast.info(
-          'Tính năng gửi tin nhắn và media thời gian thực sẽ được triển khai ở giai đoạn tiếp theo.',
-        );
-      }
-    },
-    [],
-  );
-
-  const handlePendingMessagingAction = useCallback((actionLabel: string) => {
-    toast.info(
-      `Tính năng "${actionLabel}" sẽ hoạt động khi luồng nhắn tin thời gian thực được kích hoạt ở giai đoạn tiếp theo.`,
-    );
   }, []);
 
   // Picker Modal (Direct Admin / Add Collaborator)
@@ -744,7 +742,21 @@ export function useAdminMessagesController() {
     selectedConversationId,
     mobileView,
     isDetailPanelOpen,
-    composerText,
+    composerText: chat.composerText,
+    activeMessages: chat.messages,
+    isLoadingMessages: chat.isLoadingMessages,
+    isMessagesError: chat.isMessagesError,
+    hasMoreOlderMessages: chat.hasMoreOlderMessages,
+    isLoadingOlderMessages: chat.isLoadingOlderMessages,
+    typingUsers: chat.typingUsers,
+    pendingFiles: chat.pendingFiles,
+    recordedAudio: chat.recordedAudio,
+    pendingPost: chat.pendingPost,
+    isRecordingAudio: chat.isRecordingAudio,
+    recordingDuration: chat.recordingDuration,
+    recordingLevels: chat.recordingLevels,
+    isSendingMessage: chat.isSendingMessage,
+    lightbox: chat.lightbox,
 
     conversations,
     isLoadingConversations: conversationsQuery.isLoading,
@@ -807,9 +819,24 @@ export function useAdminMessagesController() {
     handleToggleDetailPanel,
     handleCloseDetailPanel,
     handleSearchChange,
-    handleComposerTextChange,
-    handleComposerKeyDown,
-    handlePendingMessagingAction,
+    handleComposerTextChange: chat.handleComposerTextChange,
+    handleComposerKeyDown: chat.handleComposerKeyDown,
+    handleSendMessage: chat.handleSendMessage,
+    handlePickFiles: chat.handlePickFiles,
+    handleRemovePendingFile: chat.handleRemovePendingFile,
+    handleStartRecording: chat.handleStartRecording,
+    handleStopRecording: chat.handleStopRecording,
+    handleCancelRecording: chat.handleCancelRecording,
+    handleClearRecordedAudio: chat.handleClearRecordedAudio,
+    handleSelectPost: chat.handleSelectPost,
+    handleClearPendingPost: chat.handleClearPendingPost,
+    handleLoadOlderMessages: chat.handleLoadOlderMessages,
+    handleRetryMessages: chat.handleRetryMessages,
+    handleOpenLightbox: chat.handleOpenLightbox,
+    handleCloseLightbox: chat.handleCloseLightbox,
+    handlePrevLightbox: chat.handlePrevLightbox,
+    handleNextLightbox: chat.handleNextLightbox,
+    handleOpenPostFromMessage,
     handleRetryConversations: () => void conversationsQuery.refetch(),
     handleRetryActiveConversation: () => void activeConversationQuery.refetch(),
     handleOpenDirectAdminModal,

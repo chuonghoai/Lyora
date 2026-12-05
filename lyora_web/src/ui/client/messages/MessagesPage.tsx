@@ -32,6 +32,7 @@ export const MessagesPage: React.FC = () => {
           conversations={controller.conversations}
           selectedId={controller.selectedConversationId}
           onSelect={controller.handleSelectConversation}
+          onPrefetch={controller.handlePrefetchConversation}
           isLoading={controller.isLoadingConversations}
           isError={controller.isConversationsError}
           onRetry={controller.handleRetryConversations}
@@ -44,6 +45,7 @@ export const MessagesPage: React.FC = () => {
           supportConversations={controller.supportConversations}
           selectedSupportId={controller.selectedSupportConversationId}
           onSelectSupport={controller.handleSelectSupportConversation}
+          onPrefetchSupport={controller.handlePrefetchSupportConversation}
           isLoadingSupport={controller.isLoadingSupportConversations}
           isSupportError={controller.isSupportConversationsError}
           onRetrySupport={controller.handleRetrySupportConversations}

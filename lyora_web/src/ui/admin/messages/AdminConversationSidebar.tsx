@@ -334,7 +334,16 @@ export const AdminConversationSidebar: React.FC<
 
                   <div className="mt-1 flex items-center justify-between gap-1.5">
                     <span className="truncate text-xs text-muted">
-                      {meta.subtitle}
+                      {conv.lastMessage ? (
+                        <>
+                          <span className="font-medium text-foreground">
+                            {conv.lastMessage.senderName}:{' '}
+                          </span>
+                          {conv.lastMessage.previewText}
+                        </>
+                      ) : (
+                        meta.subtitle
+                      )}
                     </span>
                     {conv.isLocked && (
                       <span

@@ -1,3 +1,5 @@
+import type { LastMessageSummary } from '@/features/messages/types/message.types';
+
 export type ConversationType = 'DIRECT' | 'GROUP';
 export type ConversationMemberRole = 'OWNER' | 'MEMBER';
 
@@ -23,6 +25,7 @@ export interface ConversationSummary {
   avatarUrl: string | null;
   memberCount: number;
   directParticipant?: ConversationParticipant | null;
+  lastMessage?: LastMessageSummary | null;
   createdAt: string;
   updatedAt: string;
 }

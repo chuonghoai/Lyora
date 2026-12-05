@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
-import { getClientProfilePath, ROUTES } from '@/routes/paths';
+import { getClientPostDetailPath, getClientProfilePath, ROUTES } from '@/routes/paths';
 import {
+  conversationKeys,
+  conversationService,
   useAddGroupMembersMutation,
   useConversationDetailQuery,
   useConversationFriendsQuery,
@@ -18,18 +21,26 @@ import {
   type ConversationType,
 } from '@/features/conversations';
 import {
+  useMessagesCacheActions,
+  type MessageConversationScope,
+} from '@/features/messages';
+import {
   useClientSupportConversationDetailQuery,
   useClientSupportConversationsQuery,
+  useSupportCacheActions,
   type SupportConversationSummary,
 } from '@/features/support';
-import type { ChatMessageItem } from './components/ChatMessageList';
+import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
 
 export type MessagesFilterType = 'ALL' | ConversationType | 'SUPPORT';
 export type MessagesActiveView = 'list' | 'detail';
 
 export function useMessagesController() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { prefetchConversationMessages } = useMessagesCacheActions();
+  const { prefetchClientConversationDetail } = useSupportCacheActions();
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
   >(null);
@@ -66,7 +77,6 @@ export function useMessagesController() {
   });
 
   const currentUser = useAuthStore((s) => s.user);
-  const [composerText, setComposerText] = useState('');
 
   const debouncedSearch = useDebounce(searchQuery.trim(), 300);
 
@@ -102,6 +112,38 @@ export function useMessagesController() {
     useClientSupportConversationDetailQuery(selectedSupportConversationId, {
       enabled: Boolean(selectedSupportConversationId),
     });
+
+  const activeScope: MessageConversationScope | null =
+    selectedSupportConversationId
+      ? 'SUPPORT'
+      : selectedConversationId
+        ? 'SOCIAL'
+        : null;
+  const activeChatConversationId =
+    selectedSupportConversationId ?? selectedConversationId;
+  const isActiveChatLocked = selectedSupportConversationId
+    ? Boolean(
+        activeSupportConversationQuery.data?.isLocked ||
+          (activeSupportConversationQuery.data &&
+            !activeSupportConversationQuery.data.canSendMessage),
+      )
+    : false;
+
+  const handleOpenPostFromMessage = useCallback(
+    (postId: string) => {
+      navigate(getClientPostDetailPath(postId));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [navigate],
+  );
+
+  const chat = useRealtimeConversationChat({
+    scope: activeScope,
+    conversationId: activeChatConversationId,
+    currentUserId: currentUser?.id ?? null,
+    isLocked: isActiveChatLocked,
+    onOpenPost: handleOpenPostFromMessage,
+  });
 
   useEffect(() => {
     const requestedTab = searchParams.get('tab');
@@ -158,7 +200,6 @@ export function useMessagesController() {
   // Filter change handler (isolating social vs support selections)
   const handleFilterChange = useCallback((nextFilter: MessagesFilterType) => {
     setFilterType(nextFilter);
-    setComposerText('');
     if (nextFilter === 'SUPPORT') {
       setSelectedConversationId(null);
       setIsInfoPanelOpen(false);
@@ -174,7 +215,6 @@ export function useMessagesController() {
       setSelectedConversationId(id);
       setSelectedSupportConversationId(null);
       setActiveView('detail');
-      setComposerText('');
       if (id === selectedConversationId && activeConversationQuery.isError) {
         void activeConversationQuery.refetch();
       }
@@ -187,8 +227,27 @@ export function useMessagesController() {
     setSelectedSupportConversationId(id);
     setSelectedConversationId(null);
     setActiveView('detail');
-    setComposerText('');
   }, []);
+
+  const handlePrefetchConversation = useCallback(
+    (id: string) => {
+      void queryClient.prefetchQuery({
+        queryKey: conversationKeys.detail(id),
+        queryFn: () => conversationService.getConversationDetail(id),
+        staleTime: 10 * 1000,
+      });
+      void prefetchConversationMessages('SOCIAL', id);
+    },
+    [queryClient, prefetchConversationMessages],
+  );
+
+  const handlePrefetchSupportConversation = useCallback(
+    (id: string) => {
+      void prefetchClientConversationDetail(id);
+      void prefetchConversationMessages('SUPPORT', id);
+    },
+    [prefetchClientConversationDetail, prefetchConversationMessages],
+  );
 
   // Back to list (Mobile)
   const handleBackToList = useCallback(() => {
@@ -278,25 +337,8 @@ export function useMessagesController() {
     [createGroupMutation, filterType],
   );
 
-  // Danh sách tin nhắn cho cuộc hội thoại đang chọn (Rỗng cho đến khi Messaging Core được triển khai)
-  const activeMessages = useMemo<ChatMessageItem[]>(() => {
-    return [];
-  }, []);
-
-  // Thay đổi văn bản ô nhập
-  const handleComposerTextChange = useCallback((text: string) => {
-    setComposerText(text);
-  }, []);
-
-  // Phím tắt bàn phím trên composer (Enter chặn gửi vì tính năng đang phát triển)
-  const handleComposerKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-      }
-    },
-    [],
-  );
+  // Danh sách tin nhắn thời gian thực từ TanStack Query cache & WebSocket
+  const activeMessages = chat.messages;
 
   // Group Management Handlers
   const handleOpenRenameGroupModal = useCallback(() => {
@@ -561,11 +603,42 @@ export function useMessagesController() {
   return {
     // Current User
     currentUser,
-    // Composer & Messages state
-    composerText,
+    // Composer & Realtime Messages state
+    composerText: chat.composerText,
     activeMessages,
-    handleComposerTextChange,
-    handleComposerKeyDown,
+    isLoadingMessages: chat.isLoadingMessages,
+    isMessagesError: chat.isMessagesError,
+    hasMoreOlderMessages: chat.hasMoreOlderMessages,
+    isLoadingOlderMessages: chat.isLoadingOlderMessages,
+    typingUsers: chat.typingUsers,
+    pendingFiles: chat.pendingFiles,
+    recordedAudio: chat.recordedAudio,
+    pendingPost: chat.pendingPost,
+    isRecordingAudio: chat.isRecordingAudio,
+    recordingDuration: chat.recordingDuration,
+    recordingLevels: chat.recordingLevels,
+    isSendingMessage: chat.isSendingMessage,
+    lightbox: chat.lightbox,
+    handleComposerTextChange: chat.handleComposerTextChange,
+    handleComposerKeyDown: chat.handleComposerKeyDown,
+    handleSendMessage: chat.handleSendMessage,
+    handlePickFiles: chat.handlePickFiles,
+    handleRemovePendingFile: chat.handleRemovePendingFile,
+    handleStartRecording: chat.handleStartRecording,
+    handleStopRecording: chat.handleStopRecording,
+    handleCancelRecording: chat.handleCancelRecording,
+    handleClearRecordedAudio: chat.handleClearRecordedAudio,
+    handleSelectPost: chat.handleSelectPost,
+    handleClearPendingPost: chat.handleClearPendingPost,
+    handleLoadOlderMessages: chat.handleLoadOlderMessages,
+    handleRetryMessages: chat.handleRetryMessages,
+    handleOpenLightbox: chat.handleOpenLightbox,
+    handleCloseLightbox: chat.handleCloseLightbox,
+    handlePrevLightbox: chat.handlePrevLightbox,
+    handleNextLightbox: chat.handleNextLightbox,
+    handleOpenPostFromMessage,
+    handlePrefetchConversation,
+    handlePrefetchSupportConversation,
     // State
     selectedConversationId,
     selectedSupportConversationId,

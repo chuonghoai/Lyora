@@ -95,6 +95,40 @@ export class WebSocketService {
     });
   }
 
+  async emitWithAck<TRequest = unknown, TResponse = unknown>(
+    event: string,
+    payload: TRequest,
+    timeoutMs = 10_000,
+  ): Promise<TResponse> {
+    const socket = await this.waitForConnection();
+    return new Promise((resolve, reject) => {
+      socket.timeout(timeoutMs).emit(
+        event,
+        payload,
+        (
+          timeoutError: Error | null,
+          response?: { success?: boolean; message?: string; data?: TResponse },
+        ) => {
+          if (timeoutError) {
+            reject(
+              new Error('Không nhận được phản hồi thời gian thực. Vui lòng thử lại.'),
+            );
+            return;
+          }
+          if (!response?.success) {
+            reject(
+              new Error(
+                response?.message ?? 'Không thể gửi dữ liệu thời gian thực.',
+              ),
+            );
+            return;
+          }
+          resolve(response.data as TResponse);
+        },
+      );
+    });
+  }
+
   subscribe<T = unknown>(event: string, handler: WebSocketEventHandler<T>): () => void {
     const handlers = this.eventListeners.get(event) ?? new Set<WebSocketEventHandler>();
     handlers.add(handler as WebSocketEventHandler);

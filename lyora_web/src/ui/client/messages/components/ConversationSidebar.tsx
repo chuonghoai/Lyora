@@ -20,6 +20,7 @@ interface ConversationSidebarProps {
   conversations: ConversationSummary[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onPrefetch?: (id: string) => void;
   isLoading: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -32,6 +33,7 @@ interface ConversationSidebarProps {
   supportConversations?: SupportConversationSummary[];
   selectedSupportId?: string | null;
   onSelectSupport?: (id: string) => void;
+  onPrefetchSupport?: (id: string) => void;
   isLoadingSupport?: boolean;
   isSupportError?: boolean;
   onRetrySupport?: () => void;
@@ -42,6 +44,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
   conversations,
   selectedId,
   onSelect,
+  onPrefetch,
   isLoading,
   isError = false,
   onRetry,
@@ -54,6 +57,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
   supportConversations = [],
   selectedSupportId = null,
   onSelectSupport,
+  onPrefetchSupport,
   isLoadingSupport = false,
   isSupportError = false,
   onRetrySupport,
@@ -262,6 +266,8 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
                   key={conv.id}
                   type="button"
                   onClick={() => onSelectSupport?.(conv.id)}
+                  onMouseEnter={() => onPrefetchSupport?.(conv.id)}
+                  onFocus={() => onPrefetchSupport?.(conv.id)}
                   aria-selected={isSelected}
                   className={`group flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     isSelected
@@ -295,7 +301,16 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
                     </div>
 
                     <p className="mt-0.5 truncate text-xs text-muted">
-                      {conv.subject}
+                      {conv.lastMessage ? (
+                        <>
+                          <span className="font-medium text-foreground">
+                            {conv.lastMessage.senderName}:{' '}
+                          </span>
+                          {conv.lastMessage.previewText}
+                        </>
+                      ) : (
+                        conv.subject
+                      )}
                     </p>
 
                     <div className="mt-1 flex items-center justify-between gap-1.5">
@@ -386,6 +401,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
               conversation={conv}
               isSelected={conv.id === selectedId}
               onSelect={onSelect}
+              onPrefetch={onPrefetch}
             />
           ))
         )}

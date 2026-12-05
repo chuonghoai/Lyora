@@ -12,7 +12,9 @@ import type { JwtPayload } from '../../common/interfaces/authenticated-user.inte
 import { UserRole } from '../../common/enums/role.enum';
 import {
   REALTIME_FRIENDS_SERVICE,
+  REALTIME_MESSAGES_SERVICE,
   type RealtimeFriendsService,
+  type RealtimeMessagesService,
 } from './realtime.constants';
 
 export interface RealtimeEvent<T = unknown> {
@@ -28,6 +30,7 @@ interface FriendActionPayload {
 interface SocketActionResponse {
   success: boolean;
   message?: string;
+  data?: unknown;
 }
 
 type SocketAcknowledgement = (response: SocketActionResponse) => void;
@@ -73,6 +76,7 @@ export class RealtimeGateway implements OnGatewayConnection {
       clientData.userId = payload.sub;
       clientData.role = payload.role;
       await client.join(this.userRoom(payload.sub));
+      this.registerMessageActionHandlers(client, payload.sub, payload.role);
       if (payload.role === UserRole.CLIENT) {
         this.registerFriendActionHandlers(client, payload.sub);
       }
@@ -99,6 +103,73 @@ export class RealtimeGateway implements OnGatewayConnection {
 
   private userRoom(userId: string): string {
     return `user:${userId}`;
+  }
+
+  private registerMessageActionHandlers(
+    client: Socket,
+    currentUserId: string,
+    role: UserRole,
+  ): void {
+    client.on(
+      'message.send',
+      (payload: unknown, acknowledge?: unknown) =>
+        void this.handleMessageSend(currentUserId, role, payload, acknowledge),
+    );
+    client.on('message.typing.start', (payload: unknown) => {
+      void this.handleTypingAction(currentUserId, role, payload, true);
+    });
+    client.on('message.typing.stop', (payload: unknown) => {
+      void this.handleTypingAction(currentUserId, role, payload, false);
+    });
+  }
+
+  private async handleMessageSend(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    acknowledge: unknown,
+  ): Promise<void> {
+    const respond = this.toAcknowledgement(acknowledge);
+    try {
+      const messagesService = this.moduleRef.get<RealtimeMessagesService>(
+        REALTIME_MESSAGES_SERVICE,
+        { strict: false },
+      );
+      const data = await messagesService.sendMessageRealtime(
+        { id: currentUserId, role },
+        payload,
+      );
+      respond?.({ success: true, data });
+    } catch (error) {
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể gửi tin nhắn thời gian thực. Vui lòng thử lại.',
+        ),
+      });
+    }
+  }
+
+  private async handleTypingAction(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    isTyping: boolean,
+  ): Promise<void> {
+    try {
+      const messagesService = this.moduleRef.get<RealtimeMessagesService>(
+        REALTIME_MESSAGES_SERVICE,
+        { strict: false },
+      );
+      await messagesService.handleTypingEvent(
+        { id: currentUserId, role },
+        payload,
+        isTyping,
+      );
+    } catch {
+      // Bỏ qua lặng lẽ nếu typing event không hợp lệ hoặc phòng đã đóng
+    }
   }
 
   private registerFriendActionHandlers(
@@ -170,7 +241,13 @@ export class RealtimeGateway implements OnGatewayConnection {
       await action(friends, targetUserId);
       respond?.({ success: true });
     } catch (error) {
-      respond?.({ success: false, message: this.getErrorMessage(error) });
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể hoàn tất thao tác bạn bè.',
+        ),
+      });
     }
   }
 
@@ -193,7 +270,10 @@ export class RealtimeGateway implements OnGatewayConnection {
       : undefined;
   }
 
-  private getErrorMessage(error: unknown): string {
+  private getErrorMessage(
+    error: unknown,
+    fallback = 'Đã xảy ra lỗi thao tác thời gian thực.',
+  ): string {
     if (error instanceof HttpException) {
       const response = error.getResponse();
       if (typeof response === 'string') return response;
@@ -202,6 +282,9 @@ export class RealtimeGateway implements OnGatewayConnection {
         return Array.isArray(message) ? message.join(', ') : String(message);
       }
     }
-    return 'Không thể hoàn tất thao tác bạn bè.';
+    if (error instanceof Error && error.message.trim().length > 0) {
+      return error.message;
+    }
+    return fallback;
   }
 }

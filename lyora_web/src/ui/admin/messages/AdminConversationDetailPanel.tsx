@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { AppImage, formatDateTime, formatRelativeTime } from '@/core';
 import {
   formatSupportHistoryDetail,
@@ -6,20 +6,18 @@ import {
   getSupportConversationTypeLabel,
   getSupportHistoryActionLabel,
   getSupportMemberRoleLabel,
-  type SupportConversationMediaItem,
 } from '@/features/support';
+import { ChatSharedMediaSection } from '@/ui/shared/ChatSharedMediaSection';
 import {
   CloseIcon,
   EditIcon,
   ExternalArrowIcon,
   HistoryIcon,
-  ImageIcon,
   LockIcon,
   SupportHeadsetIcon,
   UserMinusIcon,
   UserPlusIcon,
   UsersIcon,
-  VideoIcon,
 } from '../components/AdminIcons';
 import {
   SupportConversationStatusBadge,
@@ -33,12 +31,9 @@ export interface AdminConversationDetailPanelProps {
   controller: AdminMessagesController;
 }
 
-type MediaFilter = 'ALL' | 'IMAGE' | 'VIDEO';
-
 export const AdminConversationDetailPanel: React.FC<
   AdminConversationDetailPanelProps
 > = ({ controller }) => {
-  const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const conversation = controller.activeConversation;
 
   if (!conversation) return null;
@@ -76,11 +71,6 @@ export const AdminConversationDetailPanel: React.FC<
     !conversation.isLocked &&
     conversation.type !== 'ADMIN_DIRECT' &&
     conversation.status === 'ACTIVE';
-
-  const filteredMedia: SupportConversationMediaItem[] =
-    conversation.mediaItems.filter((item) =>
-      mediaFilter === 'ALL' ? true : item.type === mediaFilter,
-    );
 
   return (
     <aside
@@ -235,88 +225,13 @@ export const AdminConversationDetailPanel: React.FC<
           </section>
         )}
 
-        {/* Shared Section (Both Client and Admin): Media Ảnh / Video */}
-        <section aria-label="Danh sách ảnh và video" className="p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h5 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              <ImageIcon className="w-3.5 h-3.5 text-primary" />
-              <span>Ảnh & Video</span>
-            </h5>
-            <span className="text-xs text-muted tabular-nums">
-              {conversation.mediaItems.length} tệp
-            </span>
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="Lọc danh sách media"
-            className="grid grid-cols-3 rounded-lg border border-border bg-background p-1 gap-1"
-          >
-            {(
-              [
-                { value: 'ALL', label: 'Tất cả' },
-                { value: 'IMAGE', label: 'Ảnh' },
-                { value: 'VIDEO', label: 'Video' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                role="tab"
-                aria-selected={mediaFilter === opt.value}
-                onClick={() => setMediaFilter(opt.value)}
-                className={`rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                  mediaFilter === opt.value
-                    ? 'bg-card text-primary shadow-xs border border-border'
-                    : 'text-muted hover:text-foreground'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {filteredMedia.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-background/50 p-4 text-center space-y-1.5">
-              <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full bg-card border border-border text-muted">
-                {mediaFilter === 'VIDEO' ? (
-                  <VideoIcon className="w-4 h-4" />
-                ) : (
-                  <ImageIcon className="w-4 h-4" />
-                )}
-              </div>
-              <p className="text-xs font-medium text-foreground">
-                Chưa có {mediaFilter === 'IMAGE' ? 'hình ảnh' : mediaFilter === 'VIDEO' ? 'video' : 'ảnh hoặc video'} nào
-              </p>
-              <p className="text-[11px] text-muted leading-relaxed">
-                Ảnh và video được chia sẻ trong hội thoại sẽ tự động lưu và hiển thị tại đây.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-3 gap-1.5">
-              {filteredMedia.map((media) => (
-                <a
-                  key={media.id}
-                  href={media.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="group relative aspect-square overflow-hidden rounded-lg border border-border bg-background"
-                >
-                  <AppImage
-                    src={media.thumbnailUrl || media.url}
-                    alt={media.fileName || 'Media hội thoại'}
-                    className="h-full w-full object-cover"
-                  />
-                  {media.type === 'VIDEO' && (
-                    <span className="absolute bottom-1 right-1 inline-flex items-center justify-center rounded bg-foreground/75 p-1 text-on-primary">
-                      <VideoIcon className="w-3 h-3" />
-                    </span>
-                  )}
-                </a>
-              ))}
-            </div>
-          )}
-        </section>
+        {/* Shared Section (Both Client and Admin): Phương tiện & Bài viết qua REST API */}
+        <ChatSharedMediaSection
+          scope="SUPPORT"
+          conversationId={conversation.id}
+          onOpenLightbox={controller.handleOpenLightbox}
+          onOpenPost={controller.handleOpenPostFromMessage}
+        />
 
         {/* Members Section (hidden for Admin 1-1 direct conversations) */}
         {!isDirectAdmin && (

@@ -179,6 +179,40 @@ code {
   animation: lyora-indeterminate-bar 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+@keyframes lyora-typing-dot {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  40% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.animate-typing-dot {
+  animation: lyora-typing-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes lyora-voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.animate-voice-bar {
+  transform-origin: center;
+  animation: lyora-voice-bar 0.9s ease-in-out infinite;
+}
+
 .lyora-video-track {
   transform: none;
 }
@@ -194,7 +228,9 @@ code {
 html.motion-reduce .animate-slide-up,
 html.motion-reduce .animate-emote-dock-in,
 html.motion-reduce .animate-emote-pop,
-html.motion-reduce .animate-indeterminate-bar {
+html.motion-reduce .animate-indeterminate-bar,
+html.motion-reduce .animate-typing-dot,
+html.motion-reduce .animate-voice-bar {
   animation: none !important;
 }
 
@@ -206,7 +242,9 @@ html.motion-reduce .lyora-video-track {
   .animate-slide-up,
   .animate-emote-dock-in,
   .animate-emote-pop,
-  .animate-indeterminate-bar {
+  .animate-indeterminate-bar,
+  .animate-typing-dot,
+  .animate-voice-bar {
     animation: none !important;
   }
 
