@@ -2,6 +2,11 @@ import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { CORE_CONSTANTS } from '@/core';
 import {
+  conversationKeys,
+  upsertDirectConversationInListCaches,
+  type ConversationSummary,
+} from '@/features/conversations';
+import {
   appendMessageToInfiniteCache,
   applyConversationReadCache,
   applyIncomingMessageUnreadCache,
@@ -18,6 +23,13 @@ import {
   type MessageUnreadSummary,
   type PaginatedMessages,
 } from '@/features/messages';
+import {
+  supportKeys,
+  upsertAdminConversationInListCaches,
+  type PaginatedSupportResult,
+  type SupportConversationDetail,
+  type SupportConversationSummary,
+} from '@/features/support';
 import { computeMessageClusterTimestampSet, buildComposerSendPlan } from '@/ui/shared/chatMessageHelpers';
 import type { AdminMessagesController } from '@/ui/admin/messages/admin-messages.controller';
 import type { AdminUsersController } from '@/ui/admin/users/admin-users.controller';
@@ -492,6 +504,203 @@ describe('Realtime Messaging Layer & Contracts', () => {
       expect(migrated?.pages[0].items[0].content).toBe(
         'Tin chuyển tiếp Render-First',
       );
+    });
+
+    it('upsertDirectConversationInListCaches thay thế nguyên tử temp-direct-* bằng ID thật, không tạo 2 item và giữ lastMessage optimistic', () => {
+      const queryClient = new QueryClient();
+      const tempId = 'temp-direct-friend-9-1000';
+      const optimisticLastMessage = {
+        id: 'fwd-1',
+        type: 'TEXT' as const,
+        content: 'Chia sẻ ngay',
+        previewText: 'Chia sẻ ngay',
+        senderId: 'me',
+        senderName: 'Me',
+        createdAt: '2026-12-05T03:10:00.000Z',
+      };
+
+      const tempSummary: ConversationSummary = {
+        id: tempId,
+        type: 'DIRECT',
+        title: 'Minh Anh',
+        avatarUrl: null,
+        memberCount: 2,
+        directParticipant: {
+          id: 'friend-9',
+          fullName: 'Minh Anh',
+          avatarUrl: null,
+          isOnline: true,
+        },
+        lastMessage: optimisticLastMessage,
+        createdAt: '2026-12-05T03:10:00.000Z',
+        updatedAt: '2026-12-05T03:10:00.000Z',
+      };
+
+      const existingOther: ConversationSummary = {
+        id: 'conv-other',
+        type: 'GROUP',
+        title: 'Nhóm Chung',
+        avatarUrl: null,
+        memberCount: 3,
+        createdAt: '2026-12-05T01:00:00.000Z',
+        updatedAt: '2026-12-05T01:00:00.000Z',
+      };
+
+      queryClient.setQueryData<ConversationSummary[]>(
+        conversationKeys.list({}),
+        [tempSummary, existingOther],
+      );
+      queryClient.setQueryData<ConversationSummary[]>(
+        conversationKeys.list({ type: 'GROUP' }),
+        [existingOther],
+      );
+
+      const createdDirect: ConversationSummary = {
+        id: 'conv-real-9',
+        type: 'DIRECT',
+        title: 'Minh Anh',
+        avatarUrl: null,
+        memberCount: 2,
+        directParticipant: {
+          id: 'friend-9',
+          fullName: 'Minh Anh',
+          avatarUrl: null,
+          isOnline: true,
+        },
+        lastMessage: null,
+        createdAt: '2026-12-05T03:10:01.000Z',
+        updatedAt: '2026-12-05T03:10:01.000Z',
+      };
+
+      upsertDirectConversationInListCaches(
+        queryClient,
+        createdDirect,
+        'friend-9',
+      );
+
+      const allList = queryClient.getQueryData<ConversationSummary[]>(
+        conversationKeys.list({}),
+      );
+      expect(allList).toHaveLength(2);
+      expect(allList?.map((c) => c.id)).toEqual(['conv-real-9', 'conv-other']);
+      expect(allList?.[0].lastMessage).toEqual(optimisticLastMessage);
+
+      // Tab GROUP không bị chèn hội thoại DIRECT
+      const groupList = queryClient.getQueryData<ConversationSummary[]>(
+        conversationKeys.list({ type: 'GROUP' }),
+      );
+      expect(groupList).toHaveLength(1);
+      expect(groupList?.[0].id).toBe('conv-other');
+    });
+
+    it('upsertAdminConversationInListCaches thay thế nguyên tử temp-admin-direct-* bằng ID thật và không tăng trùng totalItems', () => {
+      const queryClient = new QueryClient();
+      const tempId = 'temp-admin-direct-admin-2-1000';
+      const optimisticLastMessage = {
+        id: 'fwd-admin-1',
+        type: 'TEXT' as const,
+        content: 'Nhắn nội bộ Admin',
+        previewText: 'Nhắn nội bộ Admin',
+        senderId: 'admin-1',
+        senderName: 'Admin 1',
+        createdAt: '2026-12-05T03:15:00.000Z',
+      };
+
+      const tempAdminSummary: SupportConversationSummary = {
+        id: tempId,
+        type: 'ADMIN_DIRECT',
+        subject: 'Admin 2',
+        avatarUrl: null,
+        status: 'ACTIVE',
+        clientId: null,
+        relatedEntityType: null,
+        relatedEntityId: null,
+        createdBy: 'admin-1',
+        primaryAdminId: 'admin-1',
+        closedAt: null,
+        createdAt: '2026-12-05T03:15:00.000Z',
+        updatedAt: '2026-12-05T03:15:00.000Z',
+        client: null,
+        primaryAdmin: {
+          id: 'admin-1',
+          fullName: 'Admin 1',
+          email: 'a1@lyora.vn',
+          avatarUrl: null,
+          role: 'ADMIN',
+          isOnline: true,
+        },
+        members: [
+          {
+            id: 'm1',
+            conversationId: tempId,
+            userId: 'admin-1',
+            memberRole: 'PRIMARY_ADMIN',
+            joinedAt: '2026-12-05T03:15:00.000Z',
+            addedBy: null,
+            leftAt: null,
+            isActive: true,
+            user: null,
+          },
+          {
+            id: 'm2',
+            conversationId: tempId,
+            userId: 'admin-2',
+            memberRole: 'ADMIN_COLLABORATOR',
+            joinedAt: '2026-12-05T03:15:00.000Z',
+            addedBy: 'admin-1',
+            leftAt: null,
+            isActive: true,
+            user: null,
+          },
+        ],
+        requestId: null,
+        activeRequestCount: 0,
+        totalRequestCount: 0,
+        canSendMessage: true,
+        isLocked: false,
+        lockReason: null,
+        lastMessage: optimisticLastMessage,
+      };
+
+      queryClient.setQueryData<
+        PaginatedSupportResult<SupportConversationSummary>
+      >(supportKeys.adminConversationList({ audience: 'ADMIN' }), {
+        items: [tempAdminSummary],
+        meta: {
+          page: 1,
+          limit: 50,
+          totalItems: 1,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      });
+
+      const createdDetail: SupportConversationDetail = {
+        ...tempAdminSummary,
+        id: 'real-admin-conv-2',
+        lastMessage: null,
+        createdAt: '2026-12-05T03:15:01.000Z',
+        updatedAt: '2026-12-05T03:15:01.000Z',
+        histories: [],
+        request: null,
+        requests: [],
+        mediaItems: [],
+      };
+
+      upsertAdminConversationInListCaches(
+        queryClient,
+        createdDetail,
+        'admin-2',
+      );
+
+      const adminList = queryClient.getQueryData<
+        PaginatedSupportResult<SupportConversationSummary>
+      >(supportKeys.adminConversationList({ audience: 'ADMIN' }));
+      expect(adminList?.items).toHaveLength(1);
+      expect(adminList?.items[0].id).toBe('real-admin-conv-2');
+      expect(adminList?.items[0].lastMessage).toEqual(optimisticLastMessage);
+      expect(adminList?.meta.totalItems).toBe(1);
     });
   });
 });

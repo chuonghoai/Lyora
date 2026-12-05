@@ -395,23 +395,34 @@ export function useAdminMessagesController() {
         ...tempSummary
       } = tempDetail;
 
+      void queryClient.cancelQueries({
+        queryKey: supportKeys.adminConversationLists(),
+      });
+
+      const tempPrefix = `temp-admin-direct-${targetAdmin.id}-`;
       const listQueries = queryClient
         .getQueryCache()
         .findAll({ queryKey: supportKeys.adminConversationLists() });
 
       for (const query of listQueries) {
         const params = query.queryKey[4] as
-          | { audience?: string }
+          | { audience?: string; search?: string }
           | undefined;
         if (params?.audience === 'CLIENT') continue;
+        if (params?.search && params.search.trim().length > 0) continue;
         queryClient.setQueryData<PaginatedSupportResult<SupportConversationSummary>>(
           query.queryKey,
           (old) => {
             if (!old) return old;
-            if (old.items.some((item) => item.id === tempId)) return old;
             return {
               ...old,
-              items: [tempSummary, ...old.items],
+              items: [
+                tempSummary,
+                ...old.items.filter(
+                  (item) =>
+                    item.id !== tempId && !item.id.startsWith(tempPrefix),
+                ),
+              ],
             };
           },
         );
@@ -442,6 +453,13 @@ export function useAdminMessagesController() {
         ...createdSummary
       } = created;
 
+      const peerAdminId = created.members.find(
+        (m) => m.isActive && m.userId !== currentUser?.id,
+      )?.userId;
+      const peerTempPrefix = peerAdminId
+        ? `temp-admin-direct-${peerAdminId}-`
+        : null;
+
       const listQueries = queryClient
         .getQueryCache()
         .findAll({ queryKey: supportKeys.adminConversationLists() });
@@ -455,15 +473,36 @@ export function useAdminMessagesController() {
           query.queryKey,
           (old) => {
             if (!old) return old;
+            const matchingTemp = old.items.find(
+              (item) =>
+                item.id === tempId ||
+                (peerTempPrefix !== null && item.id.startsWith(peerTempPrefix)),
+            );
             const existingReal = old.items.find(
               (item) => item.id === created.id,
             );
+            const resolvedLastMessage =
+              createdSummary.lastMessage ??
+              existingReal?.lastMessage ??
+              matchingTemp?.lastMessage ??
+              null;
+            const mergedSummary: SupportConversationSummary = {
+              ...createdSummary,
+              lastMessage: resolvedLastMessage,
+              updatedAt:
+                createdSummary.lastMessage || !matchingTemp?.lastMessage
+                  ? createdSummary.updatedAt
+                  : matchingTemp.updatedAt,
+            };
             const filtered = old.items.filter(
-              (item) => item.id !== tempId && item.id !== created.id,
+              (item) =>
+                item.id !== tempId &&
+                (peerTempPrefix === null || !item.id.startsWith(peerTempPrefix)) &&
+                item.id !== created.id,
             );
             return {
               ...old,
-              items: [existingReal ?? createdSummary, ...filtered],
+              items: [mergedSummary, ...filtered],
             };
           },
         );

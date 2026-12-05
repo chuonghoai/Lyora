@@ -18,6 +18,7 @@ import {
   useTransferGroupOwnershipMutation,
   useUpdateGroupTitleMutation,
   type ConversationDetail,
+  type ConversationQueryParams,
   type ConversationSummary,
   type ConversationType,
 } from '@/features/conversations';
@@ -555,14 +556,31 @@ export function useMessagesController() {
           ],
         };
 
-        queryClient.setQueriesData<ConversationSummary[]>(
-          { queryKey: conversationKeys.lists() },
-          (old) => {
-            if (!old) return [tempSummary];
-            if (old.some((item) => item.id === tempId)) return old;
-            return [tempSummary, ...old];
-          },
-        );
+        void queryClient.cancelQueries({ queryKey: conversationKeys.lists() });
+
+        const tempPrefix = `temp-direct-${target.targetUserId}-`;
+        const listQueries = queryClient
+          .getQueryCache()
+          .findAll({ queryKey: conversationKeys.lists() });
+
+        for (const query of listQueries) {
+          const params = query.queryKey[2] as ConversationQueryParams | undefined;
+          if (params?.search && params.search.trim().length > 0) continue;
+          if (params?.type && params.type !== 'DIRECT') continue;
+          queryClient.setQueryData<ConversationSummary[]>(
+            query.queryKey,
+            (old) => {
+              if (!old) return [tempSummary];
+              return [
+                tempSummary,
+                ...old.filter(
+                  (item) =>
+                    item.id !== tempId && !item.id.startsWith(tempPrefix),
+                ),
+              ];
+            },
+          );
+        }
         queryClient.setQueryData<ConversationDetail>(
           conversationKeys.detail(tempId),
           tempDetail,
@@ -613,18 +631,34 @@ export function useMessagesController() {
             { queryKey: conversationKeys.lists() },
             (old) => {
               if (!old) return old;
+              const matchingTemp = old.find(
+                (item) =>
+                  item.id === tempId || item.id.startsWith(tempPrefix),
+              );
+              const existingReal = old.find((item) => item.id === created.id);
+              const resolvedLastMessage =
+                created.lastMessage ??
+                existingReal?.lastMessage ??
+                matchingTemp?.lastMessage ??
+                null;
               const realSummary: ConversationSummary = {
                 ...created,
                 memberCount: created.memberCount ?? 2,
                 directParticipant:
                   created.directParticipant ?? tempSummary.directParticipant,
-                lastMessage: created.lastMessage ?? null,
+                lastMessage: resolvedLastMessage,
+                updatedAt:
+                  created.lastMessage || !matchingTemp?.lastMessage
+                    ? created.updatedAt
+                    : matchingTemp.updatedAt,
               };
               const withoutDupes = old.filter(
-                (item) => item.id !== tempId && item.id !== created.id,
+                (item) =>
+                  item.id !== tempId &&
+                  !item.id.startsWith(tempPrefix) &&
+                  item.id !== created.id,
               );
-              const existingReal = old.find((item) => item.id === created.id);
-              return [existingReal ?? realSummary, ...withoutDupes];
+              return [realSummary, ...withoutDupes];
             },
           );
 
