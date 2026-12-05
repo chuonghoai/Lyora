@@ -39,11 +39,15 @@ import {
   type MessageConversationScope,
 } from '@/features/messages';
 import {
+  useAiChatCacheActions,
+} from '@/features/ai-chat';
+import {
   useClientSupportConversationDetailQuery,
   useClientSupportConversationsQuery,
   useSupportCacheActions,
   type SupportConversationSummary,
 } from '@/features/support';
+import { useAiRealtimeChat } from '@/ui/shared/ai-chat';
 import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
 import type { ForwardTargetConversation } from '@/ui/shared/ChatForwardMessageModal';
 
@@ -56,16 +60,27 @@ export function useMessagesController() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { prefetchConversationMessages } = useMessagesCacheActions();
   const { prefetchClientConversationDetail } = useSupportCacheActions();
+  const { prefetchAiChat } = useAiChatCacheActions();
 
   const initialTab = searchParams.get('tab');
+  const initialChannel = searchParams.get('channel');
   const initialConversationId = searchParams.get('conversationId')?.trim() || null;
 
+  const [isAiChannelSelected, setIsAiChannelSelected] = useState<boolean>(
+    () => initialChannel === 'ai',
+  );
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
-  >(() => (initialTab !== 'support' ? initialConversationId : null));
+  >(() =>
+    initialChannel !== 'ai' && initialTab !== 'support'
+      ? initialConversationId
+      : null,
+  );
   const [selectedSupportConversationId, setSelectedSupportConversationId] =
     useState<string | null>(() =>
-      initialTab === 'support' ? initialConversationId : null,
+      initialChannel !== 'ai' && initialTab === 'support'
+        ? initialConversationId
+        : null,
     );
   const [transferTargetUserId, setTransferTargetUserId] = useState<
     string | null
@@ -75,7 +90,7 @@ export function useMessagesController() {
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [activeView, setActiveView] = useState<MessagesActiveView>(() =>
-    initialConversationId ? 'detail' : 'list',
+    initialChannel === 'ai' || initialConversationId ? 'detail' : 'list',
   );
   const [isInfoPanelOpen, setIsInfoPanelOpen] = useState(false);
   const [isNewDirectModalOpen, setIsNewDirectModalOpen] = useState(false);
@@ -171,6 +186,10 @@ export function useMessagesController() {
     onOpenPost: handleOpenPostFromMessage,
   });
 
+  const aiChat = useAiRealtimeChat({
+    enabled: isAiChannelSelected,
+  });
+
   // Unread summary & auto mark-read when viewing a real conversation
   const unreadSummaryQuery = useMessageUnreadSummaryQuery();
   const unreadSummary = unreadSummaryQuery.data ?? EMPTY_MESSAGE_UNREAD_SUMMARY;
@@ -215,9 +234,20 @@ export function useMessagesController() {
   ]);
 
   useEffect(() => {
+    const requestedChannel = searchParams.get('channel');
     const requestedTab = searchParams.get('tab');
     const requestedConversationId =
       searchParams.get('conversationId')?.trim() || null;
+
+    if (requestedChannel === 'ai') {
+      setIsAiChannelSelected(true);
+      setSelectedConversationId(null);
+      setSelectedSupportConversationId(null);
+      setActiveView('detail');
+      return;
+    }
+
+    setIsAiChannelSelected(false);
 
     if (requestedTab === 'support') {
       setFilterType('SUPPORT');
@@ -358,11 +388,13 @@ export function useMessagesController() {
     (nextFilter: MessagesFilterType) => {
       setFilterType(nextFilter);
       setIsInfoPanelOpen(false);
+      setIsAiChannelSelected(false);
       if (nextFilter === 'SUPPORT') {
         setSelectedConversationId(null);
         setSearchParams(
           (prev) => {
             const next = new URLSearchParams(prev);
+            next.delete('channel');
             next.set('tab', 'support');
             next.delete('conversationId');
             return next;
@@ -374,6 +406,7 @@ export function useMessagesController() {
         setSearchParams(
           (prev) => {
             const next = new URLSearchParams(prev);
+            next.delete('channel');
             next.delete('tab');
             if (!selectedConversationId) {
               next.delete('conversationId');
@@ -387,9 +420,32 @@ export function useMessagesController() {
     [selectedConversationId, setSearchParams],
   );
 
+  const handleSelectAiChannel = useCallback(() => {
+    setIsAiChannelSelected(true);
+    setSelectedConversationId(null);
+    setSelectedSupportConversationId(null);
+    setIsInfoPanelOpen(false);
+    setActiveView('detail');
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('tab');
+        next.delete('conversationId');
+        next.set('channel', 'ai');
+        return next;
+      },
+      { replace: false },
+    );
+  }, [setSearchParams]);
+
+  const handlePrefetchAiChannel = useCallback(() => {
+    prefetchAiChat();
+  }, [prefetchAiChat]);
+
   // Select social conversation
   const handleSelectConversation = useCallback(
     (id: string) => {
+      setIsAiChannelSelected(false);
       setSelectedConversationId(id);
       setSelectedSupportConversationId(null);
       setActiveView('detail');
@@ -399,6 +455,7 @@ export function useMessagesController() {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          next.delete('channel');
           next.delete('tab');
           next.set('conversationId', id);
           return next;
@@ -412,12 +469,14 @@ export function useMessagesController() {
   // Select support conversation
   const handleSelectSupportConversation = useCallback(
     (id: string) => {
+      setIsAiChannelSelected(false);
       setSelectedSupportConversationId(id);
       setSelectedConversationId(null);
       setActiveView('detail');
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          next.delete('channel');
           next.set('tab', 'support');
           next.set('conversationId', id);
           return next;
@@ -1238,6 +1297,8 @@ export function useMessagesController() {
     handlePrefetchConversation,
     handlePrefetchSupportConversation,
     // State
+    isAiChannelSelected,
+    aiChat,
     selectedConversationId,
     selectedSupportConversationId,
     filterType,
@@ -1282,6 +1343,8 @@ export function useMessagesController() {
     // Actions
     setFilterType: handleFilterChange,
     setSearchQuery,
+    handleSelectAiChannel,
+    handlePrefetchAiChannel,
     handleSelectConversation,
     handleSelectSupportConversation,
     handleBackToList,

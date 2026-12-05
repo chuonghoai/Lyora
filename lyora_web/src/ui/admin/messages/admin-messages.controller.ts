@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
+import { useAiChatCacheActions } from '@/features/ai-chat';
 import {
   appendMessageToInfiniteCache,
   applyConversationReadCache,
@@ -43,6 +44,7 @@ import {
 } from '@/features/support';
 import { useAdminUserDetailQuery } from '@/features/user';
 import { ROUTES } from '@/routes/paths';
+import { useAiRealtimeChat } from '@/ui/shared/ai-chat';
 import {
   useRealtimeConversationChat,
   type DraftConversationStartResult,
@@ -78,8 +80,10 @@ export function useAdminMessagesController() {
   const { prefetchAdminConversationDetail, prefetchAdminConversations } =
     useSupportCacheActions();
   const { prefetchConversationMessages } = useMessagesCacheActions();
+  const { prefetchAiChat } = useAiChatCacheActions();
 
   const tabParam = searchParams.get('tab');
+  const channelParam = searchParams.get('channel');
   const paramConversationId = searchParams.get('conversationId')?.trim() || null;
   const paramDraftAdminId = searchParams.get('draftAdminId')?.trim() || null;
 
@@ -103,11 +107,16 @@ export function useAdminMessagesController() {
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery.trim(), 300);
 
+  const [isAiChannelSelected, setIsAiChannelSelected] = useState<boolean>(
+    () => channelParam === 'ai',
+  );
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
-  >(paramConversationId);
+  >(channelParam === 'ai' ? null : paramConversationId);
   const [mobileView, setMobileView] = useState<AdminMessagesMobileView>(
-    paramConversationId || paramDraftAdminId ? 'detail' : 'list',
+    channelParam === 'ai' || paramConversationId || paramDraftAdminId
+      ? 'detail'
+      : 'list',
   );
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
   const [forwardSearch, setForwardSearch] = useState('');
@@ -165,6 +174,15 @@ export function useAdminMessagesController() {
 
   // Sync URL params -> state when navigated externally
   useEffect(() => {
+    if (channelParam === 'ai') {
+      setIsAiChannelSelected(true);
+      setSelectedConversationId(null);
+      setMobileView('detail');
+      return;
+    }
+
+    setIsAiChannelSelected(false);
+
     if (tabParam === 'admin' || paramDraftAdminId) {
       setActiveTab('ADMIN');
     } else if (tabParam === 'client') {
@@ -179,7 +197,7 @@ export function useAdminMessagesController() {
       setIsDetailPanelOpen(false);
       setMobileView('detail');
     }
-  }, [tabParam, paramConversationId, paramDraftAdminId]);
+  }, [channelParam, tabParam, paramConversationId, paramDraftAdminId]);
 
   // Queries
   const conversationsQuery = useAdminSupportConversationsQuery({
@@ -591,6 +609,10 @@ export function useAdminMessagesController() {
     onOpenPost: handleOpenPostFromMessage,
   });
 
+  const aiChat = useAiRealtimeChat({
+    enabled: isAiChannelSelected,
+  });
+
   const forwardAdminsQuery = useAdminSupportSearchAdminsQuery(
     {
       search: debouncedForwardSearch || undefined,
@@ -723,8 +745,30 @@ export function useAdminMessagesController() {
   }, [groupAdminsQuery.data, currentUser?.id]);
 
   // Handlers
+  const handleSelectAiChannel = useCallback(() => {
+    setIsAiChannelSelected(true);
+    setSelectedConversationId(null);
+    setIsDetailPanelOpen(false);
+    setMobileView('detail');
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('conversationId');
+        next.delete('draftAdminId');
+        next.set('channel', 'ai');
+        return next;
+      },
+      { replace: false },
+    );
+  }, [setSearchParams]);
+
+  const handlePrefetchAiChannel = useCallback(() => {
+    prefetchAiChat();
+  }, [prefetchAiChat]);
+
   const handleSelectTab = useCallback(
     (nextTab: SupportConversationAudience) => {
+      setIsAiChannelSelected(false);
       setActiveTab(nextTab);
       setSelectedConversationId(null);
       setIsDetailPanelOpen(false);
@@ -732,6 +776,7 @@ export function useAdminMessagesController() {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          next.delete('channel');
           next.set('tab', nextTab === 'ADMIN' ? 'admin' : 'client');
           next.delete('conversationId');
           next.delete('draftAdminId');
@@ -757,6 +802,7 @@ export function useAdminMessagesController() {
 
   const handleSelectConversation = useCallback(
     (conversationId: string) => {
+      setIsAiChannelSelected(false);
       setSelectedConversationId(conversationId);
       setMobileView('detail');
       if (
@@ -768,6 +814,7 @@ export function useAdminMessagesController() {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          next.delete('channel');
           next.set('tab', activeTab === 'ADMIN' ? 'admin' : 'client');
           next.set('conversationId', conversationId);
           next.delete('draftAdminId');
@@ -1439,6 +1486,8 @@ export function useAdminMessagesController() {
 
   return {
     currentUserId: currentUser?.id ?? null,
+    isAiChannelSelected,
+    aiChat,
     activeTab,
     searchQuery,
     selectedConversationId,
@@ -1523,6 +1572,8 @@ export function useAdminMessagesController() {
     isDissolvingGroup: dissolveGroupMutation.isPending,
 
     // Handlers
+    handleSelectAiChannel,
+    handlePrefetchAiChannel,
     handleSelectTab,
     handlePrefetchTab,
     handleSelectConversation,

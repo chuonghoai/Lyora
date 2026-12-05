@@ -75,6 +75,9 @@ describe('RealtimeGateway', () => {
       'message.send',
       'message.typing.start',
       'message.typing.stop',
+      'ai.chat.send',
+      'ai.chat.stop',
+      'ai.chat.retry',
     ]);
     expect(client.disconnect).not.toHaveBeenCalled();
   });

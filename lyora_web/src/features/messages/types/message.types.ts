@@ -79,6 +79,8 @@ export interface ChatMessage {
   updatedAt: string;
   deliveryStatus?: MessageDeliveryStatus;
   localErrorMessage?: string | null;
+  isAiAssistant?: boolean;
+  aiStatus?: 'COMPLETED' | 'STOPPED' | 'ERROR';
 }
 
 export interface PaginatedMessages {

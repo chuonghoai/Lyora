@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppImage, EmptyState, ErrorState, formatRelativeTime } from '@/core';
+import type { AiConversationSummary } from '@/features/ai-chat';
 import {
   EMPTY_MESSAGE_UNREAD_SUMMARY,
   formatMessageBadgeCount,
@@ -10,6 +11,7 @@ import {
   type SupportConversationAudience,
   type SupportConversationSummary,
 } from '@/features/support';
+import { AiSidebarChannelItem } from '@/ui/shared/ai-chat';
 import {
   CloseIcon,
   GroupPlusIcon,
@@ -37,6 +39,10 @@ export interface AdminConversationSidebarProps {
   onRetry: () => void;
   onOpenDirectAdminModal: () => void;
   onOpenCreateGroupModal: () => void;
+  aiConversation?: AiConversationSummary | null;
+  isAiSelected?: boolean;
+  onSelectAi?: () => void;
+  onPrefetchAi?: () => void;
 }
 
 function getConversationDisplayMeta(
@@ -108,6 +114,10 @@ export const AdminConversationSidebar: React.FC<
   onRetry,
   onOpenDirectAdminModal,
   onOpenCreateGroupModal,
+  aiConversation = null,
+  isAiSelected = false,
+  onSelectAi,
+  onPrefetchAi,
 }) => {
   return (
     <aside
@@ -221,6 +231,16 @@ export const AdminConversationSidebar: React.FC<
 
       {/* Conversation Items */}
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
+        {onSelectAi && (
+          <AiSidebarChannelItem
+            conversation={aiConversation}
+            roleVariant="ADMIN"
+            isSelected={isAiSelected}
+            searchQuery={searchQuery}
+            onSelect={onSelectAi}
+            onPrefetch={onPrefetchAi}
+          />
+        )}
         {isLoading ? (
           Array.from({ length: 6 }).map((_, idx) => (
             <div

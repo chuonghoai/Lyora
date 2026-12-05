@@ -1,4 +1,9 @@
 import React from 'react';
+import {
+  AiChatWorkspace,
+  AiConversationInfoPanel,
+} from '@/ui/shared/ai-chat';
+import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { AddGroupMembersModal } from './components/AddGroupMembersModal';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { ConversationEmptyState } from './components/ConversationEmptyState';
@@ -17,7 +22,9 @@ import { useMessagesController } from './messages.controller';
 export const MessagesPage: React.FC = () => {
   const controller = useMessagesController();
   const hasAnySelection = Boolean(
-    controller.selectedConversationId || controller.selectedSupportConversationId,
+    controller.isAiChannelSelected ||
+      controller.selectedConversationId ||
+      controller.selectedSupportConversationId,
   );
 
   return (
@@ -51,6 +58,10 @@ export const MessagesPage: React.FC = () => {
           onRetrySupport={controller.handleRetrySupportConversations}
           onOpenSupportPage={() => controller.handleNavigateToSupport()}
           unreadSummary={controller.unreadSummary}
+          aiConversation={controller.aiChat.conversation}
+          isAiSelected={controller.isAiChannelSelected}
+          onSelectAi={controller.handleSelectAiChannel}
+          onPrefetchAi={controller.handlePrefetchAiChannel}
         />
       </div>
 
@@ -60,7 +71,17 @@ export const MessagesPage: React.FC = () => {
           controller.activeView === 'list' ? 'hidden md:flex' : 'flex'
         } h-full flex-1 min-w-0`}
       >
-        {controller.selectedSupportConversationId ? (
+        {controller.isAiChannelSelected ? (
+          <AiChatWorkspace
+            chat={controller.aiChat}
+            roleVariant="CLIENT"
+            isInfoPanelOpen={controller.isInfoPanelOpen}
+            onToggleInfoPanel={controller.handleToggleInfoPanel}
+            onBackToList={controller.handleBackToList}
+            onOpenPost={controller.handleOpenPostFromMessage}
+            onForwardMessage={controller.handleOpenForwardModal}
+          />
+        ) : controller.selectedSupportConversationId ? (
           <SupportConversationWorkspace controller={controller} />
         ) : controller.selectedConversationId ? (
           <ConversationWorkspace controller={controller} />
@@ -84,12 +105,37 @@ export const MessagesPage: React.FC = () => {
       {/* 3. Right Info Panel: Collapsible on desktop, full modal on mobile if open */}
       {controller.isInfoPanelOpen && hasAnySelection && (
         <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
-          {controller.selectedSupportConversationId ? (
+          {controller.isAiChannelSelected ? (
+            <AiConversationInfoPanel
+              chat={controller.aiChat}
+              roleVariant="CLIENT"
+              onClose={controller.handleCloseInfoPanel}
+              onOpenPost={controller.handleOpenPostFromMessage}
+            />
+          ) : controller.selectedSupportConversationId ? (
             <SupportConversationInfoPanel controller={controller} />
           ) : (
             <ConversationInfoPanel controller={controller} />
           )}
         </div>
+      )}
+
+      {controller.isAiChannelSelected && (
+        <ChatForwardMessageModal
+          isOpen={Boolean(controller.forwardingMessage)}
+          message={controller.forwardingMessage}
+          targets={controller.forwardTargets}
+          extraTargets={controller.extraForwardTargets}
+          extraSectionTitle="Bạn bè chưa có hội thoại"
+          searchValue={controller.forwardSearch}
+          onSearchChange={controller.handleForwardSearchChange}
+          isLoadingExtra={controller.isLoadingExtraForwardTargets}
+          hasMoreExtra={controller.hasMoreExtraForwardTargets}
+          isFetchingMoreExtra={controller.isFetchingMoreExtraForwardTargets}
+          onLoadMoreExtra={controller.handleLoadMoreExtraForwardTargets}
+          onClose={controller.handleCloseForwardModal}
+          onForwardToTarget={controller.handleForwardMessageToTarget}
+        />
       )}
 
       {/* Modals */}

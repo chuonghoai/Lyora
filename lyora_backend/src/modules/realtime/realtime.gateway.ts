@@ -11,8 +11,10 @@ import type { Server, Socket } from 'socket.io';
 import type { JwtPayload } from '../../common/interfaces/authenticated-user.interface';
 import { UserRole } from '../../common/enums/role.enum';
 import {
+  REALTIME_AI_CHAT_SERVICE,
   REALTIME_FRIENDS_SERVICE,
   REALTIME_MESSAGES_SERVICE,
+  type RealtimeAiChatService,
   type RealtimeFriendsService,
   type RealtimeMessagesService,
 } from './realtime.constants';
@@ -40,6 +42,8 @@ const MESSAGE_SEND_RATE_LIMIT_MAX = 30;
 const MESSAGE_SEND_RATE_LIMIT_WINDOW_MS = 10_000;
 const TYPING_RATE_LIMIT_MAX = 20;
 const TYPING_RATE_LIMIT_WINDOW_MS = 10_000;
+const AI_CHAT_SEND_BURST_LIMIT_MAX = 15;
+const AI_CHAT_SEND_BURST_WINDOW_MS = 60_000;
 
 function resolveAllowedRealtimeOrigins(): string[] {
   const raw = process.env.CORS_ORIGIN ?? '';
@@ -94,6 +98,7 @@ export class RealtimeGateway implements OnGatewayConnection {
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly sendRateTimestamps = new Map<string, number[]>();
   private readonly typingRateTimestamps = new Map<string, number[]>();
+  private readonly aiChatRateTimestamps = new Map<string, number[]>();
 
   @WebSocketServer()
   private server!: Server;
@@ -127,6 +132,7 @@ export class RealtimeGateway implements OnGatewayConnection {
       clientData.role = payload.role;
       await client.join(this.userRoom(payload.sub));
       this.registerMessageActionHandlers(client, payload.sub, payload.role);
+      this.registerAiChatActionHandlers(client, payload.sub, payload.role);
       if (payload.role === UserRole.CLIENT) {
         this.registerFriendActionHandlers(client, payload.sub);
       }
@@ -171,6 +177,138 @@ export class RealtimeGateway implements OnGatewayConnection {
     client.on('message.typing.stop', (payload: unknown) => {
       void this.handleTypingAction(currentUserId, role, payload, false);
     });
+  }
+
+  private registerAiChatActionHandlers(
+    client: Socket,
+    currentUserId: string,
+    role: UserRole,
+  ): void {
+    client.on('ai.chat.send', (payload: unknown, acknowledge?: unknown) => {
+      void this.handleAiChatSend(currentUserId, role, payload, acknowledge);
+    });
+    client.on('ai.chat.stop', (payload: unknown, acknowledge?: unknown) => {
+      void this.handleAiChatStop(currentUserId, role, payload, acknowledge);
+    });
+    client.on('ai.chat.retry', (payload: unknown, acknowledge?: unknown) => {
+      void this.handleAiChatRetry(currentUserId, role, payload, acknowledge);
+    });
+  }
+
+  private async handleAiChatSend(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    acknowledge: unknown,
+  ): Promise<void> {
+    const respond = this.toAcknowledgement(acknowledge);
+    if (
+      !this.consumeRateLimit(
+        this.aiChatRateTimestamps,
+        currentUserId,
+        AI_CHAT_SEND_BURST_LIMIT_MAX,
+        AI_CHAT_SEND_BURST_WINDOW_MS,
+      )
+    ) {
+      respond?.({
+        success: false,
+        message:
+          'Bạn đang gửi câu hỏi cho Lyora AI quá nhanh. Vui lòng đợi ít giây rồi thử lại.',
+      });
+      return;
+    }
+
+    try {
+      const aiChatService = this.moduleRef.get<RealtimeAiChatService>(
+        REALTIME_AI_CHAT_SERVICE,
+        { strict: false },
+      );
+      const data = await aiChatService.sendMessageRealtime(
+        { id: currentUserId, role },
+        payload,
+      );
+      respond?.({ success: true, data });
+    } catch (error) {
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể gửi tin nhắn cho Lyora AI. Vui lòng thử lại.',
+        ),
+      });
+    }
+  }
+
+  private async handleAiChatStop(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    acknowledge: unknown,
+  ): Promise<void> {
+    const respond = this.toAcknowledgement(acknowledge);
+    try {
+      const aiChatService = this.moduleRef.get<RealtimeAiChatService>(
+        REALTIME_AI_CHAT_SERVICE,
+        { strict: false },
+      );
+      const data = await aiChatService.stopActiveStream(
+        { id: currentUserId, role },
+        payload,
+      );
+      respond?.({ success: true, data });
+    } catch (error) {
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể dừng phản hồi của Lyora AI lúc này.',
+        ),
+      });
+    }
+  }
+
+  private async handleAiChatRetry(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    acknowledge: unknown,
+  ): Promise<void> {
+    const respond = this.toAcknowledgement(acknowledge);
+    if (
+      !this.consumeRateLimit(
+        this.aiChatRateTimestamps,
+        currentUserId,
+        AI_CHAT_SEND_BURST_LIMIT_MAX,
+        AI_CHAT_SEND_BURST_WINDOW_MS,
+      )
+    ) {
+      respond?.({
+        success: false,
+        message:
+          'Bạn đang thử lại quá nhanh. Vui lòng đợi ít giây rồi thử lại.',
+      });
+      return;
+    }
+
+    try {
+      const aiChatService = this.moduleRef.get<RealtimeAiChatService>(
+        REALTIME_AI_CHAT_SERVICE,
+        { strict: false },
+      );
+      const data = await aiChatService.retryFromUserMessage(
+        { id: currentUserId, role },
+        payload,
+      );
+      respond?.({ success: true, data });
+    } catch (error) {
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể thử lại câu hỏi lúc này. Vui lòng thử lại.',
+        ),
+      });
+    }
   }
 
   private consumeRateLimit(

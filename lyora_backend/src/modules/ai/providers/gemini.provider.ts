@@ -8,9 +8,20 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   AiProviderError,
+  type AiChatStreamChunk,
+  type AiChatStreamRequest,
+  type AiChatTurn,
   type AiStructuredRequest,
   type IAiProvider,
 } from '../interfaces/ai-provider.interface';
+
+const SAFETY_FINISH_REASONS = new Set<string>([
+  'SAFETY',
+  'PROHIBITED_CONTENT',
+  'BLOCKLIST',
+  'SPII',
+  'RECITATION',
+]);
 
 interface UpstreamErrorInfo {
   name: string;
@@ -180,6 +191,245 @@ export class GeminiProvider implements IAiProvider {
         throw this.normalizeError(fallbackError, signal);
       }
     }
+  }
+
+  async *generateChatStream(
+    request: AiChatStreamRequest,
+    signal?: AbortSignal,
+  ): AsyncGenerator<AiChatStreamChunk, void, unknown> {
+    if (!this.client) {
+      throw new AiProviderError(
+        'UPSTREAM_ERROR',
+        'Gemini client is not configured',
+      );
+    }
+
+    const canUseFallback =
+      this.fallbackModelName.length > 0 &&
+      this.fallbackModelName !== this.modelName;
+
+    let hasYieldedDelta = false;
+
+    try {
+      for await (const chunk of this.streamWithTransientRetry(
+        this.modelName,
+        request,
+        signal,
+      )) {
+        if (chunk.type === 'delta') {
+          hasYieldedDelta = true;
+        }
+        yield chunk;
+      }
+      return;
+    } catch (error) {
+      if (
+        hasYieldedDelta ||
+        !canUseFallback ||
+        signal?.aborted ||
+        !this.shouldFallbackOnError(error)
+      ) {
+        throw this.normalizeError(error, signal);
+      }
+
+      const hasAudioInput = Boolean(
+        request.currentTurn.mediaParts?.some((part) =>
+          part.mimeType.toLowerCase().startsWith('audio/'),
+        ),
+      );
+      if (
+        hasAudioInput &&
+        this.fallbackModelName.toLowerCase().includes('gemma')
+      ) {
+        this.logger.warn(
+          `Primary model (${this.modelName}) unavailable for audio chat; refusing fallback to ${this.fallbackModelName} to prevent hallucination`,
+        );
+        throw new AiProviderError(
+          'MEDIA_UNSUPPORTED_ON_FALLBACK',
+          'Fallback model does not support audio input',
+        );
+      }
+
+      const reason =
+        error instanceof AiProviderError
+          ? error.code
+          : (extractUpstreamErrorInfo(error).status ?? 'UNAVAILABLE');
+      this.logger.warn(
+        `Primary chat model (${this.modelName}) unavailable (${reason}), falling back to ${this.fallbackModelName}`,
+      );
+
+      try {
+        for await (const chunk of this.invokeChatStreamModel(
+          this.fallbackModelName,
+          request,
+          signal,
+        )) {
+          yield chunk;
+        }
+      } catch (fallbackError) {
+        throw this.normalizeError(fallbackError, signal);
+      }
+    }
+  }
+
+  private async *streamWithTransientRetry(
+    model: string,
+    request: AiChatStreamRequest,
+    signal?: AbortSignal,
+  ): AsyncGenerator<AiChatStreamChunk, void, unknown> {
+    let emitted = false;
+    try {
+      for await (const chunk of this.invokeChatStreamModel(
+        model,
+        request,
+        signal,
+      )) {
+        if (chunk.type === 'delta') {
+          emitted = true;
+        }
+        yield chunk;
+      }
+    } catch (firstError) {
+      const info = extractUpstreamErrorInfo(firstError);
+      if (
+        emitted ||
+        firstError instanceof AiProviderError ||
+        isAbortError(info, signal) ||
+        !isTransientUpstreamError(info)
+      ) {
+        throw firstError;
+      }
+
+      this.logger.warn(
+        `Transient upstream error on chat stream ${model} (status=${info.status ?? 'unknown'}), retrying once`,
+      );
+      await delayWithAbort(TRANSIENT_RETRY_DELAY_MS, signal);
+      for await (const chunk of this.invokeChatStreamModel(
+        model,
+        request,
+        signal,
+      )) {
+        yield chunk;
+      }
+    }
+  }
+
+  private buildChatTurnContent(model: string, turn: AiChatTurn) {
+    const parts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [];
+
+    if (turn.text.trim().length > 0) {
+      parts.push({ text: turn.text });
+    }
+
+    const activeMedia = this.filterMediaPartsForModel(model, turn.mediaParts);
+    for (const part of activeMedia) {
+      parts.push({
+        inlineData: {
+          mimeType: part.mimeType,
+          data: part.data.toString('base64'),
+        },
+      });
+    }
+
+    if (parts.length === 0) {
+      parts.push({ text: ' ' });
+    }
+
+    return {
+      role: turn.role,
+      parts,
+    };
+  }
+
+  private async *invokeChatStreamModel(
+    model: string,
+    request: AiChatStreamRequest,
+    signal?: AbortSignal,
+  ): AsyncGenerator<AiChatStreamChunk, void, unknown> {
+    const contents = [
+      ...request.history.map((turn) => this.buildChatTurnContent(model, turn)),
+      this.buildChatTurnContent(model, request.currentTurn),
+    ];
+
+    const stream = await this.client!.models.generateContentStream({
+      model,
+      contents,
+      config: {
+        systemInstruction: request.systemInstruction,
+        maxOutputTokens: request.maxOutputTokens ?? this.defaultMaxOutputTokens,
+        temperature: request.temperature ?? 0.2,
+        topP: request.topP ?? 0.85,
+        abortSignal: signal,
+        safetySettings: [
+          {
+            category: HarmCategory.HARM_CATEGORY_HARASSMENT,
+            threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
+          },
+          {
+            category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+            threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
+          },
+          {
+            category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+            threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
+          },
+          {
+            category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+            threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
+          },
+        ],
+      },
+    });
+
+    let lastFinishReason: string | undefined;
+
+    for await (const chunk of stream) {
+      if (signal?.aborted) {
+        throw new AiProviderError('TIMEOUT', 'Gemini chat stream aborted');
+      }
+
+      const candidate = chunk.candidates?.[0];
+      const finishReason = candidate?.finishReason
+        ? String(candidate.finishReason)
+        : undefined;
+      if (finishReason) {
+        lastFinishReason = finishReason;
+      }
+
+      const blockReason = (
+        chunk as unknown as { promptFeedback?: { blockReason?: string } }
+      ).promptFeedback?.blockReason;
+      if (
+        blockReason ||
+        (finishReason && SAFETY_FINISH_REASONS.has(finishReason))
+      ) {
+        yield {
+          type: 'done',
+          modelName: model,
+          finishReason: finishReason ?? blockReason,
+          blockedBySafety: true,
+        };
+        return;
+      }
+
+      const deltaText = chunk.text ?? '';
+      if (deltaText.length > 0) {
+        yield {
+          type: 'delta',
+          text: deltaText,
+          modelName: model,
+        };
+      }
+    }
+
+    yield {
+      type: 'done',
+      modelName: model,
+      finishReason: lastFinishReason,
+      blockedBySafety: false,
+    };
   }
 
   private async requestWithTransientRetry<T>(

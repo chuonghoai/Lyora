@@ -777,6 +777,13 @@ export class MessagesService implements RealtimeMessagesService {
     return preview;
   }
 
+  async resolvePostPreviewsMap(
+    user: RealtimeMessagesActor,
+    postIds: string[],
+  ): Promise<Map<string, MessageSharedPostPreview>> {
+    return this.loadPostPreviewsMap(postIds, user);
+  }
+
   async uploadMessageMedia(
     files: Express.Multer.File[],
   ): Promise<MessageAttachment[]> {

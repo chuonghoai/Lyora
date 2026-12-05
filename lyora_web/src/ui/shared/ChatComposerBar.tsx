@@ -50,6 +50,9 @@ export interface ChatComposerBarProps {
   replyingMessage?: ChatMessage | null;
   onCancelReply?: () => void;
   isSending?: boolean;
+  isStreaming?: boolean;
+  onStopStreaming?: () => void;
+  showVideoButton?: boolean;
   disabled?: boolean;
   lockedPlaceholder?: string;
   placeholder?: string;
@@ -79,6 +82,9 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
   replyingMessage = null,
   onCancelReply,
   isSending = false,
+  isStreaming = false,
+  onStopStreaming,
+  showVideoButton = true,
   disabled = false,
   lockedPlaceholder = 'Hội thoại đã khóa, chỉ có thể xem lại lịch sử...',
   placeholder = 'Nhập tin nhắn... (Enter để gửi, Shift + Enter để xuống dòng)',
@@ -125,10 +131,11 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
   const canSend =
     !disabled &&
     !isSending &&
+    !isStreaming &&
     !isRecordingAudio &&
     (text.trim().length > 0 || hasAttachments);
 
-  const actionDisabled = disabled || isSending || isRecordingAudio;
+  const actionDisabled = disabled || isSending || isStreaming || isRecordingAudio;
 
   return (
     <footer className="bg-background px-3 pb-3 pt-1.5 sm:px-4 sm:pb-3.5 shrink-0">
@@ -350,16 +357,18 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
               </button>
 
               {/* 2. Nút Gửi video */}
-              <button
-                type="button"
-                disabled={actionDisabled}
-                onClick={() => videoInputRef.current?.click()}
-                aria-label="Gửi video"
-                title={disabled ? 'Hội thoại đã khóa' : 'Chọn một hoặc nhiều video'}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-secondary/70 hover:text-primary transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              >
-                <ChatVideoIcon className="h-[18px] w-[18px]" />
-              </button>
+              {showVideoButton && (
+                <button
+                  type="button"
+                  disabled={actionDisabled}
+                  onClick={() => videoInputRef.current?.click()}
+                  aria-label="Gửi video"
+                  title={disabled ? 'Hội thoại đã khóa' : 'Chọn một hoặc nhiều video'}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-secondary/70 hover:text-primary transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <ChatVideoIcon className="h-[18px] w-[18px]" />
+                </button>
+              )}
 
               {/* 3. Nút Thu âm Audio */}
               <button
@@ -392,21 +401,41 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
               </button>
             </div>
 
-            {/* Nút Send duy nhất */}
-            <button
-              type="button"
-              disabled={!canSend}
-              onClick={onSend}
-              aria-label="Gửi tin nhắn"
-              title={disabled ? 'Hội thoại đã khóa' : 'Gửi tin nhắn'}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary shadow-xs transition-colors hover:bg-primary-hover active:bg-primary-active cursor-pointer disabled:bg-background disabled:text-muted/45 disabled:border disabled:border-border/60 disabled:shadow-none disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              {isSending ? (
-                <LoadingSpinner size="sm" />
-              ) : (
-                <ChatSendIcon className="h-4 w-4" />
-              )}
-            </button>
+            {/* Nút Dừng tạo (khi AI đang stream) hoặc Nút Send duy nhất */}
+            {isStreaming && onStopStreaming ? (
+              <button
+                type="button"
+                onClick={onStopStreaming}
+                aria-label="Dừng tạo phản hồi"
+                title="Dừng tạo phản hồi"
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-foreground px-3 text-xs font-semibold text-card shadow-xs transition-colors hover:bg-foreground/90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  fill="currentColor"
+                  className="h-3 w-3 shrink-0"
+                >
+                  <rect x="3" y="3" width="10" height="10" rx="2" />
+                </svg>
+                <span>Dừng tạo</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!canSend}
+                onClick={onSend}
+                aria-label="Gửi tin nhắn"
+                title={disabled ? 'Hội thoại đã khóa' : 'Gửi tin nhắn'}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary shadow-xs transition-colors hover:bg-primary-hover active:bg-primary-active cursor-pointer disabled:bg-background disabled:text-muted/45 disabled:border disabled:border-border/60 disabled:shadow-none disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                {isSending ? (
+                  <LoadingSpinner size="sm" />
+                ) : (
+                  <ChatSendIcon className="h-4 w-4" />
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>

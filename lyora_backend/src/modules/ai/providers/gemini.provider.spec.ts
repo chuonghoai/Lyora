@@ -1,6 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import {
   AiProviderError,
+  type AiChatStreamChunk,
+  type AiChatStreamRequest,
   type AiStructuredRequest,
 } from '../interfaces/ai-provider.interface';
 import { GeminiProvider } from './gemini.provider';
@@ -9,11 +11,16 @@ const mockGenerateContent = jest.fn<
   Promise<unknown>,
   [Record<string, unknown>]
 >();
+const mockGenerateContentStream = jest.fn<
+  Promise<AsyncIterable<Record<string, unknown>>>,
+  [Record<string, unknown>]
+>();
 
 jest.mock('@google/genai', () => ({
   GoogleGenAI: jest.fn().mockImplementation(() => ({
     models: {
       generateContent: mockGenerateContent,
+      generateContentStream: mockGenerateContentStream,
     },
   })),
   FinishReason: {
@@ -57,6 +64,7 @@ describe('GeminiProvider', () => {
 
   beforeEach(() => {
     mockGenerateContent.mockReset();
+    mockGenerateContentStream.mockReset();
   });
 
   it('retries primary model once on transient 503 and succeeds without fallback', async () => {
@@ -269,6 +277,153 @@ describe('GeminiProvider', () => {
           ],
         },
       ],
+    });
+  });
+
+  describe('generateChatStream', () => {
+    const sampleChatRequest: AiChatStreamRequest = {
+      systemInstruction: 'Bạn là Lyora AI.',
+      history: [{ role: 'user', text: 'Xin chào' }],
+      currentTurn: { role: 'user', text: 'Làm sao đổi ảnh đại diện?' },
+    };
+
+    function createAsyncStream(items: Array<Record<string, unknown>>) {
+      return (async function* () {
+        for (const item of items) {
+          await Promise.resolve();
+          yield item;
+        }
+      })();
+    }
+
+    async function collectChunks(
+      gen: AsyncGenerator<AiChatStreamChunk, void, unknown>,
+    ): Promise<AiChatStreamChunk[]> {
+      const chunks: AiChatStreamChunk[] = [];
+      for await (const chunk of gen) {
+        chunks.push(chunk);
+      }
+      return chunks;
+    }
+
+    it('streams multiple delta chunks and emits done with primary model name', async () => {
+      mockGenerateContentStream.mockResolvedValueOnce(
+        createAsyncStream([
+          { text: 'Bước 1: ' },
+          { text: 'Vào Hồ sơ.', candidates: [{ finishReason: 'STOP' }] },
+        ]),
+      );
+
+      const provider = createProvider();
+      const chunks = await collectChunks(
+        provider.generateChatStream(sampleChatRequest),
+      );
+
+      expect(chunks).toEqual([
+        { type: 'delta', text: 'Bước 1: ', modelName: 'gemini-3.5-flash-lite' },
+        {
+          type: 'delta',
+          text: 'Vào Hồ sơ.',
+          modelName: 'gemini-3.5-flash-lite',
+        },
+        {
+          type: 'done',
+          modelName: 'gemini-3.5-flash-lite',
+          finishReason: 'STOP',
+          blockedBySafety: false,
+        },
+      ]);
+    });
+
+    it('falls back to gemma-4-31b-it on 429 before first delta for text/image turns', async () => {
+      const rateLimitError = Object.assign(
+        new Error('429 RESOURCE_EXHAUSTED'),
+        {
+          status: 429,
+        },
+      );
+      mockGenerateContentStream
+        .mockRejectedValueOnce(rateLimitError)
+        .mockResolvedValueOnce(
+          createAsyncStream([
+            {
+              text: 'Phản hồi từ Gemma',
+              candidates: [{ finishReason: 'STOP' }],
+            },
+          ]),
+        );
+
+      const provider = createProvider();
+      const chunks = await collectChunks(
+        provider.generateChatStream(sampleChatRequest),
+      );
+
+      expect(chunks).toEqual([
+        {
+          type: 'delta',
+          text: 'Phản hồi từ Gemma',
+          modelName: 'gemma-4-31b-it',
+        },
+        {
+          type: 'done',
+          modelName: 'gemma-4-31b-it',
+          finishReason: 'STOP',
+          blockedBySafety: false,
+        },
+      ]);
+      expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
+    });
+
+    it('throws MEDIA_UNSUPPORTED_ON_FALLBACK instead of dropping audio when falling back to gemma', async () => {
+      const rateLimitError = Object.assign(
+        new Error('429 RESOURCE_EXHAUSTED'),
+        {
+          status: 429,
+        },
+      );
+      mockGenerateContentStream.mockRejectedValueOnce(rateLimitError);
+
+      const provider = createProvider();
+      const audioRequest: AiChatStreamRequest = {
+        ...sampleChatRequest,
+        currentTurn: {
+          role: 'user',
+          text: 'Nghe giúp mình tin nhắn thoại này',
+          mediaParts: [
+            { mimeType: 'audio/webm', data: Buffer.from('fake-audio') },
+          ],
+        },
+      };
+
+      await expect(
+        collectChunks(provider.generateChatStream(audioRequest)),
+      ).rejects.toMatchObject({
+        name: 'AiProviderError',
+        code: 'MEDIA_UNSUPPORTED_ON_FALLBACK',
+      });
+      expect(mockGenerateContentStream).toHaveBeenCalledTimes(1);
+    });
+
+    it('yields blockedBySafety=true immediately when candidate finishReason is SAFETY', async () => {
+      mockGenerateContentStream.mockResolvedValueOnce(
+        createAsyncStream([
+          { text: '', candidates: [{ finishReason: 'SAFETY' }] },
+        ]),
+      );
+
+      const provider = createProvider();
+      const chunks = await collectChunks(
+        provider.generateChatStream(sampleChatRequest),
+      );
+
+      expect(chunks).toEqual([
+        {
+          type: 'done',
+          modelName: 'gemini-3.5-flash-lite',
+          finishReason: 'SAFETY',
+          blockedBySafety: true,
+        },
+      ]);
     });
   });
 });

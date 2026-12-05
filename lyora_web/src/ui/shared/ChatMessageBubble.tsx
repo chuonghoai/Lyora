@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AppImage, LoadingSpinner, toast, useClickOutside } from '@/core';
+import webIconSymbol from '@/core/assets/web_icon_symbol.svg';
 import type { ChatMessage } from '@/features/messages';
 import { ChatAudioPlayer } from './ChatAudioPlayer';
 import {
@@ -479,7 +480,18 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
     >
       <div className="flex items-start gap-2.5 min-w-0 max-w-[82%] sm:max-w-[72%] lg:max-w-[66%]">
         {showSenderMeta &&
-          (onOpenUserProfile ? (
+          (message.isAiAssistant ? (
+            <div className="relative shrink-0 mt-0.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full border border-secondary-strong/70 bg-secondary p-1.5">
+                <img
+                  src={webIconSymbol}
+                  alt=""
+                  aria-hidden="true"
+                  className="h-full w-full"
+                />
+              </div>
+            </div>
+          ) : onOpenUserProfile ? (
             <button
               type="button"
               onClick={() => onOpenUserProfile(message.senderId)}
@@ -519,7 +531,11 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
         <div className="flex items-center gap-1.5 min-w-0 max-w-full">
           <div className="flex flex-col items-start min-w-0 max-w-full">
             {showSenderMeta &&
-              (onOpenUserProfile ? (
+              (message.isAiAssistant ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary-active mb-1 ml-1">
+                  <span>{senderName}</span>
+                </span>
+              ) : onOpenUserProfile ? (
                 <button
                   type="button"
                   onClick={() => onOpenUserProfile(message.senderId)}
@@ -536,6 +552,12 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
             {renderReplyQuote()}
             {bubbleBodyWithStatus}
             {renderFailedActions()}
+
+            {message.isAiAssistant && message.aiStatus === 'STOPPED' && (
+              <span className="mt-1 pl-1 text-[11px] text-muted">
+                Đã dừng tạo phản hồi
+              </span>
+            )}
 
             {showTimestamp && timeFormatted && !isSending && !isFailed && (
               <span className="mt-1 text-[10px] text-muted pl-1 tabular-nums">

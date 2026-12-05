@@ -1,6 +1,11 @@
 import React from 'react';
 import { Button, EmptyState } from '@/core';
 import {
+  AiChatWorkspace,
+  AiConversationInfoPanel,
+} from '@/ui/shared/ai-chat';
+import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
+import {
   CloseIcon,
   MessageSquareIcon,
   SupportHeadsetIcon,
@@ -44,6 +49,10 @@ export const AdminMessagesView: React.FC = () => {
           onRetry={ctrl.handleRetryConversations}
           onOpenDirectAdminModal={ctrl.handleOpenDirectAdminModal}
           onOpenCreateGroupModal={ctrl.handleOpenCreateGroupModal}
+          aiConversation={ctrl.aiChat.conversation}
+          isAiSelected={ctrl.isAiChannelSelected}
+          onSelectAi={ctrl.handleSelectAiChannel}
+          onPrefetchAi={ctrl.handlePrefetchAiChannel}
         />
       </div>
 
@@ -53,7 +62,17 @@ export const AdminMessagesView: React.FC = () => {
           ctrl.mobileView === 'list' ? 'hidden md:flex' : 'flex'
         } h-full flex-1 min-w-0`}
       >
-        {ctrl.selectedConversationId || ctrl.draftDirectAdmin || ctrl.isLoadingDraftAdmin ? (
+        {ctrl.isAiChannelSelected ? (
+          <AiChatWorkspace
+            chat={ctrl.aiChat}
+            roleVariant="ADMIN"
+            isInfoPanelOpen={ctrl.isDetailPanelOpen}
+            onToggleInfoPanel={ctrl.handleToggleDetailPanel}
+            onBackToList={ctrl.handleBackToList}
+            onOpenPost={ctrl.handleOpenPostFromMessage}
+            onForwardMessage={ctrl.handleOpenForwardModal}
+          />
+        ) : ctrl.selectedConversationId || ctrl.draftDirectAdmin || ctrl.isLoadingDraftAdmin ? (
           <AdminConversationWorkspace controller={ctrl} />
         ) : (
           <div className="flex h-full flex-1 items-center justify-center p-6">
@@ -93,10 +112,35 @@ export const AdminMessagesView: React.FC = () => {
       </div>
 
       {/* 3. Right Conversation Detail Drawer */}
-      {ctrl.isDetailPanelOpen && ctrl.selectedConversationId && (
-        <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
-          <AdminConversationDetailPanel controller={ctrl} />
-        </div>
+      {ctrl.isDetailPanelOpen &&
+        (ctrl.selectedConversationId || ctrl.isAiChannelSelected) && (
+          <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
+            {ctrl.isAiChannelSelected ? (
+              <AiConversationInfoPanel
+                chat={ctrl.aiChat}
+                roleVariant="ADMIN"
+                onClose={ctrl.handleCloseDetailPanel}
+                onOpenPost={ctrl.handleOpenPostFromMessage}
+              />
+            ) : (
+              <AdminConversationDetailPanel controller={ctrl} />
+            )}
+          </div>
+        )}
+
+      {ctrl.isAiChannelSelected && (
+        <ChatForwardMessageModal
+          isOpen={Boolean(ctrl.forwardingMessage)}
+          message={ctrl.forwardingMessage}
+          targets={ctrl.forwardTargets}
+          extraTargets={ctrl.extraForwardTargets}
+          extraSectionTitle="Quản trị viên chưa có hội thoại"
+          searchValue={ctrl.forwardSearch}
+          onSearchChange={ctrl.handleForwardSearchChange}
+          isLoadingExtra={ctrl.isLoadingExtraForwardTargets}
+          onClose={ctrl.handleCloseForwardModal}
+          onForwardToTarget={ctrl.handleForwardMessageToTarget}
+        />
       )}
 
       {/* Modals */}

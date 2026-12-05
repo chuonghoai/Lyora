@@ -12,8 +12,36 @@ export interface AiStructuredRequest {
   temperature?: number;
 }
 
+export interface AiChatTurn {
+  role: 'user' | 'model';
+  text: string;
+  mediaParts?: AiMediaPart[];
+}
+
+export interface AiChatStreamRequest {
+  systemInstruction: string;
+  history: AiChatTurn[];
+  currentTurn: AiChatTurn;
+  maxOutputTokens?: number;
+  temperature?: number;
+  topP?: number;
+}
+
+export interface AiChatStreamChunk {
+  type: 'delta' | 'done';
+  text?: string;
+  modelName: string;
+  finishReason?: string;
+  blockedBySafety?: boolean;
+}
+
 export type AiProviderErrorCode =
-  'RATE_LIMITED' | 'TIMEOUT' | 'INVALID_RESPONSE' | 'UPSTREAM_ERROR';
+  | 'RATE_LIMITED'
+  | 'TIMEOUT'
+  | 'INVALID_RESPONSE'
+  | 'MEDIA_UNSUPPORTED_ON_FALLBACK'
+  | 'SAFETY_BLOCKED'
+  | 'UPSTREAM_ERROR';
 
 export class AiProviderError extends Error {
   constructor(
@@ -33,4 +61,8 @@ export interface IAiProvider {
     request: AiStructuredRequest,
     signal?: AbortSignal,
   ): Promise<T>;
+  generateChatStream(
+    request: AiChatStreamRequest,
+    signal?: AbortSignal,
+  ): AsyncGenerator<AiChatStreamChunk, void, unknown>;
 }

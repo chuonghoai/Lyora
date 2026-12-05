@@ -5,4 +5,5 @@ export * from './system';
 export * from './posts';
 export * from './conversations';
 export * from './messages';
+export * from './ai-chat';
 

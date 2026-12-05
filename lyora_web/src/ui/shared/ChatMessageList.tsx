@@ -22,6 +22,8 @@ export interface ChatMessageListProps {
   emptyTitle?: string;
   emptyDescription?: string;
   emptyExtra?: React.ReactNode;
+  bottomContent?: React.ReactNode;
+  autoScrollTrigger?: number | string;
   onOpenLightbox?: (items: ChatMediaLightboxItem[], index: number) => void;
   onOpenPost?: (postId: string) => void;
   onOpenUserProfile?: (userId: string) => void;
@@ -73,6 +75,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   emptyTitle,
   emptyDescription,
   emptyExtra,
+  bottomContent,
+  autoScrollTrigger,
   onOpenLightbox,
   onOpenPost,
   onOpenUserProfile,
@@ -174,12 +178,15 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     prevLastMsgIdRef.current = lastId;
   }, [messages, currentUserId]);
 
-  // Nếu đang ở gần đáy và đối phương bắt đầu gõ -> giữ khung chat cuộn thấy "đang nhập"
+  // Nếu đang ở gần đáy và đối phương bắt đầu gõ hoặc AI đang stream -> giữ khung chat cuộn xuống đáy
   useEffect(() => {
-    if (typingUsers.length > 0 && isNearBottomRef.current) {
-      bottomAnchorRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (
+      (typingUsers.length > 0 || Boolean(autoScrollTrigger)) &&
+      isNearBottomRef.current
+    ) {
+      bottomAnchorRef.current?.scrollIntoView({ behavior: 'auto' });
     }
-  }, [typingUsers.length]);
+  }, [typingUsers.length, autoScrollTrigger]);
 
   const scrollToBottom = () => {
     bottomAnchorRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -331,6 +338,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         })}
 
         <ChatTypingIndicator typingUsers={typingUsers} />
+
+        {bottomContent}
 
         <div ref={bottomAnchorRef} aria-hidden="true" />
       </div>

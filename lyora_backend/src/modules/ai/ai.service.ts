@@ -11,6 +11,8 @@ import { ConfigService } from '@nestjs/config';
 import { AI_PROVIDER } from './ai.constants';
 import {
   AiProviderError,
+  type AiChatStreamChunk,
+  type AiChatStreamRequest,
   type AiStructuredRequest,
   type IAiProvider,
 } from './interfaces/ai-provider.interface';
@@ -109,6 +111,140 @@ export class AiService {
       );
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  async *streamChat(
+    request: AiChatStreamRequest,
+    externalSignal?: AbortSignal,
+  ): AsyncGenerator<AiChatStreamChunk, void, unknown> {
+    if (!this.provider.isConfigured) {
+      throw new ServiceUnavailableException(
+        'Trợ lý Lyora AI hiện chưa khả dụng. Vui lòng thử lại sau.',
+      );
+    }
+
+    const configuredTimeoutMs = this.configService.get<number>(
+      'ai.chatStreamTimeoutMs',
+      60000,
+    );
+    const hasMedia = Boolean(
+      request.currentTurn.mediaParts &&
+      request.currentTurn.mediaParts.length > 0,
+    );
+    const timeoutMs = hasMedia
+      ? Math.max(configuredTimeoutMs, 90000)
+      : configuredTimeoutMs;
+
+    const combinedController = new AbortController();
+    let timedOut = false;
+
+    const onExternalAbort = () => {
+      combinedController.abort();
+    };
+
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        return;
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      combinedController.abort();
+    }, timeoutMs);
+
+    const startedAt = Date.now();
+    let resolvedModel = this.provider.modelName;
+
+    try {
+      for await (const chunk of this.provider.generateChatStream(
+        {
+          ...request,
+          maxOutputTokens:
+            request.maxOutputTokens ??
+            this.configService.get<number>('ai.chatMaxOutputTokens', 1536),
+        },
+        combinedController.signal,
+      )) {
+        resolvedModel = chunk.modelName || resolvedModel;
+        yield chunk;
+      }
+
+      this.logger.log(
+        `AI chat stream completed: provider=${this.provider.providerName} model=${resolvedModel} durationMs=${Date.now() - startedAt}`,
+      );
+    } catch (error) {
+      const durationMs = Date.now() - startedAt;
+
+      if (externalSignal?.aborted && !timedOut) {
+        this.logger.log(
+          `AI chat stream stopped by user: provider=${this.provider.providerName} model=${resolvedModel} durationMs=${durationMs}`,
+        );
+        return;
+      }
+
+      if (error instanceof HttpException) {
+        throw error;
+      }
+
+      if (error instanceof AiProviderError) {
+        if (error.code === 'MEDIA_UNSUPPORTED_ON_FALLBACK') {
+          this.logger.warn(
+            `AI chat audio unsupported on fallback: durationMs=${durationMs}`,
+          );
+          throw new ServiceUnavailableException(
+            'Hệ thống xử lý tin nhắn thoại đang tạm bận. Bạn vui lòng thử lại sau ít giây hoặc nhập câu hỏi bằng văn bản nhé.',
+          );
+        }
+
+        if (error.code === 'RATE_LIMITED') {
+          this.logger.warn(
+            `AI chat stream rate-limited: provider=${this.provider.providerName} model=${resolvedModel} durationMs=${durationMs}`,
+          );
+          throw new HttpException(
+            'Hệ thống Lyora AI đang tạm quá tải, bạn vui lòng thử lại sau ít giây.',
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+
+        if (error.code === 'TIMEOUT' || timedOut) {
+          this.logger.warn(
+            `AI chat stream timed out: provider=${this.provider.providerName} model=${resolvedModel} durationMs=${durationMs}`,
+          );
+          throw new BadGatewayException(
+            'Lyora AI phản hồi quá thời gian chờ. Bạn vui lòng thử lại nhé.',
+          );
+        }
+
+        this.logger.warn(
+          `AI chat stream error (${error.code}): provider=${this.provider.providerName} model=${resolvedModel} durationMs=${durationMs}`,
+        );
+        throw new BadGatewayException(
+          'Không thể nhận phản hồi từ Lyora AI lúc này, bạn vui lòng thử lại.',
+        );
+      }
+
+      if (timedOut) {
+        this.logger.warn(
+          `AI chat stream aborted on timeout: provider=${this.provider.providerName} model=${resolvedModel} durationMs=${durationMs}`,
+        );
+        throw new BadGatewayException(
+          'Lyora AI phản hồi quá thời gian chờ. Bạn vui lòng thử lại nhé.',
+        );
+      }
+
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      this.logger.warn(
+        `AI chat stream failed (${errorName}): provider=${this.provider.providerName} model=${resolvedModel} durationMs=${durationMs}`,
+      );
+      throw new BadGatewayException(
+        'Không thể nhận phản hồi từ Lyora AI lúc này, bạn vui lòng thử lại.',
+      );
+    } finally {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
     }
   }
 }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppImage, EmptyState, ErrorState, formatRelativeTime } from '@/core';
+import type { AiConversationSummary } from '@/features/ai-chat';
 import type { ConversationSummary } from '@/features/conversations';
 import {
   EMPTY_MESSAGE_UNREAD_SUMMARY,
@@ -10,6 +11,7 @@ import {
   getSupportConversationTypeLabel,
   type SupportConversationSummary,
 } from '@/features/support';
+import { AiSidebarChannelItem } from '@/ui/shared/ai-chat';
 import type { MessagesFilterType } from '../messages.controller';
 import {
   LockIcon,
@@ -44,6 +46,10 @@ interface ConversationSidebarProps {
   onRetrySupport?: () => void;
   onOpenSupportPage?: () => void;
   unreadSummary?: MessageUnreadSummary;
+  aiConversation?: AiConversationSummary | null;
+  isAiSelected?: boolean;
+  onSelectAi?: () => void;
+  onPrefetchAi?: () => void;
 }
 
 export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
@@ -69,6 +75,10 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
   onRetrySupport,
   onOpenSupportPage,
   unreadSummary = EMPTY_MESSAGE_UNREAD_SUMMARY,
+  aiConversation = null,
+  isAiSelected = false,
+  onSelectAi,
+  onPrefetchAi,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const isSupportTab = filterType === 'SUPPORT';
@@ -190,6 +200,16 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
 
       {/* Conversation List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        {onSelectAi && (
+          <AiSidebarChannelItem
+            conversation={aiConversation}
+            roleVariant="CLIENT"
+            isSelected={isAiSelected}
+            searchQuery={searchQuery}
+            onSelect={onSelectAi}
+            onPrefetch={onPrefetchAi}
+          />
+        )}
         {isSupportTab ? (
           isLoadingSupport ? (
             Array.from({ length: 4 }).map((_, idx) => (
