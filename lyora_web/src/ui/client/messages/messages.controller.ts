@@ -31,6 +31,7 @@ import {
   type SupportConversationSummary,
 } from '@/features/support';
 import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
+import type { ForwardTargetConversation } from '@/ui/shared/ChatForwardMessageModal';
 
 export type MessagesFilterType = 'ALL' | ConversationType | 'SUPPORT';
 export type MessagesActiveView = 'list' | 'detail';
@@ -41,19 +42,27 @@ export function useMessagesController() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { prefetchConversationMessages } = useMessagesCacheActions();
   const { prefetchClientConversationDetail } = useSupportCacheActions();
+
+  const initialTab = searchParams.get('tab');
+  const initialConversationId = searchParams.get('conversationId')?.trim() || null;
+
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
-  >(null);
+  >(() => (initialTab !== 'support' ? initialConversationId : null));
   const [selectedSupportConversationId, setSelectedSupportConversationId] =
-    useState<string | null>(null);
+    useState<string | null>(() =>
+      initialTab === 'support' ? initialConversationId : null,
+    );
   const [transferTargetUserId, setTransferTargetUserId] = useState<
     string | null
   >(null);
   const [filterType, setFilterType] = useState<MessagesFilterType>(() =>
-    searchParams.get('tab') === 'support' ? 'SUPPORT' : 'ALL',
+    initialTab === 'support' ? 'SUPPORT' : 'ALL',
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeView, setActiveView] = useState<MessagesActiveView>('list');
+  const [activeView, setActiveView] = useState<MessagesActiveView>(() =>
+    initialConversationId ? 'detail' : 'list',
+  );
   const [isInfoPanelOpen, setIsInfoPanelOpen] = useState(false);
   const [isNewDirectModalOpen, setIsNewDirectModalOpen] = useState(false);
   const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
@@ -141,39 +150,40 @@ export function useMessagesController() {
     scope: activeScope,
     conversationId: activeChatConversationId,
     currentUserId: currentUser?.id ?? null,
+    currentUser,
     isLocked: isActiveChatLocked,
     onOpenPost: handleOpenPostFromMessage,
   });
 
   useEffect(() => {
     const requestedTab = searchParams.get('tab');
-    const requestedConversationId = searchParams.get('conversationId');
+    const requestedConversationId =
+      searchParams.get('conversationId')?.trim() || null;
 
     if (requestedTab === 'support') {
       setFilterType('SUPPORT');
+      setSelectedConversationId(null);
       if (requestedConversationId) {
         setSelectedSupportConversationId(requestedConversationId);
-        setSelectedConversationId(null);
         setActiveView('detail');
       } else {
-        setSelectedConversationId(null);
+        setSelectedSupportConversationId(null);
+        setActiveView('list');
       }
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.delete('tab');
-      nextParams.delete('conversationId');
-      setSearchParams(nextParams, { replace: true });
       return;
     }
 
-    if (!requestedConversationId) return;
+    if (requestedConversationId) {
+      setSelectedConversationId(requestedConversationId);
+      setSelectedSupportConversationId(null);
+      setActiveView('detail');
+      return;
+    }
 
-    setSelectedConversationId(requestedConversationId);
+    setSelectedConversationId(null);
     setSelectedSupportConversationId(null);
-    setActiveView('detail');
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete('conversationId');
-    setSearchParams(nextParams, { replace: true });
-  }, [searchParams, setSearchParams]);
+    setActiveView('list');
+  }, [searchParams]);
 
   // Mutations
   const createDirectMutation = useCreateDirectConversationMutation();
@@ -197,17 +207,64 @@ export function useMessagesController() {
     return friendsQuery.data ?? [];
   }, [friendsQuery.data]);
 
+  const forwardTargets = useMemo<ForwardTargetConversation[]>(() => {
+    const socialTargets: ForwardTargetConversation[] = conversations.map((c) => ({
+      id: c.id,
+      scope: 'SOCIAL',
+      title: c.title,
+      subtitle:
+        c.type === 'GROUP'
+          ? `Nhóm · ${c.memberCount ?? 0} thành viên`
+          : 'Hội thoại trực tiếp',
+      avatarUrl: c.avatarUrl ?? null,
+    }));
+
+    const supportTargets: ForwardTargetConversation[] = supportConversations
+      .filter((c) => !c.isLocked && c.canSendMessage !== false)
+      .map((c) => ({
+        id: c.id,
+        scope: 'SUPPORT',
+        title: c.primaryAdmin?.fullName || 'Quản trị viên Lyora',
+        subtitle: c.subject || 'Hội thoại hỗ trợ',
+        avatarUrl: c.primaryAdmin?.avatarUrl ?? null,
+      }));
+
+    return [...socialTargets, ...supportTargets];
+  }, [conversations, supportConversations]);
+
   // Filter change handler (isolating social vs support selections)
-  const handleFilterChange = useCallback((nextFilter: MessagesFilterType) => {
-    setFilterType(nextFilter);
-    if (nextFilter === 'SUPPORT') {
-      setSelectedConversationId(null);
+  const handleFilterChange = useCallback(
+    (nextFilter: MessagesFilterType) => {
+      setFilterType(nextFilter);
       setIsInfoPanelOpen(false);
-    } else {
-      setSelectedSupportConversationId(null);
-      setIsInfoPanelOpen(false);
-    }
-  }, []);
+      if (nextFilter === 'SUPPORT') {
+        setSelectedConversationId(null);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('tab', 'support');
+            next.delete('conversationId');
+            return next;
+          },
+          { replace: true },
+        );
+      } else {
+        setSelectedSupportConversationId(null);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            if (!selectedConversationId) {
+              next.delete('conversationId');
+            }
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    },
+    [selectedConversationId, setSearchParams],
+  );
 
   // Select social conversation
   const handleSelectConversation = useCallback(
@@ -218,16 +275,37 @@ export function useMessagesController() {
       if (id === selectedConversationId && activeConversationQuery.isError) {
         void activeConversationQuery.refetch();
       }
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('tab');
+          next.set('conversationId', id);
+          return next;
+        },
+        { replace: false },
+      );
     },
-    [selectedConversationId, activeConversationQuery],
+    [selectedConversationId, activeConversationQuery, setSearchParams],
   );
 
   // Select support conversation
-  const handleSelectSupportConversation = useCallback((id: string) => {
-    setSelectedSupportConversationId(id);
-    setSelectedConversationId(null);
-    setActiveView('detail');
-  }, []);
+  const handleSelectSupportConversation = useCallback(
+    (id: string) => {
+      setSelectedSupportConversationId(id);
+      setSelectedConversationId(null);
+      setActiveView('detail');
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', 'support');
+          next.set('conversationId', id);
+          return next;
+        },
+        { replace: false },
+      );
+    },
+    [setSearchParams],
+  );
 
   const handlePrefetchConversation = useCallback(
     (id: string) => {
@@ -292,6 +370,15 @@ export function useMessagesController() {
         setSelectedSupportConversationId(null);
         setActiveView('detail');
         setIsNewDirectModalOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            next.set('conversationId', conversation.id);
+            return next;
+          },
+          { replace: false },
+        );
       } catch (error: unknown) {
         if (isApiError(error)) {
           toast.error(error.message);
@@ -302,7 +389,7 @@ export function useMessagesController() {
         }
       }
     },
-    [createDirectMutation],
+    [createDirectMutation, setSearchParams],
   );
 
   // Create Group Conversation với Idempotency Key
@@ -323,6 +410,15 @@ export function useMessagesController() {
         setSelectedConversationId(group.id);
         setActiveView('detail');
         setIsNewGroupModalOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            next.set('conversationId', group.id);
+            return next;
+          },
+          { replace: false },
+        );
       } catch (error: unknown) {
         if (isApiError(error)) {
           toast.error(error.message);
@@ -334,7 +430,7 @@ export function useMessagesController() {
         throw error;
       }
     },
-    [createGroupMutation, filterType],
+    [createGroupMutation, filterType, setSearchParams],
   );
 
   // Danh sách tin nhắn thời gian thực từ TanStack Query cache & WebSocket
@@ -482,6 +578,14 @@ export function useMessagesController() {
         setSelectedConversationId(null);
         setActiveView('list');
         setIsInfoPanelOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('conversationId');
+            return next;
+          },
+          { replace: true },
+        );
       } catch (error: unknown) {
         if (isApiError(error)) {
           toast.error(error.message);
@@ -493,7 +597,7 @@ export function useMessagesController() {
         throw error;
       }
     },
-    [selectedConversationId, leaveGroupMutation],
+    [selectedConversationId, leaveGroupMutation, setSearchParams],
   );
 
   const handleOpenDissolveGroupModal = useCallback(() => {
@@ -531,6 +635,14 @@ export function useMessagesController() {
         setSelectedConversationId(null);
         setActiveView('list');
         setIsInfoPanelOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('conversationId');
+            return next;
+          },
+          { replace: true },
+        );
       } else if (type === 'DISSOLVE') {
         await dissolveGroupMutation.mutateAsync({
           conversationId: selectedConversationId,
@@ -540,6 +652,14 @@ export function useMessagesController() {
         setSelectedConversationId(null);
         setActiveView('list');
         setIsInfoPanelOpen(false);
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('conversationId');
+            return next;
+          },
+          { replace: true },
+        );
       }
     } catch (error: unknown) {
       if (isApiError(error)) {
@@ -558,6 +678,7 @@ export function useMessagesController() {
     leaveGroupMutation,
     dissolveGroupMutation,
     handleCloseConfirmModal,
+    setSearchParams,
   ]);
 
   // Actions
@@ -614,6 +735,9 @@ export function useMessagesController() {
     pendingFiles: chat.pendingFiles,
     recordedAudio: chat.recordedAudio,
     pendingPost: chat.pendingPost,
+    replyingMessage: chat.replyingMessage,
+    forwardingMessage: chat.forwardingMessage,
+    forwardTargets,
     isRecordingAudio: chat.isRecordingAudio,
     recordingDuration: chat.recordingDuration,
     recordingLevels: chat.recordingLevels,
@@ -622,6 +746,13 @@ export function useMessagesController() {
     handleComposerTextChange: chat.handleComposerTextChange,
     handleComposerKeyDown: chat.handleComposerKeyDown,
     handleSendMessage: chat.handleSendMessage,
+    handleRetryFailedMessage: chat.handleRetryFailedMessage,
+    handleRemoveFailedMessage: chat.handleRemoveFailedMessage,
+    handleReplyMessage: chat.handleReplyMessage,
+    handleCancelReply: chat.handleCancelReply,
+    handleOpenForwardModal: chat.handleOpenForwardModal,
+    handleCloseForwardModal: chat.handleCloseForwardModal,
+    handleForwardMessageToTarget: chat.handleForwardMessageToTarget,
     handlePickFiles: chat.handlePickFiles,
     handleRemovePendingFile: chat.handleRemovePendingFile,
     handleStartRecording: chat.handleStartRecording,

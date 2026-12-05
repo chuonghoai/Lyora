@@ -41,6 +41,17 @@ export interface MessageSharedPostPreview {
   media?: PostMediaItem[];
 }
 
+export interface MessageReplyPreview {
+  id: string;
+  senderId: string;
+  senderName: string;
+  type: MessageType;
+  content: string;
+  previewText: string;
+  attachments?: MessageAttachment[];
+  isDeleted?: boolean;
+}
+
 export interface MessageResponse {
   id: string;
   scope: MessageConversationScope;
@@ -53,6 +64,8 @@ export interface MessageResponse {
   sharedPostId: string | null;
   sharedPostUrl: string | null;
   sharedPost: MessageSharedPostPreview | null;
+  replyToMessageId: string | null;
+  replyTo: MessageReplyPreview | null;
   clientMessageId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -78,6 +91,7 @@ export interface ConversationMediaItemResponse {
   createdAt: string;
   senderId: string;
   senderName: string;
+  senderAvatarUrl: string | null;
 }
 
 export interface PaginatedConversationMediaResponse {

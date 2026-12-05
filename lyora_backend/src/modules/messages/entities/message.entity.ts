@@ -57,6 +57,13 @@ export class Message extends AbstractBaseEntity {
   })
   sharedPostUrl: string | null;
 
+  @Column({ type: 'uuid', nullable: true, name: 'reply_to_message_id' })
+  replyToMessageId: string | null;
+
+  @ManyToOne(() => Message, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'reply_to_message_id' })
+  replyToMessage?: Message | null;
+
   @Column({
     type: 'varchar',
     length: 100,

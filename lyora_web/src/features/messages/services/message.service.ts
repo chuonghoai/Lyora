@@ -82,10 +82,32 @@ export class MessageService {
       conversationId,
       params,
     );
-    if (!response.data) {
+    const raw = response.data as unknown;
+    if (!raw) {
       throw new Error('Không thể tải dữ liệu phương tiện của cuộc hội thoại');
     }
-    return response.data;
+    if (Array.isArray(raw)) {
+      const items = raw as PaginatedConversationMedia['items'];
+      return {
+        items,
+        counts: {
+          all: items.length,
+          image: items.filter((item) => item.type === 'IMAGE').length,
+          video: items.filter((item) => item.type === 'VIDEO').length,
+          audio: items.filter((item) => item.type === 'AUDIO').length,
+          post: items.filter((item) => item.type === 'POST').length,
+        },
+        meta: response.meta ?? {
+          page: params?.page ?? 1,
+          limit: params?.limit ?? 8,
+          totalItems: items.length,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      };
+    }
+    return raw as PaginatedConversationMedia;
   }
 
   async getPostPreview(postId: string): Promise<MessageSharedPostPreview> {

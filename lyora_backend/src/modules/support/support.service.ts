@@ -749,19 +749,19 @@ export class SupportService {
     };
   }
 
-  async createOrGetAdminDirectConversation(
-    adminUser: AuthenticatedUser,
-    dto: CreateAdminDirectConversationDto,
-  ): Promise<SupportConversationDetailResponse> {
-    if (dto.targetAdminId === adminUser.id) {
+  private async resolveValidatedAdminDirectTarget(
+    adminUserId: string,
+    targetAdminId: string,
+  ): Promise<{ currentAdmin: User; targetAdmin: User; pairKey: string }> {
+    if (targetAdminId === adminUserId) {
       throw new BadRequestException(
         'Không thể tạo hội thoại trực tiếp với chính mình',
       );
     }
 
     const [currentAdmin, targetAdmin] = await Promise.all([
-      this.requireActiveAdmin(adminUser.id),
-      this.userRepository.findOne({ where: { id: dto.targetAdminId } }),
+      this.requireActiveAdmin(adminUserId),
+      this.userRepository.findOne({ where: { id: targetAdminId } }),
     ]);
 
     if (!targetAdmin) {
@@ -773,7 +773,48 @@ export class SupportService {
       );
     }
 
-    const pairKey = buildAdminDirectPairKey(adminUser.id, dto.targetAdminId);
+    return {
+      currentAdmin,
+      targetAdmin,
+      pairKey: buildAdminDirectPairKey(adminUserId, targetAdminId),
+    };
+  }
+
+  /**
+   * Kiểm tra hội thoại nội bộ 1-1 giữa 2 quản trị viên (chỉ đọc, không tạo mới trong DB).
+   */
+  async findAdminDirectConversationByTarget(
+    adminUser: AuthenticatedUser,
+    targetAdminId: string,
+  ): Promise<SupportConversationDetailResponse | null> {
+    const { pairKey } = await this.resolveValidatedAdminDirectTarget(
+      adminUser.id,
+      targetAdminId,
+    );
+
+    const existing = await this.supportConversationRepository.findOne({
+      where: {
+        type: SupportConversationType.ADMIN_DIRECT,
+        directPairKey: pairKey,
+      },
+    });
+    if (!existing) {
+      return null;
+    }
+
+    return this.buildConversationDetail(existing);
+  }
+
+  async createOrGetAdminDirectConversation(
+    adminUser: AuthenticatedUser,
+    dto: CreateAdminDirectConversationDto,
+  ): Promise<SupportConversationDetailResponse> {
+    const { currentAdmin, targetAdmin, pairKey } =
+      await this.resolveValidatedAdminDirectTarget(
+        adminUser.id,
+        dto.targetAdminId,
+      );
+
     const existing = await this.supportConversationRepository.findOne({
       where: {
         type: SupportConversationType.ADMIN_DIRECT,

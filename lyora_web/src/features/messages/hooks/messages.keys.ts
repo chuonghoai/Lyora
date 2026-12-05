@@ -18,6 +18,18 @@ export const messageKeys = {
     conversationId: string,
     type: ConversationMediaFilter = 'ALL',
   ) => [...messageKeys.mediaByConversation(scope, conversationId), type] as const,
+  mediaInfinite: (
+    scope: MessageConversationScope,
+    conversationId: string,
+    type: ConversationMediaFilter = 'ALL',
+    limit = 24,
+  ) =>
+    [
+      ...messageKeys.mediaByConversation(scope, conversationId),
+      'infinite',
+      type,
+      limit,
+    ] as const,
   postPreviews: () => [...messageKeys.all, 'post-preview'] as const,
   postPreview: (postId: string) => [...messageKeys.postPreviews(), postId] as const,
 };

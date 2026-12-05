@@ -93,6 +93,10 @@ export class SendMessageDto {
   sharedPostUrl?: string;
 
   @IsOptional()
+  @IsUUID('4', { message: 'Mã tin nhắn được trả lời không hợp lệ' })
+  replyToMessageId?: string;
+
+  @IsOptional()
   @IsString()
   @MaxLength(100)
   clientMessageId?: string;

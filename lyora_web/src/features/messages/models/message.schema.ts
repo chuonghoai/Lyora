@@ -9,7 +9,11 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const POST_URL_REGEX =
-  /(?:\/posts?\/|[?&]post=)([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/i;
+  /(?:\/posts?\/|[?&](?:post|postId)=)([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/i;
+
+export function normalizeSharedPostPath(postId: string): string {
+  return `/post/${postId.trim()}`;
+}
 
 export function extractPostIdFromLink(rawInput: string): string | null {
   const trimmed = rawInput.trim();
@@ -21,7 +25,8 @@ export function extractPostIdFromLink(rawInput: string): string | null {
 
   try {
     const parsed = new URL(trimmed);
-    const paramPost = parsed.searchParams.get('post');
+    const paramPost =
+      parsed.searchParams.get('post') ?? parsed.searchParams.get('postId');
     if (paramPost && UUID_REGEX.test(paramPost)) return paramPost;
     const pathMatch = parsed.pathname.match(
       /\/posts?\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/i,

@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, ErrorState, LoadingSpinner } from '@/core';
-import type { ChatMessage, MessageAttachment } from '@/features/messages';
+import type { ChatMessage } from '@/features/messages';
 import { ChatBubbleOutlineIcon, ChatChevronDownIcon, ChatLockIcon } from './ChatIcons';
+import type { ChatMediaLightboxItem } from './ChatMediaLightboxModal';
 import { ChatMessageBubble } from './ChatMessageBubble';
+import { computeMessageClusterTimestampSet } from './chatMessageHelpers';
 import { ChatTypingIndicator, type TypingUserBadge } from './ChatTypingIndicator';
 
 export interface ChatMessageListProps {
@@ -20,9 +22,13 @@ export interface ChatMessageListProps {
   emptyTitle?: string;
   emptyDescription?: string;
   emptyExtra?: React.ReactNode;
-  onOpenLightbox?: (items: MessageAttachment[], index: number) => void;
+  onOpenLightbox?: (items: ChatMediaLightboxItem[], index: number) => void;
   onOpenPost?: (postId: string) => void;
   onOpenUserProfile?: (userId: string) => void;
+  onReplyMessage?: (message: ChatMessage) => void;
+  onForwardMessage?: (message: ChatMessage) => void;
+  onRetryMessage?: (message: ChatMessage) => void;
+  onRemoveFailedMessage?: (message: ChatMessage) => void;
 }
 
 function getDateKey(isoString: string): string {
@@ -70,6 +76,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   onOpenLightbox,
   onOpenPost,
   onOpenUserProfile,
+  onReplyMessage,
+  onForwardMessage,
+  onRetryMessage,
+  onRemoveFailedMessage,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bottomAnchorRef = useRef<HTMLDivElement>(null);
@@ -77,7 +87,39 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const prevLastMsgIdRef = useRef<string | null>(null);
   const prevScrollHeightRef = useRef<number>(0);
   const isNearBottomRef = useRef<boolean>(true);
+  const highlightTimeoutRef = useRef<number | null>(null);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+
+  const visibleTimestampIds = useMemo(
+    () => computeMessageClusterTimestampSet(messages),
+    [messages],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimeoutRef.current !== null) {
+        window.clearTimeout(highlightTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const handleJumpToMessage = useCallback((messageId: string) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const target = container.querySelector<HTMLElement>(
+      `[data-message-id="${messageId}"]`,
+    );
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMessageId(messageId);
+    if (highlightTimeoutRef.current !== null) {
+      window.clearTimeout(highlightTimeoutRef.current);
+    }
+    highlightTimeoutRef.current = window.setTimeout(() => {
+      setHighlightedMessageId(null);
+    }, 1800);
+  }, []);
 
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
@@ -217,7 +259,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         onScroll={handleScroll}
         tabIndex={0}
         aria-label="Vùng hiển thị tin nhắn"
-        className="flex-1 overflow-y-auto px-4 py-4 space-y-4 min-h-0 focus-visible:outline-none"
+        className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-2.5 min-h-0 focus-visible:outline-none"
       >
         {hasMoreOlder && onLoadOlder && (
           <div className="flex justify-center pb-1">
@@ -273,9 +315,16 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 message={msg}
                 isOutgoing={isOutgoing}
                 showSenderMeta={showSenderMeta}
+                showTimestamp={visibleTimestampIds.has(msg.id)}
+                isHighlighted={highlightedMessageId === msg.id}
                 onOpenLightbox={onOpenLightbox}
                 onOpenPost={onOpenPost}
                 onOpenUserProfile={onOpenUserProfile}
+                onReplyMessage={onReplyMessage}
+                onForwardMessage={onForwardMessage}
+                onRetryMessage={onRetryMessage}
+                onRemoveFailedMessage={onRemoveFailedMessage}
+                onJumpToMessage={handleJumpToMessage}
               />
             </React.Fragment>
           );

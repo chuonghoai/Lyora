@@ -1,13 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppImage, LoadingSpinner, useClickOutside } from '@/core';
-import type { MessageSharedPostPreview } from '@/features/messages';
+import {
+  formatLastMessagePreview,
+  type ChatMessage,
+  type MessageSharedPostPreview,
+} from '@/features/messages';
 import { ChatAudioPlayer } from './ChatAudioPlayer';
 import { ChatAudioRecorderBar } from './ChatAudioRecorderBar';
 import {
+  ChatAudioWaveIcon,
   ChatCloseIcon,
   ChatImageIcon,
   ChatMicIcon,
+  ChatPlayIcon,
   ChatPostLinkIcon,
+  ChatReplyIcon,
   ChatSendIcon,
   ChatVideoIcon,
 } from './ChatIcons';
@@ -33,7 +40,7 @@ export interface ChatComposerBarProps {
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onSend: () => void;
   pendingFiles: PendingChatFile[];
-  onPickFiles: (files: FileList | null, kind: 'IMAGE' | 'VIDEO') => void;
+  onPickFiles: (files: FileList | File[] | null, kind?: 'IMAGE' | 'VIDEO' | 'AUTO') => void;
   onRemovePendingFile: (id: string) => void;
   recordedAudio: RecordedChatAudio | null;
   onClearRecordedAudio: () => void;
@@ -46,6 +53,8 @@ export interface ChatComposerBarProps {
   pendingPost: { post: MessageSharedPostPreview; url: string } | null;
   onSelectPost: (post: MessageSharedPostPreview, rawUrl: string) => void;
   onClearPendingPost: () => void;
+  replyingMessage?: ChatMessage | null;
+  onCancelReply?: () => void;
   isSending?: boolean;
   disabled?: boolean;
   lockedPlaceholder?: string;
@@ -73,6 +82,8 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
   pendingPost,
   onSelectPost,
   onClearPendingPost,
+  replyingMessage = null,
+  onCancelReply,
   isSending = false,
   disabled = false,
   lockedPlaceholder = 'Hội thoại đã khóa, chỉ có thể xem lại lịch sử...',
@@ -104,6 +115,17 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
     }
   }, [disabled]);
 
+  useEffect(() => {
+    if (!replyingMessage || disabled || isRecordingAudio) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    });
+  }, [replyingMessage, disabled, isRecordingAudio]);
+
   const hasAttachments =
     pendingFiles.length > 0 || Boolean(recordedAudio) || Boolean(pendingPost);
   const canSend =
@@ -114,12 +136,19 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
 
   const actionDisabled = disabled || isSending || isRecordingAudio;
 
+  const formatAudioDuration = (seconds?: number | null) => {
+    const safe = Math.max(0, Math.round(seconds ?? 0));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const replyAttachments = replyingMessage?.attachments ?? [];
+  const replyPrimaryAtt = replyAttachments[0] ?? null;
+
   return (
-    <footer className="border-t border-border bg-card px-3 py-3 sm:px-4 sm:py-3.5 shrink-0">
-      <div
-        ref={popoverContainerRef}
-        className="relative mx-auto w-full max-w-4xl"
-      >
+    <footer className="bg-background px-3 pb-3 pt-1.5 sm:px-4 sm:pb-3.5 shrink-0">
+      <div ref={popoverContainerRef} className="relative w-full">
         {/* Popover chọn/dán link bài viết */}
         <ChatPostLinkPopover
           isOpen={isPostPopoverOpen}
@@ -130,14 +159,89 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
           }}
         />
 
-        {/* Khung Input Bar thiết kế mới: 1 hình chữ nhật bo tròn góc hoàn hảo */}
+        {/* Khung Input Bar thiết kế mới: khối bo tròn thống nhất không viền bao quanh thừa */}
         <div
-          className={`flex flex-col rounded-[24px] border transition-all ${
+          onDragOver={(e) => {
+            if (!actionDisabled && e.dataTransfer?.types?.includes('Files')) {
+              e.preventDefault();
+            }
+          }}
+          onDrop={(e) => {
+            if (actionDisabled) return;
+            const dropped = e.dataTransfer?.files;
+            if (dropped && dropped.length > 0) {
+              e.preventDefault();
+              onPickFiles(Array.from(dropped), 'AUTO');
+            }
+          }}
+          className={`flex w-full flex-col rounded-[22px] transition-all ${
             disabled
-              ? 'border-border/70 bg-background/70'
-              : 'border-border bg-card shadow-xs focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20'
+              ? 'bg-card/75'
+              : 'bg-card shadow-sm focus-within:ring-2 focus-within:ring-primary/25'
           }`}
         >
+          {/* Banner đang trả lời tin nhắn (hiển thị cả preview media gốc nếu có) */}
+          {replyingMessage && (
+            <div className="flex items-center justify-between gap-2.5 border-b border-border/60 px-3.5 py-2.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 border-l-2 border-primary pl-2.5">
+                {replyingMessage.type === 'IMAGE' && replyPrimaryAtt?.url ? (
+                  <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-background">
+                    <AppImage
+                      src={replyPrimaryAtt.url}
+                      alt={replyPrimaryAtt.fileName || 'Ảnh đang trả lời'}
+                      className="h-full w-full object-cover rounded-none"
+                    />
+                    {replyAttachments.length > 1 && (
+                      <span className="absolute bottom-0.5 right-0.5 rounded bg-foreground/75 px-1 text-[9px] font-semibold text-card">
+                        +{replyAttachments.length - 1}
+                      </span>
+                    )}
+                  </div>
+                ) : replyingMessage.type === 'VIDEO' && replyPrimaryAtt?.url ? (
+                  <div className="relative h-10 w-12 shrink-0 overflow-hidden rounded-lg border border-border bg-foreground/10">
+                    <video
+                      src={replyPrimaryAtt.url}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="h-full w-full object-cover pointer-events-none"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center bg-foreground/30 text-card">
+                      <ChatPlayIcon className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                ) : replyingMessage.type === 'AUDIO' && replyPrimaryAtt ? (
+                  <span className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-2 text-primary">
+                    <ChatAudioWaveIcon className="h-3.5 w-3.5" />
+                    <span className="text-[11px] font-semibold tabular-nums text-foreground">
+                      {formatAudioDuration(replyPrimaryAtt.duration)}
+                    </span>
+                  </span>
+                ) : (
+                  <ChatReplyIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11px] font-semibold text-foreground">
+                    Đang trả lời {replyingMessage.sender?.fullName ?? 'Người dùng Lyora'}
+                  </p>
+                  <p className="truncate text-[11px] text-muted">
+                    {formatLastMessagePreview(replyingMessage)}
+                  </p>
+                </div>
+              </div>
+              {onCancelReply && (
+                <button
+                  type="button"
+                  onClick={onCancelReply}
+                  aria-label="Hủy trả lời tin nhắn"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted hover:bg-background hover:text-foreground cursor-pointer transition-colors"
+                >
+                  <ChatCloseIcon className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
           {/* Vùng xem trước tệp / audio / bài viết đính kèm */}
           {hasAttachments && (
             <div className="border-b border-border/70 px-3.5 pt-3 pb-2.5 space-y-2">
@@ -235,6 +339,14 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
                 value={text}
                 onChange={(e) => onTextChange(e.target.value)}
                 onKeyDown={onKeyDown}
+                onPaste={(e) => {
+                  if (actionDisabled) return;
+                  const pastedFiles = Array.from(e.clipboardData?.files ?? []);
+                  if (pastedFiles.length > 0) {
+                    e.preventDefault();
+                    onPickFiles(pastedFiles, 'AUTO');
+                  }
+                }}
                 disabled={disabled || isSending}
                 placeholder={disabled ? lockedPlaceholder : placeholder}
                 aria-label="Nội dung tin nhắn"
@@ -246,15 +358,18 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
           {/* Thanh Action Bar bên trái & 1 nút Send duy nhất bên phải */}
           <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
             <div className="flex items-center gap-1">
-              {/* Input file ẩn cho Ảnh & Video */}
+              {/* Input file ẩn cho Ảnh & Video (sao chép mảng trước khi reset input để giữ đủ nhiều tệp) */}
               <input
                 ref={imageInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept="image/jpeg,image/png,image/webp,image/gif,image/*"
                 multiple
                 onChange={(e) => {
-                  onPickFiles(e.target.files, 'IMAGE');
+                  const files = e.target.files ? Array.from(e.target.files) : [];
                   e.target.value = '';
+                  if (files.length > 0) {
+                    onPickFiles(files, 'IMAGE');
+                  }
                 }}
                 className="sr-only"
                 tabIndex={-1}
@@ -262,11 +377,14 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
               <input
                 ref={videoInputRef}
                 type="file"
-                accept="video/mp4,video/webm,video/quicktime"
+                accept="video/mp4,video/webm,video/quicktime,video/*"
                 multiple
                 onChange={(e) => {
-                  onPickFiles(e.target.files, 'VIDEO');
+                  const files = e.target.files ? Array.from(e.target.files) : [];
                   e.target.value = '';
+                  if (files.length > 0) {
+                    onPickFiles(files, 'VIDEO');
+                  }
                 }}
                 className="sr-only"
                 tabIndex={-1}
@@ -278,7 +396,7 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
                 disabled={actionDisabled}
                 onClick={() => imageInputRef.current?.click()}
                 aria-label="Gửi hình ảnh"
-                title={disabled ? 'Hội thoại đã khóa' : 'Gửi hình ảnh'}
+                title={disabled ? 'Hội thoại đã khóa' : 'Chọn một hoặc nhiều hình ảnh'}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-secondary/70 hover:text-primary transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <ChatImageIcon className="h-[18px] w-[18px]" />
@@ -290,7 +408,7 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
                 disabled={actionDisabled}
                 onClick={() => videoInputRef.current?.click()}
                 aria-label="Gửi video"
-                title={disabled ? 'Hội thoại đã khóa' : 'Gửi video'}
+                title={disabled ? 'Hội thoại đã khóa' : 'Chọn một hoặc nhiều video'}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-secondary/70 hover:text-primary transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <ChatVideoIcon className="h-[18px] w-[18px]" />

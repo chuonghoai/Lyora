@@ -1,33 +1,55 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isApiError, toast, webSocketService } from '@/core';
 import {
+  isApiError,
+  toast,
+  useAuthStore,
+  webSocketService,
+  type UserRole,
+} from '@/core';
+import {
+  formatLastMessagePreview,
   MAX_AUDIO_RECORDING_SECONDS,
   MAX_MESSAGE_FILES,
   MAX_MESSAGE_FILE_SIZE,
   messageService,
+  normalizeSharedPostPath,
   sendTextMessageSchema,
   useConversationMessagesQuery,
   useMessagesCacheActions,
   useSendMessageRealtimeMutation,
-  useUploadMessageMediaMutation,
   type ChatMessage,
   type MessageAttachment,
   type MessageConversationScope,
+  type MessageReplyPreview,
   type MessageSharedPostPreview,
+  type SendMessageRealtimePayload,
   type TypingUserEvent,
 } from '@/features/messages';
 import type {
   PendingChatFile,
   RecordedChatAudio,
 } from './ChatComposerBar';
-import type { ChatMediaLightboxState } from './ChatMediaLightboxModal';
+import type { ForwardTargetConversation } from './ChatForwardMessageModal';
+import type {
+  ChatMediaLightboxItem,
+  ChatMediaLightboxState,
+} from './ChatMediaLightboxModal';
 import type { TypingUserBadge } from './ChatTypingIndicator';
+import { buildComposerSendPlan } from './chatMessageHelpers';
 
 export interface UseRealtimeConversationChatOptions {
   scope: MessageConversationScope | null;
   conversationId: string | null;
   currentUserId: string | null;
+  currentUser?: {
+    id: string;
+    fullName?: string | null;
+    avatarUrl?: string | null;
+    role?: UserRole;
+  } | null;
   isLocked: boolean;
+  isDraftMode?: boolean;
+  ensureConversationId?: () => Promise<string | null>;
   onOpenPost: (postId: string) => void;
 }
 
@@ -62,7 +84,27 @@ function createClientMessageId(): string {
 export function useRealtimeConversationChat(
   options: UseRealtimeConversationChatOptions,
 ) {
-  const { scope, conversationId, currentUserId, isLocked, onOpenPost } = options;
+  const {
+    scope,
+    conversationId,
+    currentUserId,
+    currentUser,
+    isLocked,
+    isDraftMode = false,
+    ensureConversationId,
+    onOpenPost,
+  } = options;
+  const authUser = useAuthStore((s) => s.user);
+  const resolvedSender = useMemo(
+    () => ({
+      id: currentUser?.id ?? currentUserId ?? authUser?.id ?? '',
+      fullName: currentUser?.fullName ?? authUser?.fullName ?? 'Bạn',
+      avatarUrl: currentUser?.avatarUrl ?? authUser?.avatarUrl ?? null,
+      role: currentUser?.role ?? authUser?.role ?? ('CLIENT' as UserRole),
+      isOnline: true,
+    }),
+    [authUser, currentUser, currentUserId],
+  );
 
   const [composerText, setComposerText] = useState('');
   const [pendingFiles, setPendingFiles] = useState<PendingChatFile[]>([]);
@@ -73,6 +115,11 @@ export function useRealtimeConversationChat(
     post: MessageSharedPostPreview;
     url: string;
   } | null>(null);
+  const [replyingMessage, setReplyingMessage] = useState<ChatMessage | null>(
+    null,
+  );
+  const [forwardingMessage, setForwardingMessage] =
+    useState<ChatMessage | null>(null);
   const [lightbox, setLightbox] = useState<ChatMediaLightboxState | null>(null);
   const [typingMap, setTypingMap] = useState<Record<string, TypingUserBadge>>(
     {},
@@ -89,6 +136,20 @@ export function useRealtimeConversationChat(
   const receiverTimersRef = useRef<Record<string, number>>({});
   const pendingFilesRef = useRef<PendingChatFile[]>([]);
   const recordedAudioRef = useRef<RecordedChatAudio | null>(null);
+  const optimisticBlobUrlsRef = useRef<Map<string, string[]>>(new Map());
+  const failedJobsRef = useRef<
+    Map<
+      string,
+      {
+        scope: MessageConversationScope;
+        conversationId: string;
+        files?: File[];
+        audioFile?: File;
+        audioDuration?: number;
+        payload: SendMessageRealtimePayload;
+      }
+    >
+  >(new Map());
   const activeTargetRef = useRef<{
     scope: MessageConversationScope | null;
     conversationId: string | null;
@@ -109,10 +170,15 @@ export function useRealtimeConversationChat(
   activeTargetRef.current = { scope, conversationId };
 
   const messagesQuery = useConversationMessagesQuery(scope, conversationId);
-  const uploadMutation = useUploadMessageMediaMutation();
   const sendMutation = useSendMessageRealtimeMutation();
-  const { appendMessage, invalidateConversationMessages } =
-    useMessagesCacheActions();
+  const {
+    appendMessage,
+    insertOptimisticMessage,
+    updateOptimisticMessage,
+    removeOptimisticMessage,
+    invalidateConversationMessages,
+    invalidateConversationMedia,
+  } = useMessagesCacheActions();
 
   const messages = useMemo<ChatMessage[]>(() => {
     const pages = messagesQuery.data?.pages ?? [];
@@ -175,6 +241,8 @@ export function useRealtimeConversationChat(
   useEffect(() => {
     setComposerText('');
     setPendingPost(null);
+    setReplyingMessage(null);
+    setForwardingMessage(null);
     setTypingMap({});
 
     for (const f of pendingFilesRef.current) {
@@ -215,6 +283,12 @@ export function useRealtimeConversationChat(
       if (recordedAudioRef.current?.previewUrl.startsWith('blob:')) {
         URL.revokeObjectURL(recordedAudioRef.current.previewUrl);
       }
+      for (const urls of optimisticBlobUrlsRef.current.values()) {
+        for (const url of urls) {
+          if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+        }
+      }
+      optimisticBlobUrlsRef.current.clear();
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         cancelRecordingFlagRef.current = true;
         mediaRecorderRef.current.stop();
@@ -232,6 +306,22 @@ export function useRealtimeConversationChat(
       if (!incoming || !incoming.id || !incoming.conversationId) return;
 
       appendMessage(incoming);
+      if (incoming.type !== 'TEXT') {
+        void invalidateConversationMedia(
+          incoming.scope,
+          incoming.conversationId,
+        );
+      }
+      if (incoming.clientMessageId) {
+        const urls = optimisticBlobUrlsRef.current.get(incoming.clientMessageId);
+        if (urls) {
+          for (const url of urls) {
+            if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+          }
+          optimisticBlobUrlsRef.current.delete(incoming.clientMessageId);
+        }
+        failedJobsRef.current.delete(incoming.clientMessageId);
+      }
 
       const current = activeTargetRef.current;
       if (
@@ -320,7 +410,12 @@ export function useRealtimeConversationChat(
       unsubscribeTyping();
       unsubscribeStatus();
     };
-  }, [appendMessage, currentUserId, invalidateConversationMessages]);
+  }, [
+    appendMessage,
+    currentUserId,
+    invalidateConversationMedia,
+    invalidateConversationMessages,
+  ]);
 
   const handleComposerTextChange = useCallback(
     (nextText: string) => {
@@ -353,15 +448,23 @@ export function useRealtimeConversationChat(
   );
 
   const handlePickFiles = useCallback(
-    (files: FileList | null, kind: 'IMAGE' | 'VIDEO') => {
-      if (!files || files.length === 0 || isLocked) return;
+    (
+      files: FileList | File[] | null,
+      kind: 'IMAGE' | 'VIDEO' | 'AUTO' = 'AUTO',
+    ) => {
+      if (!files || isLocked) return;
 
-      const selected = Array.from(files);
+      const selected = Array.isArray(files) ? files : Array.from(files);
+      if (selected.length === 0) return;
+
       const nextItems: PendingChatFile[] = [];
 
       for (const file of selected) {
-        if (pendingFilesRef.current.length + nextItems.length >= MAX_MESSAGE_FILES) {
-          toast.warning(`Mỗi lần gửi tối đa ${MAX_MESSAGE_FILES} tệp.`);
+        if (
+          pendingFilesRef.current.length + nextItems.length >=
+          MAX_MESSAGE_FILES
+        ) {
+          toast.warning(`Mỗi lần chọn tối đa ${MAX_MESSAGE_FILES} tệp.`);
           break;
         }
         if (file.size > MAX_MESSAGE_FILE_SIZE) {
@@ -369,38 +472,49 @@ export function useRealtimeConversationChat(
           continue;
         }
 
-        const expectedPrefix = kind === 'IMAGE' ? 'image/' : 'video/';
-        if (!file.type.startsWith(expectedPrefix)) {
-          toast.error(
-            kind === 'IMAGE'
-              ? `Tệp "${file.name}" không phải hình ảnh hợp lệ.`
-              : `Tệp "${file.name}" không phải video hợp lệ.`,
-          );
-          continue;
+        const mime = file.type.toLowerCase();
+        const isImageFile =
+          mime.startsWith('image/') ||
+          /\.(jpg|jpeg|png|webp|gif|bmp|avif)$/i.test(file.name);
+        const isVideoFile =
+          mime.startsWith('video/') ||
+          /\.(mp4|webm|mov|m4v|mkv|avi)$/i.test(file.name);
+
+        let resolvedType: 'IMAGE' | 'VIDEO' | null = null;
+        if (kind === 'IMAGE') {
+          if (!isImageFile) {
+            toast.error(`Tệp "${file.name}" không phải hình ảnh hợp lệ.`);
+            continue;
+          }
+          resolvedType = 'IMAGE';
+        } else if (kind === 'VIDEO') {
+          if (!isVideoFile) {
+            toast.error(`Tệp "${file.name}" không phải video hợp lệ.`);
+            continue;
+          }
+          resolvedType = 'VIDEO';
+        } else {
+          if (isImageFile) resolvedType = 'IMAGE';
+          else if (isVideoFile) resolvedType = 'VIDEO';
+          else {
+            toast.error(
+              `Tệp "${file.name}" không phải hình ảnh hoặc video được hỗ trợ.`,
+            );
+            continue;
+          }
         }
 
         nextItems.push({
           id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
           file,
           previewUrl: URL.createObjectURL(file),
-          mediaType: kind,
+          mediaType: resolvedType,
         });
       }
 
       if (nextItems.length === 0) return;
 
-      // Bảo đảm mỗi tin nhắn chỉ chứa cùng một loại phương tiện (Ảnh hoặc Video)
-      const hasDifferentType = pendingFilesRef.current.some(
-        (item) => item.mediaType !== kind,
-      );
-      if (hasDifferentType) {
-        for (const f of pendingFilesRef.current) {
-          if (f.previewUrl.startsWith('blob:')) URL.revokeObjectURL(f.previewUrl);
-        }
-        setPendingFiles(nextItems);
-      } else {
-        setPendingFiles((prev) => [...prev, ...nextItems]);
-      }
+      setPendingFiles((prev) => [...prev, ...nextItems]);
 
       // Gỡ audio/post đính kèm khác loại nếu có
       if (recordedAudioRef.current) {
@@ -591,123 +705,470 @@ export function useRealtimeConversationChat(
     }
   }, [stopRecordingResources]);
 
+  const cleanupOptimisticBlobs = useCallback((clientMessageId: string) => {
+    const urls = optimisticBlobUrlsRef.current.get(clientMessageId);
+    if (!urls) return;
+    for (const url of urls) {
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    }
+    optimisticBlobUrlsRef.current.delete(clientMessageId);
+  }, []);
+
+  const executeOptimisticSendJob = useCallback(
+    async (job: {
+      scope: MessageConversationScope;
+      conversationId: string;
+      files?: File[];
+      audioFile?: File;
+      audioDuration?: number;
+      payload: SendMessageRealtimePayload;
+    }) => {
+      const clientMessageId = job.payload.clientMessageId ?? createClientMessageId();
+      try {
+        let nextPayload: SendMessageRealtimePayload = {
+          ...job.payload,
+          clientMessageId,
+        };
+
+        if (job.audioFile) {
+          const uploaded = await messageService.uploadMedia([job.audioFile]);
+          const audioAtt: MessageAttachment[] = uploaded.map((item) => ({
+            ...item,
+            duration: item.duration ?? job.audioDuration ?? null,
+          }));
+          nextPayload = {
+            ...nextPayload,
+            attachments: audioAtt,
+          };
+        } else if (job.files && job.files.length > 0) {
+          const uploaded = await messageService.uploadMedia(job.files);
+          nextPayload = {
+            ...nextPayload,
+            attachments: uploaded,
+          };
+        }
+
+        const sentMessage = await sendMutation.mutateAsync(nextPayload);
+        if (sentMessage.type !== 'TEXT') {
+          void invalidateConversationMedia(
+            sentMessage.scope,
+            sentMessage.conversationId,
+          );
+        }
+        failedJobsRef.current.delete(clientMessageId);
+        cleanupOptimisticBlobs(clientMessageId);
+      } catch (error: unknown) {
+        const message = isApiError(error)
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Không thể gửi tin nhắn. Vui lòng thử lại.';
+        failedJobsRef.current.set(clientMessageId, job);
+        updateOptimisticMessage(job.scope, job.conversationId, clientMessageId, {
+          deliveryStatus: 'FAILED',
+          localErrorMessage: message,
+        });
+        toast.error(message);
+      }
+    },
+    [
+      cleanupOptimisticBlobs,
+      invalidateConversationMedia,
+      sendMutation,
+      updateOptimisticMessage,
+    ],
+  );
+
   const handleSendMessage = useCallback(async () => {
     if (
       !scope ||
-      !conversationId ||
+      (!conversationId && !isDraftMode) ||
       isLocked ||
-      isRecordingAudio ||
-      uploadMutation.isPending ||
-      sendMutation.isPending
+      isRecordingAudio
     ) {
       return;
     }
 
     const trimmedText = composerText.trim();
-    const clientMessageId = createClientMessageId();
+    const localAudio = recordedAudio;
+    const localFiles = pendingFiles;
+    const localPost = pendingPost;
+    const activeReply = replyingMessage;
 
-    try {
-      if (recordedAudio) {
-        stopTypingSignal(scope, conversationId);
-        const uploaded = await uploadMutation.mutateAsync([recordedAudio.file]);
-        const audioAtt: MessageAttachment[] = uploaded.map((item) => ({
-          ...item,
-          duration: item.duration ?? recordedAudio.duration,
-        }));
-        await sendMutation.mutateAsync({
-          scope,
-          conversationId,
-          type: 'AUDIO',
-          content: trimmedText || undefined,
-          attachments: audioAtt,
-          clientMessageId,
-        });
-        if (recordedAudio.previewUrl.startsWith('blob:')) {
-          URL.revokeObjectURL(recordedAudio.previewUrl);
-        }
-        setRecordedAudio(null);
-        setComposerText('');
-        return;
-      }
+    const sendPlan = buildComposerSendPlan({
+      trimmedText,
+      hasAudio: Boolean(localAudio),
+      files: localFiles,
+      hasPost: Boolean(localPost),
+    });
 
-      if (pendingFiles.length > 0) {
-        stopTypingSignal(scope, conversationId);
-        const filesToUpload = pendingFiles.map((f) => f.file);
-        const mediaKind = pendingFiles[0].mediaType;
-        const uploaded = await uploadMutation.mutateAsync(filesToUpload);
-        await sendMutation.mutateAsync({
-          scope,
-          conversationId,
-          type: mediaKind,
-          content: trimmedText || undefined,
-          attachments: uploaded,
-          clientMessageId,
-        });
-        for (const f of pendingFiles) {
-          if (f.previewUrl.startsWith('blob:')) URL.revokeObjectURL(f.previewUrl);
-        }
-        setPendingFiles([]);
-        setComposerText('');
-        return;
-      }
+    if (sendPlan.length === 0) {
+      return;
+    }
 
-      if (pendingPost) {
-        stopTypingSignal(scope, conversationId);
-        await sendMutation.mutateAsync({
-          scope,
-          conversationId,
-          type: 'POST',
-          content: trimmedText || undefined,
-          sharedPostId: pendingPost.post.id,
-          sharedPostUrl: pendingPost.url,
-          clientMessageId,
-        });
-        setPendingPost(null);
-        setComposerText('');
-        return;
-      }
-
+    const textStep = sendPlan.find(
+      (step): step is { kind: 'TEXT'; content: string; attachReply: boolean } =>
+        step.kind === 'TEXT',
+    );
+    if (textStep) {
       const parsed = sendTextMessageSchema.safeParse({ content: composerText });
       if (!parsed.success) {
-        if (trimmedText.length > 0) {
-          toast.error(
-            parsed.error.issues[0]?.message ?? 'Nội dung tin nhắn không hợp lệ',
-          );
+        toast.error(
+          parsed.error.issues[0]?.message ?? 'Nội dung tin nhắn không hợp lệ',
+        );
+        return;
+      }
+    }
+
+    let targetConversationId = conversationId;
+    if (!targetConversationId) {
+      if (!ensureConversationId) return;
+      try {
+        targetConversationId = await ensureConversationId();
+      } catch (error: unknown) {
+        const msg = isApiError(error)
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Không thể khởi tạo cuộc hội thoại. Vui lòng thử lại.';
+        toast.error(msg);
+        return;
+      }
+    }
+
+    if (!targetConversationId) {
+      return;
+    }
+
+    stopTypingSignal(scope, targetConversationId);
+
+    // Xóa nháp ngay lập tức khi đã xác định được hội thoại đích
+    setRecordedAudio(null);
+    setPendingFiles([]);
+    setPendingPost(null);
+    setComposerText('');
+    setReplyingMessage(null);
+
+    const replyToPreview: MessageReplyPreview | null = activeReply
+      ? {
+          id: activeReply.id,
+          senderId: activeReply.senderId,
+          senderName: activeReply.sender?.fullName ?? 'Người dùng Lyora',
+          type: activeReply.type,
+          content: activeReply.content ?? '',
+          previewText: formatLastMessagePreview(activeReply),
+          attachments: (activeReply.attachments ?? []).slice(0, 4),
         }
+      : null;
+
+    const queuedJobs: Array<{
+      scope: MessageConversationScope;
+      conversationId: string;
+      files?: File[];
+      audioFile?: File;
+      audioDuration?: number;
+      payload: SendMessageRealtimePayload;
+    }> = [];
+
+    const baseTimeMs = Date.now();
+
+    sendPlan.forEach((step, idx) => {
+      const clientMessageId = createClientMessageId();
+      const stepIso = new Date(baseTimeMs + idx).toISOString();
+      const stepReplyId = step.attachReply ? activeReply?.id : undefined;
+      const stepReplyPreview = step.attachReply ? replyToPreview : null;
+
+      if (step.kind === 'AUDIO' && localAudio) {
+        const optimisticAttachments: MessageAttachment[] = [
+          {
+            id: `local-audio-${clientMessageId}`,
+            type: 'AUDIO',
+            url: localAudio.previewUrl,
+            fileName: localAudio.file.name,
+            mimeType: localAudio.file.type,
+            size: localAudio.file.size,
+            duration: localAudio.duration,
+          },
+        ];
+        if (localAudio.previewUrl.startsWith('blob:')) {
+          optimisticBlobUrlsRef.current.set(clientMessageId, [
+            localAudio.previewUrl,
+          ]);
+        }
+
+        insertOptimisticMessage({
+          id: clientMessageId,
+          scope,
+          conversationId: targetConversationId,
+          senderId: resolvedSender.id,
+          sender: resolvedSender,
+          type: 'AUDIO',
+          content: '',
+          attachments: optimisticAttachments,
+          sharedPostId: null,
+          sharedPostUrl: null,
+          sharedPost: null,
+          replyToMessageId: stepReplyId ?? null,
+          replyTo: stepReplyPreview,
+          clientMessageId,
+          createdAt: stepIso,
+          updatedAt: stepIso,
+          deliveryStatus: 'SENDING',
+        });
+
+        queuedJobs.push({
+          scope,
+          conversationId: targetConversationId,
+          audioFile: localAudio.file,
+          audioDuration: localAudio.duration,
+          payload: {
+            scope,
+            conversationId: targetConversationId,
+            type: 'AUDIO',
+            replyToMessageId: stepReplyId,
+            clientMessageId,
+          },
+        });
         return;
       }
 
-      stopTypingSignal(scope, conversationId);
-      await sendMutation.mutateAsync({
-        scope,
-        conversationId,
-        type: 'TEXT',
-        content: parsed.data.content,
-        clientMessageId,
-      });
-      setComposerText('');
-    } catch (error: unknown) {
-      if (isApiError(error)) {
-        toast.error(error.message);
-      } else if (error instanceof Error) {
-        toast.error(error.message);
-      } else {
-        toast.error('Không thể gửi tin nhắn. Vui lòng thử lại.');
+      if (step.kind === 'FILES') {
+        const fileSet = new Set(step.fileIds);
+        const groupFiles = localFiles.filter((item) => fileSet.has(item.id));
+        if (groupFiles.length === 0) return;
+
+        const blobUrls: string[] = [];
+        const optimisticAttachments: MessageAttachment[] = groupFiles.map(
+          (item) => {
+            if (item.previewUrl.startsWith('blob:')) {
+              blobUrls.push(item.previewUrl);
+            }
+            return {
+              id: item.id,
+              type: item.mediaType,
+              url: item.previewUrl,
+              fileName: item.file.name,
+              mimeType: item.file.type,
+              size: item.file.size,
+            };
+          },
+        );
+        if (blobUrls.length > 0) {
+          optimisticBlobUrlsRef.current.set(clientMessageId, blobUrls);
+        }
+
+        insertOptimisticMessage({
+          id: clientMessageId,
+          scope,
+          conversationId: targetConversationId,
+          senderId: resolvedSender.id,
+          sender: resolvedSender,
+          type: step.mediaType,
+          content: '',
+          attachments: optimisticAttachments,
+          sharedPostId: null,
+          sharedPostUrl: null,
+          sharedPost: null,
+          replyToMessageId: stepReplyId ?? null,
+          replyTo: stepReplyPreview,
+          clientMessageId,
+          createdAt: stepIso,
+          updatedAt: stepIso,
+          deliveryStatus: 'SENDING',
+        });
+
+        queuedJobs.push({
+          scope,
+          conversationId: targetConversationId,
+          files: groupFiles.map((f) => f.file),
+          payload: {
+            scope,
+            conversationId: targetConversationId,
+            type: step.mediaType,
+            replyToMessageId: stepReplyId,
+            clientMessageId,
+          },
+        });
+        return;
       }
+
+      if (step.kind === 'POST' && localPost) {
+        const normalizedPath = normalizeSharedPostPath(localPost.post.id);
+        insertOptimisticMessage({
+          id: clientMessageId,
+          scope,
+          conversationId: targetConversationId,
+          senderId: resolvedSender.id,
+          sender: resolvedSender,
+          type: 'POST',
+          content: '',
+          attachments: [],
+          sharedPostId: localPost.post.id,
+          sharedPostUrl: normalizedPath,
+          sharedPost: localPost.post,
+          replyToMessageId: stepReplyId ?? null,
+          replyTo: stepReplyPreview,
+          clientMessageId,
+          createdAt: stepIso,
+          updatedAt: stepIso,
+          deliveryStatus: 'SENDING',
+        });
+
+        queuedJobs.push({
+          scope,
+          conversationId: targetConversationId,
+          payload: {
+            scope,
+            conversationId: targetConversationId,
+            type: 'POST',
+            sharedPostId: localPost.post.id,
+            sharedPostUrl: normalizedPath,
+            replyToMessageId: stepReplyId,
+            clientMessageId,
+          },
+        });
+        return;
+      }
+
+      if (step.kind === 'TEXT') {
+        insertOptimisticMessage({
+          id: clientMessageId,
+          scope,
+          conversationId: targetConversationId,
+          senderId: resolvedSender.id,
+          sender: resolvedSender,
+          type: 'TEXT',
+          content: step.content,
+          attachments: [],
+          sharedPostId: null,
+          sharedPostUrl: null,
+          sharedPost: null,
+          replyToMessageId: stepReplyId ?? null,
+          replyTo: stepReplyPreview,
+          clientMessageId,
+          createdAt: stepIso,
+          updatedAt: stepIso,
+          deliveryStatus: 'SENDING',
+        });
+
+        queuedJobs.push({
+          scope,
+          conversationId: targetConversationId,
+          payload: {
+            scope,
+            conversationId: targetConversationId,
+            type: 'TEXT',
+            content: step.content,
+            replyToMessageId: stepReplyId,
+            clientMessageId,
+          },
+        });
+      }
+    });
+
+    for (const job of queuedJobs) {
+      await executeOptimisticSendJob(job);
     }
   }, [
     scope,
     conversationId,
+    isDraftMode,
+    ensureConversationId,
     isLocked,
     isRecordingAudio,
-    uploadMutation,
-    sendMutation,
     composerText,
+    replyingMessage,
     recordedAudio,
     pendingFiles,
     pendingPost,
+    resolvedSender,
     stopTypingSignal,
+    insertOptimisticMessage,
+    executeOptimisticSendJob,
   ]);
+
+  const handleRetryFailedMessage = useCallback(
+    async (failedMessage: ChatMessage) => {
+      const clientMsgId = failedMessage.clientMessageId;
+      if (!clientMsgId) return;
+      const job = failedJobsRef.current.get(clientMsgId);
+      if (!job) return;
+
+      updateOptimisticMessage(
+        job.scope,
+        job.conversationId,
+        clientMsgId,
+        {
+          deliveryStatus: 'SENDING',
+          localErrorMessage: null,
+        },
+      );
+      await executeOptimisticSendJob(job);
+    },
+    [executeOptimisticSendJob, updateOptimisticMessage],
+  );
+
+  const handleRemoveFailedMessage = useCallback(
+    (failedMessage: ChatMessage) => {
+      const clientMsgId = failedMessage.clientMessageId;
+      if (!clientMsgId) return;
+      cleanupOptimisticBlobs(clientMsgId);
+      failedJobsRef.current.delete(clientMsgId);
+      removeOptimisticMessage(
+        failedMessage.scope,
+        failedMessage.conversationId,
+        clientMsgId,
+      );
+    },
+    [cleanupOptimisticBlobs, removeOptimisticMessage],
+  );
+
+  const handleReplyMessage = useCallback((message: ChatMessage) => {
+    setReplyingMessage(message);
+  }, []);
+
+  const handleCancelReply = useCallback(() => {
+    setReplyingMessage(null);
+  }, []);
+
+  const handleOpenForwardModal = useCallback((message: ChatMessage) => {
+    setForwardingMessage(message);
+  }, []);
+
+  const handleCloseForwardModal = useCallback(() => {
+    setForwardingMessage(null);
+  }, []);
+
+  const handleForwardMessageToTarget = useCallback(
+    async (message: ChatMessage, target: ForwardTargetConversation) => {
+      try {
+        const cleanAttachments = (message.attachments ?? []).filter(
+          (att) => Boolean(att.url) && !att.url.startsWith('blob:'),
+        );
+        await sendMutation.mutateAsync({
+          scope: target.scope,
+          conversationId: target.id,
+          type: message.type,
+          content: message.content?.trim() || undefined,
+          attachments: cleanAttachments.length > 0 ? cleanAttachments : undefined,
+          sharedPostId: message.sharedPostId ?? undefined,
+          sharedPostUrl: message.sharedPostId
+            ? normalizeSharedPostPath(message.sharedPostId)
+            : undefined,
+          clientMessageId: createClientMessageId(),
+        });
+        toast.success(`Đã chuyển tiếp tin nhắn tới ${target.title}`);
+      } catch (error: unknown) {
+        const msg = isApiError(error)
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Không thể chuyển tiếp tin nhắn';
+        toast.error(msg);
+      }
+    },
+    [sendMutation],
+  );
 
   const handleComposerKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -730,7 +1191,7 @@ export function useRealtimeConversationChat(
   }, [messagesQuery]);
 
   const handleOpenLightbox = useCallback(
-    (items: MessageAttachment[], index: number) => {
+    (items: ChatMediaLightboxItem[], index: number) => {
       if (items.length === 0) return;
       setLightbox({ items, index });
     },
@@ -777,14 +1238,23 @@ export function useRealtimeConversationChat(
     pendingFiles,
     recordedAudio,
     pendingPost,
+    replyingMessage,
+    forwardingMessage,
     isRecordingAudio,
     recordingDuration,
     recordingLevels,
-    isSendingMessage: uploadMutation.isPending || sendMutation.isPending,
+    isSendingMessage: false,
     lightbox,
     handleComposerTextChange,
     handleComposerKeyDown,
     handleSendMessage,
+    handleRetryFailedMessage,
+    handleRemoveFailedMessage,
+    handleReplyMessage,
+    handleCancelReply,
+    handleOpenForwardModal,
+    handleCloseForwardModal,
+    handleForwardMessageToTarget,
     handlePickFiles,
     handleRemovePendingFile,
     handleStartRecording,

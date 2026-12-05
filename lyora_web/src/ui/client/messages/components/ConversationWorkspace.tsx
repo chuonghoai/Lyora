@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppImage, ErrorState } from '@/core';
 import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
+import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import type { MessagesController } from '../messages.controller';
@@ -199,6 +200,10 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         onOpenLightbox={controller.handleOpenLightbox}
         onOpenPost={controller.handleOpenPostFromMessage}
         onOpenUserProfile={controller.handleOpenUserProfile}
+        onReplyMessage={controller.handleReplyMessage}
+        onForwardMessage={controller.handleOpenForwardModal}
+        onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
+        onRemoveFailedMessage={controller.handleRemoveFailedMessage}
       />
 
       {/* Bottom Area: Unified Rounded Chat Composer */}
@@ -221,6 +226,8 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         pendingPost={controller.pendingPost}
         onSelectPost={controller.handleSelectPost}
         onClearPendingPost={controller.handleClearPendingPost}
+        replyingMessage={controller.replyingMessage}
+        onCancelReply={controller.handleCancelReply}
         isSending={controller.isSendingMessage}
         placeholder={`Nhắn tin tới ${conversation.title}...`}
       />
@@ -230,6 +237,14 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         onClose={controller.handleCloseLightbox}
         onPrev={controller.handlePrevLightbox}
         onNext={controller.handleNextLightbox}
+      />
+
+      <ChatForwardMessageModal
+        isOpen={Boolean(controller.forwardingMessage)}
+        message={controller.forwardingMessage}
+        targets={controller.forwardTargets}
+        onClose={controller.handleCloseForwardModal}
+        onForwardToTarget={controller.handleForwardMessageToTarget}
       />
     </div>
   );

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
 import { useMessagesCacheActions } from '@/features/messages';
 import {
   createAdminGroupSchema,
   updateAdminGroupSubjectSchema,
   useAddSupportCollaboratorMutation,
+  useAdminDirectLookupQuery,
   useAdminSupportConversationDetailQuery,
   useAdminSupportConversationsQuery,
   useAdminSupportSearchAdminsQuery,
@@ -22,11 +23,21 @@ import {
   type SupportConversationMember,
   type SupportUserSummary,
 } from '@/features/support';
+import { useAdminUserDetailQuery } from '@/features/user';
 import { ROUTES } from '@/routes/paths';
 import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
+import type { ForwardTargetConversation } from '@/ui/shared/ChatForwardMessageModal';
 import type { AdminSupportPickerMode } from '../support/admin-support.controller';
 
 export type AdminMessagesMobileView = 'list' | 'detail';
+
+export interface DraftDirectAdminTarget {
+  id: string;
+  fullName: string;
+  email?: string | null;
+  avatarUrl?: string | null;
+  isOnline?: boolean;
+}
 
 const ADMIN_MESSAGES_LIST_LIMIT = 50;
 const MAX_GROUP_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -39,6 +50,7 @@ const ALLOWED_GROUP_AVATAR_MIMES = new Set([
 
 export function useAdminMessagesController() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.user);
   const { prefetchAdminConversationDetail, prefetchAdminConversations } =
@@ -47,9 +59,24 @@ export function useAdminMessagesController() {
 
   const tabParam = searchParams.get('tab');
   const paramConversationId = searchParams.get('conversationId')?.trim() || null;
+  const paramDraftAdminId = searchParams.get('draftAdminId')?.trim() || null;
+
+  const stateDraftAdmin = useMemo<DraftDirectAdminTarget | null>(() => {
+    const rawState = location.state as
+      | { draftAdmin?: DraftDirectAdminTarget }
+      | null;
+    if (
+      rawState?.draftAdmin &&
+      typeof rawState.draftAdmin.id === 'string' &&
+      rawState.draftAdmin.id.trim()
+    ) {
+      return rawState.draftAdmin;
+    }
+    return null;
+  }, [location.state]);
 
   const [activeTab, setActiveTab] = useState<SupportConversationAudience>(
-    tabParam === 'admin' ? 'ADMIN' : 'CLIENT',
+    tabParam === 'admin' || Boolean(paramDraftAdminId) ? 'ADMIN' : 'CLIENT',
   );
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery.trim(), 300);
@@ -58,7 +85,7 @@ export function useAdminMessagesController() {
     string | null
   >(paramConversationId);
   const [mobileView, setMobileView] = useState<AdminMessagesMobileView>(
-    paramConversationId ? 'detail' : 'list',
+    paramConversationId || paramDraftAdminId ? 'detail' : 'list',
   );
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
 
@@ -114,7 +141,7 @@ export function useAdminMessagesController() {
 
   // Sync URL params -> state when navigated externally
   useEffect(() => {
-    if (tabParam === 'admin') {
+    if (tabParam === 'admin' || paramDraftAdminId) {
       setActiveTab('ADMIN');
     } else if (tabParam === 'client') {
       setActiveTab('CLIENT');
@@ -123,8 +150,12 @@ export function useAdminMessagesController() {
     if (paramConversationId) {
       setSelectedConversationId(paramConversationId);
       setMobileView('detail');
+    } else if (paramDraftAdminId) {
+      setSelectedConversationId(null);
+      setIsDetailPanelOpen(false);
+      setMobileView('detail');
     }
-  }, [tabParam, paramConversationId]);
+  }, [tabParam, paramConversationId, paramDraftAdminId]);
 
   // Queries
   const conversationsQuery = useAdminSupportConversationsQuery({
@@ -134,10 +165,112 @@ export function useAdminMessagesController() {
     search: debouncedSearch || undefined,
   });
 
+  // Luôn giữ sẵn danh sách hội thoại nội bộ Admin để phục vụ Chia sẻ (tuyệt đối không gồm Client)
+  const adminOnlyConversationsQuery = useAdminSupportConversationsQuery({
+    page: 1,
+    limit: ADMIN_MESSAGES_LIST_LIMIT,
+    audience: 'ADMIN',
+  });
+
   const activeConversationQuery = useAdminSupportConversationDetailQuery(
     selectedConversationId,
     { enabled: Boolean(selectedConversationId) },
   );
+
+  // Kiểm tra hội thoại 1-1 đã tồn tại với admin đích hay chưa (chỉ đọc, không tạo DB)
+  const validDraftAdminId =
+    paramDraftAdminId && paramDraftAdminId !== currentUser?.id
+      ? paramDraftAdminId
+      : null;
+
+  const directLookupQuery = useAdminDirectLookupQuery(validDraftAdminId, {
+    enabled: Boolean(validDraftAdminId && !selectedConversationId),
+  });
+
+  const draftAdminDetailQuery = useAdminUserDetailQuery(
+    validDraftAdminId &&
+      (!stateDraftAdmin || stateDraftAdmin.id !== validDraftAdminId)
+      ? validDraftAdminId
+      : undefined,
+  );
+
+  useEffect(() => {
+    const existing = directLookupQuery.data;
+    if (!validDraftAdminId || !existing?.id) return;
+    setSelectedConversationId(existing.id);
+    setMobileView('detail');
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', 'admin');
+        next.set('conversationId', existing.id);
+        next.delete('draftAdminId');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [directLookupQuery.data, setSearchParams, validDraftAdminId]);
+
+  const draftDirectAdmin = useMemo<DraftDirectAdminTarget | null>(() => {
+    if (!validDraftAdminId || selectedConversationId || directLookupQuery.data) {
+      return null;
+    }
+    if (stateDraftAdmin && stateDraftAdmin.id === validDraftAdminId) {
+      return stateDraftAdmin;
+    }
+    const fetched = draftAdminDetailQuery.data;
+    if (fetched && fetched.role === 'ADMIN' && fetched.isActive) {
+      return {
+        id: fetched.id,
+        fullName: fetched.fullName,
+        email: fetched.email,
+        avatarUrl: fetched.avatarUrl ?? null,
+        isOnline: fetched.isOnline,
+      };
+    }
+    return null;
+  }, [
+    validDraftAdminId,
+    selectedConversationId,
+    directLookupQuery.data,
+    stateDraftAdmin,
+    draftAdminDetailQuery.data,
+  ]);
+
+  const isLoadingDraftAdmin = Boolean(
+    validDraftAdminId &&
+      !selectedConversationId &&
+      (directLookupQuery.isLoading ||
+        (!draftDirectAdmin && draftAdminDetailQuery.isLoading)),
+  );
+
+  const createDirectMutation = useCreateAdminDirectConversationMutation();
+
+  const ensureDraftConversationId = useCallback(async (): Promise<string | null> => {
+    if (selectedConversationId) return selectedConversationId;
+    if (!draftDirectAdmin) return null;
+    const created = await createDirectMutation.mutateAsync({
+      targetAdminId: draftDirectAdmin.id,
+    });
+    setSelectedConversationId(created.id);
+    setMobileView('detail');
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', 'admin');
+        next.set('conversationId', created.id);
+        next.delete('draftAdminId');
+        return next;
+      },
+      { replace: true },
+    );
+    return created.id;
+  }, [
+    createDirectMutation,
+    draftDirectAdmin,
+    selectedConversationId,
+    setSearchParams,
+  ]);
 
   const handleOpenPostFromMessage = useCallback(
     (postId: string) => {
@@ -153,12 +286,47 @@ export function useAdminMessagesController() {
   );
 
   const chat = useRealtimeConversationChat({
-    scope: selectedConversationId ? 'SUPPORT' : null,
+    scope: selectedConversationId || draftDirectAdmin ? 'SUPPORT' : null,
     conversationId: selectedConversationId,
     currentUserId: currentUser?.id ?? null,
-    isLocked: isActiveLocked,
+    currentUser,
+    isLocked: selectedConversationId ? isActiveLocked : false,
+    isDraftMode: Boolean(draftDirectAdmin && !selectedConversationId),
+    ensureConversationId: ensureDraftConversationId,
     onOpenPost: handleOpenPostFromMessage,
   });
+
+  // Chỉ cho phép Admin chia sẻ tin nhắn tới các hội thoại Admin nội bộ (1-1 hoặc nhóm Admin), tuyệt đối không hiện Client
+  const forwardTargets = useMemo<ForwardTargetConversation[]>(() => {
+    const convs = adminOnlyConversationsQuery.data?.items ?? [];
+    return convs
+      .filter(
+        (c) =>
+          (c.type === 'ADMIN_DIRECT' || c.type === 'ADMIN_GROUP') &&
+          !c.isLocked &&
+          c.canSendMessage !== false,
+      )
+      .map((c) => {
+        const isGroup = c.type === 'ADMIN_GROUP';
+        const peerAdmin = !isGroup
+          ? (c.members.find((m) => m.isActive && m.userId !== currentUser?.id)
+              ?.user ?? c.primaryAdmin)
+          : c.primaryAdmin;
+        const title = isGroup
+          ? c.subject
+          : peerAdmin?.fullName || c.subject || 'Quản trị viên';
+        const avatarUrl = isGroup
+          ? (c.avatarUrl ?? null)
+          : (peerAdmin?.avatarUrl ?? null);
+        return {
+          id: c.id,
+          scope: 'SUPPORT' as const,
+          title,
+          subtitle: isGroup ? 'Nhóm quản trị' : 'Quản trị viên',
+          avatarUrl,
+        };
+      });
+  }, [adminOnlyConversationsQuery.data?.items, currentUser?.id]);
 
   // Automatically align tab if deep-linked directly by conversationId without ?tab=...
   useEffect(() => {
@@ -192,7 +360,6 @@ export function useAdminMessagesController() {
   );
 
   // Mutations
-  const createDirectMutation = useCreateAdminDirectConversationMutation();
   const createGroupMutation = useCreateAdminGroupConversationMutation();
   const uploadAvatarMutation = useUploadAdminGroupAvatarMutation();
   const updateGroupSubjectMutation = useUpdateAdminGroupSubjectMutation();
@@ -230,6 +397,7 @@ export function useAdminMessagesController() {
           const next = new URLSearchParams(prev);
           next.set('tab', nextTab === 'ADMIN' ? 'admin' : 'client');
           next.delete('conversationId');
+          next.delete('draftAdminId');
           return next;
         },
         { replace: true },
@@ -265,6 +433,7 @@ export function useAdminMessagesController() {
           const next = new URLSearchParams(prev);
           next.set('tab', activeTab === 'ADMIN' ? 'admin' : 'client');
           next.set('conversationId', conversationId);
+          next.delete('draftAdminId');
           return next;
         },
         { replace: false },
@@ -752,6 +921,9 @@ export function useAdminMessagesController() {
     pendingFiles: chat.pendingFiles,
     recordedAudio: chat.recordedAudio,
     pendingPost: chat.pendingPost,
+    replyingMessage: chat.replyingMessage,
+    forwardingMessage: chat.forwardingMessage,
+    forwardTargets,
     isRecordingAudio: chat.isRecordingAudio,
     recordingDuration: chat.recordingDuration,
     recordingLevels: chat.recordingLevels,
@@ -763,6 +935,8 @@ export function useAdminMessagesController() {
     isFetchingConversations: conversationsQuery.isFetching,
     isConversationsError: conversationsQuery.isError,
     activeConversation,
+    draftDirectAdmin,
+    isLoadingDraftAdmin,
     isLoadingActiveConversation: activeConversationQuery.isLoading,
     isActiveConversationError: activeConversationQuery.isError,
     isPrimaryAdminOfActive,
@@ -822,6 +996,13 @@ export function useAdminMessagesController() {
     handleComposerTextChange: chat.handleComposerTextChange,
     handleComposerKeyDown: chat.handleComposerKeyDown,
     handleSendMessage: chat.handleSendMessage,
+    handleRetryFailedMessage: chat.handleRetryFailedMessage,
+    handleRemoveFailedMessage: chat.handleRemoveFailedMessage,
+    handleReplyMessage: chat.handleReplyMessage,
+    handleCancelReply: chat.handleCancelReply,
+    handleOpenForwardModal: chat.handleOpenForwardModal,
+    handleCloseForwardModal: chat.handleCloseForwardModal,
+    handleForwardMessageToTarget: chat.handleForwardMessageToTarget,
     handlePickFiles: chat.handlePickFiles,
     handleRemovePendingFile: chat.handleRemovePendingFile,
     handleStartRecording: chat.handleStartRecording,

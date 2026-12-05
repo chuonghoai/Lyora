@@ -5,11 +5,17 @@ import {
   appendMessageToInfiniteCache,
   extractPostIdFromLink,
   messageKeys,
+  normalizeSharedPostPath,
+  removeOptimisticMessageFromCache,
   sendTextMessageSchema,
+  updateOptimisticMessageStatus,
   type ChatMessage,
   type PaginatedMessages,
 } from '@/features/messages';
+import { computeMessageClusterTimestampSet, buildComposerSendPlan } from '@/ui/shared/chatMessageHelpers';
 import type { AdminMessagesController } from '@/ui/admin/messages/admin-messages.controller';
+import type { AdminUsersController } from '@/ui/admin/users/admin-users.controller';
+import type { AdminUserDetailController } from '@/ui/admin/users/admin-user-detail.controller';
 import type { MessagesController } from '@/ui/client/messages/messages.controller';
 
 describe('Realtime Messaging Layer & Contracts', () => {
@@ -30,7 +36,11 @@ describe('Realtime Messaging Layer & Contracts', () => {
       expect(
         extractPostIdFromLink(`https://lyora.app/videos?post=${sampleUuid}`),
       ).toBe(sampleUuid);
+      expect(
+        extractPostIdFromLink(`http://localhost:5173/posts?postId=${sampleUuid}`),
+      ).toBe(sampleUuid);
       expect(extractPostIdFromLink(sampleUuid)).toBe(sampleUuid);
+      expect(normalizeSharedPostPath(sampleUuid)).toBe(`/post/${sampleUuid}`);
     });
 
     it('trả về null với đường dẫn không hợp lệ hoặc rỗng', () => {
@@ -131,6 +141,167 @@ describe('Realtime Messaging Layer & Contracts', () => {
       expect(updated?.pages[0].items).toHaveLength(2);
       expect(updated?.pages[0].items[1].id).toBe('msg-2');
     });
+
+    it('hỗ trợ vòng đời optimistic SENDING -> SENT và cập nhật FAILED / xóa khi thất bại', () => {
+      const queryClient = new QueryClient();
+      const pendingMsg: ChatMessage = {
+        id: 'cid-opt',
+        scope: 'SOCIAL',
+        conversationId: 'conv-opt',
+        senderId: 'user-1',
+        sender: {
+          id: 'user-1',
+          fullName: 'Minh Anh',
+          avatarUrl: null,
+          role: 'CLIENT',
+          isOnline: true,
+        },
+        type: 'TEXT',
+        content: 'Đang gửi thử',
+        attachments: [],
+        sharedPostId: null,
+        sharedPostUrl: null,
+        sharedPost: null,
+        clientMessageId: 'cid-opt',
+        createdAt: '2026-12-05T02:00:00.000Z',
+        updatedAt: '2026-12-05T02:00:00.000Z',
+        deliveryStatus: 'SENDING',
+      };
+
+      appendMessageToInfiniteCache(queryClient, pendingMsg);
+      updateOptimisticMessageStatus(
+        queryClient,
+        'SOCIAL',
+        'conv-opt',
+        'cid-opt',
+        { deliveryStatus: 'FAILED', localErrorMessage: 'Mất kết nối' },
+      );
+
+      let cached = queryClient.getQueryData<{ pages: PaginatedMessages[] }>(
+        messageKeys.list('SOCIAL', 'conv-opt'),
+      );
+      expect(cached?.pages[0].items[0].deliveryStatus).toBe('FAILED');
+      expect(cached?.pages[0].items[0].localErrorMessage).toBe('Mất kết nối');
+
+      appendMessageToInfiniteCache(queryClient, {
+        ...pendingMsg,
+        id: 'server-msg-1',
+        deliveryStatus: 'SENT',
+      });
+      cached = queryClient.getQueryData<{ pages: PaginatedMessages[] }>(
+        messageKeys.list('SOCIAL', 'conv-opt'),
+      );
+      expect(cached?.pages[0].items).toHaveLength(1);
+      expect(cached?.pages[0].items[0].id).toBe('server-msg-1');
+      expect(cached?.pages[0].items[0].deliveryStatus).toBe('SENT');
+
+      removeOptimisticMessageFromCache(
+        queryClient,
+        'SOCIAL',
+        'conv-opt',
+        'cid-opt',
+      );
+      cached = queryClient.getQueryData<{ pages: PaginatedMessages[] }>(
+        messageKeys.list('SOCIAL', 'conv-opt'),
+      );
+      expect(cached?.pages[0].items).toHaveLength(0);
+    });
+  });
+
+  describe('computeMessageClusterTimestampSet', () => {
+    it('chỉ hiện nhãn giờ ở tin cuối cùng mỗi cụm cách nhau >= 2 giờ (1:00-1:30 và 4:00-5:00)', () => {
+      const clusterMessages = [
+        { id: 'm1', createdAt: '2026-12-05T01:00:00.000Z' },
+        { id: 'm2', createdAt: '2026-12-05T01:10:00.000Z' },
+        { id: 'm3', createdAt: '2026-12-05T01:30:00.000Z' },
+        { id: 'm4', createdAt: '2026-12-05T04:00:00.000Z' },
+        { id: 'm5', createdAt: '2026-12-05T04:30:00.000Z' },
+        { id: 'm6', createdAt: '2026-12-05T05:00:00.000Z' },
+      ];
+
+      const visible = computeMessageClusterTimestampSet(clusterMessages);
+      expect([...visible]).toEqual(['m3', 'm6']);
+    });
+  });
+
+  describe('buildComposerSendPlan (split media & text)', () => {
+    it('tách media và văn bản thành 2 hoặc nhiều tin nhắn riêng biệt theo đúng thứ tự', () => {
+      const planImgText = buildComposerSendPlan({
+        trimmedText: 'Xin chào',
+        hasAudio: false,
+        files: [
+          { id: 'i1', mediaType: 'IMAGE' },
+          { id: 'i2', mediaType: 'IMAGE' },
+        ],
+        hasPost: false,
+      });
+      expect(planImgText).toEqual([
+        {
+          kind: 'FILES',
+          mediaType: 'IMAGE',
+          fileIds: ['i1', 'i2'],
+          attachReply: true,
+        },
+        { kind: 'TEXT', content: 'Xin chào', attachReply: false },
+      ]);
+
+      const planMixed = buildComposerSendPlan({
+        trimmedText: 'Đính kèm cả ảnh và video',
+        hasAudio: false,
+        files: [
+          { id: 'i1', mediaType: 'IMAGE' },
+          { id: 'v1', mediaType: 'VIDEO' },
+        ],
+        hasPost: false,
+      });
+      expect(planMixed).toEqual([
+        {
+          kind: 'FILES',
+          mediaType: 'IMAGE',
+          fileIds: ['i1'],
+          attachReply: true,
+        },
+        {
+          kind: 'FILES',
+          mediaType: 'VIDEO',
+          fileIds: ['v1'],
+          attachReply: false,
+        },
+        {
+          kind: 'TEXT',
+          content: 'Đính kèm cả ảnh và video',
+          attachReply: false,
+        },
+      ]);
+
+      const planAudioOnly = buildComposerSendPlan({
+        trimmedText: '',
+        hasAudio: true,
+        files: [],
+        hasPost: false,
+      });
+      expect(planAudioOnly).toEqual([{ kind: 'AUDIO', attachReply: true }]);
+    });
+  });
+
+  it('AdminUsersController, AdminUserDetailController & AdminMessagesController expose admin-direct messaging contracts', () => {
+    type HasKey<T, K extends string> = [K] extends [keyof T] ? true : false;
+    const isAdminUsersValid: HasKey<
+      AdminUsersController,
+      'currentUserId' | 'handleMessageAdmin'
+    > = true;
+    const isAdminDetailValid: HasKey<
+      AdminUserDetailController,
+      'canMessageTarget' | 'handleMessageAdmin'
+    > = true;
+    const isAdminMsgDraftValid: HasKey<
+      AdminMessagesController,
+      'draftDirectAdmin' | 'isLoadingDraftAdmin'
+    > = true;
+
+    expect(isAdminUsersValid).toBe(true);
+    expect(isAdminDetailValid).toBe(true);
+    expect(isAdminMsgDraftValid).toBe(true);
   });
 
   it('MessagesController & AdminMessagesController exposes full realtime messaging contracts', () => {
@@ -145,6 +316,9 @@ describe('Realtime Messaging Layer & Contracts', () => {
       | 'pendingFiles'
       | 'recordedAudio'
       | 'pendingPost'
+      | 'replyingMessage'
+      | 'forwardingMessage'
+      | 'forwardTargets'
       | 'isRecordingAudio'
       | 'recordingDuration'
       | 'recordingLevels'
@@ -153,6 +327,13 @@ describe('Realtime Messaging Layer & Contracts', () => {
       | 'handleComposerTextChange'
       | 'handleComposerKeyDown'
       | 'handleSendMessage'
+      | 'handleRetryFailedMessage'
+      | 'handleRemoveFailedMessage'
+      | 'handleReplyMessage'
+      | 'handleCancelReply'
+      | 'handleOpenForwardModal'
+      | 'handleCloseForwardModal'
+      | 'handleForwardMessageToTarget'
       | 'handlePickFiles'
       | 'handleRemovePendingFile'
       | 'handleStartRecording'
@@ -170,7 +351,7 @@ describe('Realtime Messaging Layer & Contracts', () => {
       | 'handleOpenPostFromMessage'
       | 'handlePrefetchConversation';
 
-    type HasKey<T, K extends string> = K extends keyof T ? true : false;
+    type HasKey<T, K extends string> = [K] extends [keyof T] ? true : false;
     const isClientValid: HasKey<MessagesController, ExpectedChatKeys> = true;
     const isAdminValid: HasKey<AdminMessagesController, ExpectedChatKeys> = true;
 

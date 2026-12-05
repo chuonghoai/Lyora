@@ -40,7 +40,7 @@ export const SupportConversationInfoPanel: React.FC<
   return (
     <aside
       aria-label="Chi tiết hội thoại hỗ trợ"
-      className="flex h-full w-full flex-col border-l border-border bg-card lg:w-80 shrink-0"
+      className="flex h-full w-full flex-col border-l border-border bg-card shrink-0"
     >
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
         <h3 className="text-base font-semibold text-foreground">

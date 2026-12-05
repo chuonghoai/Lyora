@@ -4,6 +4,18 @@ import type { PostMediaItem, PostVisibility } from '@/features/posts';
 export type MessageConversationScope = 'SOCIAL' | 'SUPPORT';
 export type MessageType = 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
 export type ConversationMediaFilter = 'ALL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
+export type MessageDeliveryStatus = 'SENDING' | 'SENT' | 'FAILED';
+
+export interface MessageReplyPreview {
+  id: string;
+  senderId: string;
+  senderName: string;
+  type: MessageType;
+  content: string;
+  previewText: string;
+  attachments?: MessageAttachment[];
+  isDeleted?: boolean;
+}
 
 export interface MessageAttachment {
   id: string;
@@ -51,9 +63,13 @@ export interface ChatMessage {
   sharedPostId: string | null;
   sharedPostUrl: string | null;
   sharedPost: MessageSharedPostPreview | null;
+  replyToMessageId?: string | null;
+  replyTo?: MessageReplyPreview | null;
   clientMessageId: string | null;
   createdAt: string;
   updatedAt: string;
+  deliveryStatus?: MessageDeliveryStatus;
+  localErrorMessage?: string | null;
 }
 
 export interface PaginatedMessages {
@@ -76,6 +92,7 @@ export interface ConversationMediaItem {
   createdAt: string;
   senderId: string;
   senderName: string;
+  senderAvatarUrl?: string | null;
 }
 
 export interface PaginatedConversationMedia {
@@ -117,6 +134,7 @@ export interface SendMessageRealtimePayload {
   attachments?: MessageAttachment[];
   sharedPostId?: string;
   sharedPostUrl?: string;
+  replyToMessageId?: string;
   clientMessageId?: string;
 }
 

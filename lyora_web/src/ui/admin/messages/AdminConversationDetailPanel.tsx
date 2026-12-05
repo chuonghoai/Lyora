@@ -75,7 +75,7 @@ export const AdminConversationDetailPanel: React.FC<
   return (
     <aside
       aria-label="Chi tiết hội thoại"
-      className="flex h-full w-full flex-col border-l border-border bg-card lg:w-80 xl:w-96 shrink-0"
+      className="flex h-full w-full flex-col border-l border-border bg-card lg:w-[360px] xl:w-[400px] shrink-0"
     >
       {/* Header */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">

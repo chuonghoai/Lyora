@@ -31,12 +31,22 @@ const MESSAGES_STALE_TIME_MS = 60 * 1000;
 const MEDIA_STALE_TIME_MS = 60 * 1000;
 const POST_PREVIEW_STALE_TIME_MS = 5 * 60 * 1000;
 const DEFAULT_MESSAGES_PAGE_SIZE = 30;
+const DEFAULT_MEDIA_PREVIEW_LIMIT = 8;
+const DEFAULT_MEDIA_MODAL_LIMIT = 24;
 
 export function appendMessageToInfiniteCache(
   queryClient: QueryClient,
   incoming: ChatMessage,
 ): void {
-  const queryKey = messageKeys.list(incoming.scope, incoming.conversationId);
+  const normalizedIncoming: ChatMessage = {
+    ...incoming,
+    deliveryStatus: incoming.deliveryStatus ?? 'SENT',
+    localErrorMessage: incoming.localErrorMessage ?? null,
+  };
+  const queryKey = messageKeys.list(
+    normalizedIncoming.scope,
+    normalizedIncoming.conversationId,
+  );
 
   queryClient.setQueryData<InfiniteData<PaginatedMessages, string | undefined>>(
     queryKey,
@@ -45,7 +55,7 @@ export function appendMessageToInfiniteCache(
         return {
           pages: [
             {
-              items: [incoming],
+              items: [normalizedIncoming],
               hasMore: false,
               nextBeforeId: null,
             },
@@ -57,9 +67,9 @@ export function appendMessageToInfiniteCache(
       const alreadyExists = oldData.pages.some((page) =>
         page.items.some(
           (item) =>
-            item.id === incoming.id ||
-            (Boolean(incoming.clientMessageId) &&
-              item.clientMessageId === incoming.clientMessageId),
+            item.id === normalizedIncoming.id ||
+            (Boolean(normalizedIncoming.clientMessageId) &&
+              item.clientMessageId === normalizedIncoming.clientMessageId),
         ),
       );
 
@@ -69,10 +79,10 @@ export function appendMessageToInfiniteCache(
           pages: oldData.pages.map((page) => ({
             ...page,
             items: page.items.map((item) =>
-              item.id === incoming.id ||
-              (Boolean(incoming.clientMessageId) &&
-                item.clientMessageId === incoming.clientMessageId)
-                ? incoming
+              item.id === normalizedIncoming.id ||
+              (Boolean(normalizedIncoming.clientMessageId) &&
+                item.clientMessageId === normalizedIncoming.clientMessageId)
+                ? normalizedIncoming
                 : item,
             ),
           })),
@@ -83,10 +93,10 @@ export function appendMessageToInfiniteCache(
       const updatedFirstPage: PaginatedMessages = firstPage
         ? {
             ...firstPage,
-            items: [...firstPage.items, incoming],
+            items: [...firstPage.items, normalizedIncoming],
           }
         : {
-            items: [incoming],
+            items: [normalizedIncoming],
             hasMore: false,
             nextBeforeId: null,
           };
@@ -94,6 +104,59 @@ export function appendMessageToInfiniteCache(
       return {
         ...oldData,
         pages: [updatedFirstPage, ...restPages],
+      };
+    },
+  );
+}
+
+export function updateOptimisticMessageStatus(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  clientMessageId: string,
+  patch: Partial<Pick<ChatMessage, 'deliveryStatus' | 'localErrorMessage' | 'attachments'>>,
+): void {
+  const queryKey = messageKeys.list(scope, conversationId);
+
+  queryClient.setQueryData<InfiniteData<PaginatedMessages, string | undefined>>(
+    queryKey,
+    (oldData) => {
+      if (!oldData) return oldData;
+      return {
+        ...oldData,
+        pages: oldData.pages.map((page) => ({
+          ...page,
+          items: page.items.map((item) =>
+            item.clientMessageId === clientMessageId
+              ? { ...item, ...patch }
+              : item,
+          ),
+        })),
+      };
+    },
+  );
+}
+
+export function removeOptimisticMessageFromCache(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  clientMessageId: string,
+): void {
+  const queryKey = messageKeys.list(scope, conversationId);
+
+  queryClient.setQueryData<InfiniteData<PaginatedMessages, string | undefined>>(
+    queryKey,
+    (oldData) => {
+      if (!oldData) return oldData;
+      return {
+        ...oldData,
+        pages: oldData.pages.map((page) => ({
+          ...page,
+          items: page.items.filter(
+            (item) => item.clientMessageId !== clientMessageId,
+          ),
+        })),
       };
     },
   );
@@ -205,6 +268,7 @@ export function useConversationMediaQuery(
 ) {
   const id = conversationId?.trim() ?? '';
   const activeScope = scope ?? 'SOCIAL';
+  const limit = options?.limit ?? DEFAULT_MEDIA_PREVIEW_LIMIT;
 
   return useQuery({
     queryKey: messageKeys.media(activeScope, id, filterType),
@@ -212,8 +276,34 @@ export function useConversationMediaQuery(
       messageService.getConversationMedia(activeScope, id, {
         type: filterType,
         page: options?.page ?? 1,
-        limit: options?.limit ?? 30,
+        limit,
       }),
+    enabled: Boolean(scope && id) && (options?.enabled ?? true),
+    staleTime: MEDIA_STALE_TIME_MS,
+  });
+}
+
+export function useInfiniteConversationMediaQuery(
+  scope: MessageConversationScope | null | undefined,
+  conversationId: string | null | undefined,
+  filterType: ConversationMediaFilter = 'ALL',
+  options?: { enabled?: boolean; limit?: number },
+) {
+  const id = conversationId?.trim() ?? '';
+  const activeScope = scope ?? 'SOCIAL';
+  const limit = options?.limit ?? DEFAULT_MEDIA_MODAL_LIMIT;
+
+  return useInfiniteQuery({
+    queryKey: messageKeys.mediaInfinite(activeScope, id, filterType, limit),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      messageService.getConversationMedia(activeScope, id, {
+        type: filterType,
+        page: pageParam,
+        limit,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.meta?.hasNextPage ? (lastPage.meta.page ?? 1) + 1 : undefined,
     enabled: Boolean(scope && id) && (options?.enabled ?? true),
     staleTime: MEDIA_STALE_TIME_MS,
   });
@@ -261,12 +351,52 @@ export function useMessagesCacheActions() {
         appendMessageToInfiniteCache(queryClient, message);
         syncConversationCachesOnMessage(queryClient, message);
       },
+      insertOptimisticMessage: (message: ChatMessage) => {
+        appendMessageToInfiniteCache(queryClient, {
+          ...message,
+          deliveryStatus: 'SENDING',
+          localErrorMessage: null,
+        });
+      },
+      updateOptimisticMessage: (
+        scope: MessageConversationScope,
+        conversationId: string,
+        clientMessageId: string,
+        patch: Partial<Pick<ChatMessage, 'deliveryStatus' | 'localErrorMessage' | 'attachments'>>,
+      ) => {
+        updateOptimisticMessageStatus(
+          queryClient,
+          scope,
+          conversationId,
+          clientMessageId,
+          patch,
+        );
+      },
+      removeOptimisticMessage: (
+        scope: MessageConversationScope,
+        conversationId: string,
+        clientMessageId: string,
+      ) => {
+        removeOptimisticMessageFromCache(
+          queryClient,
+          scope,
+          conversationId,
+          clientMessageId,
+        );
+      },
       invalidateConversationMessages: (
         scope: MessageConversationScope,
         conversationId: string,
       ) =>
         queryClient.invalidateQueries({
           queryKey: messageKeys.list(scope, conversationId),
+        }),
+      invalidateConversationMedia: (
+        scope: MessageConversationScope,
+        conversationId: string,
+      ) =>
+        queryClient.invalidateQueries({
+          queryKey: messageKeys.mediaByConversation(scope, conversationId),
         }),
       prefetchConversationMessages: (
         scope: MessageConversationScope,
@@ -297,7 +427,7 @@ export function useMessagesCacheActions() {
             messageService.getConversationMedia(scope, id, {
               type: 'ALL',
               page: 1,
-              limit: 30,
+              limit: DEFAULT_MEDIA_PREVIEW_LIMIT,
             }),
           staleTime: MEDIA_STALE_TIME_MS,
         });

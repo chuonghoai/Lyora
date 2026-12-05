@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppImage, ErrorState, useClickOutside } from '@/core';
 import { getSupportConversationTypeLabel } from '@/features/support';
 import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
+import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import {
@@ -28,6 +29,7 @@ export const AdminConversationWorkspace: React.FC<
   const settingsRef = useRef<HTMLDivElement>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const conversation = controller.activeConversation;
+  const draftAdmin = controller.draftDirectAdmin;
 
   useClickOutside(settingsRef, () => {
     if (isSettingsOpen) setIsSettingsOpen(false);
@@ -48,7 +50,7 @@ export const AdminConversationWorkspace: React.FC<
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSettingsOpen]);
 
-  if (controller.isLoadingActiveConversation) {
+  if (controller.isLoadingActiveConversation || controller.isLoadingDraftAdmin) {
     return (
       <div className="flex h-full flex-1 flex-col bg-background animate-pulse">
         <div className="h-16 border-b border-border bg-card px-4 flex items-center gap-3">
@@ -59,7 +61,91 @@ export const AdminConversationWorkspace: React.FC<
           </div>
         </div>
         <div className="flex-1 p-6" />
-        <div className="h-16 border-t border-border bg-card" />
+        <div className="h-16 bg-background" />
+      </div>
+    );
+  }
+
+  // Chế độ hội thoại nội bộ Admin tạm thời (local draft - chưa tạo DB cho tới khi gửi tin đầu tiên)
+  if (!conversation && draftAdmin) {
+    const draftInitial = draftAdmin.fullName.charAt(0).toUpperCase() || 'A';
+    return (
+      <div className="flex h-full flex-1 flex-col bg-background min-w-0">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 shadow-xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={controller.handleBackToList}
+              aria-label="Quay lại danh sách hội thoại"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-foreground hover:bg-background hover:text-primary md:hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <ChevronLeftIcon className="w-5 h-5" />
+            </button>
+
+            <div className="relative shrink-0">
+              {draftAdmin.avatarUrl ? (
+                <AppImage
+                  src={draftAdmin.avatarUrl}
+                  alt={draftAdmin.fullName}
+                  rounded
+                  className="h-10 w-10 border border-border"
+                />
+              ) : (
+                <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-secondary text-sm font-bold text-primary-active">
+                  {draftInitial}
+                </div>
+              )}
+              {draftAdmin.isOnline && (
+                <span
+                  title="Đang trực tuyến"
+                  className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-success ring-2 ring-card"
+                />
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-semibold text-foreground leading-tight">
+                {draftAdmin.fullName}
+              </h2>
+              <p className="truncate text-xs text-muted">
+                {draftAdmin.isOnline ? 'Đang trực tuyến' : 'Quản trị viên'} · Hội thoại mới
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <ChatMessageList
+          messages={[]}
+          currentUserId={controller.currentUserId}
+          showSenderMeta={true}
+          emptyTitle={`Bắt đầu trao đổi với ${draftAdmin.fullName}`}
+          emptyDescription="Cuộc hội thoại nội bộ sẽ tự động được khởi tạo khi bạn gửi tin nhắn đầu tiên."
+        />
+
+        <ChatComposerBar
+          text={controller.composerText}
+          onTextChange={controller.handleComposerTextChange}
+          onKeyDown={controller.handleComposerKeyDown}
+          onSend={() => void controller.handleSendMessage()}
+          pendingFiles={controller.pendingFiles}
+          onPickFiles={controller.handlePickFiles}
+          onRemovePendingFile={controller.handleRemovePendingFile}
+          recordedAudio={controller.recordedAudio}
+          onClearRecordedAudio={controller.handleClearRecordedAudio}
+          isRecordingAudio={controller.isRecordingAudio}
+          recordingDuration={controller.recordingDuration}
+          recordingLevels={controller.recordingLevels}
+          onStartRecording={() => void controller.handleStartRecording()}
+          onStopRecording={controller.handleStopRecording}
+          onCancelRecording={controller.handleCancelRecording}
+          pendingPost={controller.pendingPost}
+          onSelectPost={controller.handleSelectPost}
+          onClearPendingPost={controller.handleClearPendingPost}
+          replyingMessage={controller.replyingMessage}
+          onCancelReply={controller.handleCancelReply}
+          isSending={controller.isSendingMessage}
+          placeholder={`Nhập tin nhắn đầu tiên tới ${draftAdmin.fullName}...`}
+        />
       </div>
     );
   }
@@ -371,6 +457,12 @@ export const AdminConversationWorkspace: React.FC<
         }
         onOpenLightbox={controller.handleOpenLightbox}
         onOpenPost={controller.handleOpenPostFromMessage}
+        onReplyMessage={controller.handleReplyMessage}
+        onForwardMessage={
+          isClientConversation ? undefined : controller.handleOpenForwardModal
+        }
+        onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
+        onRemoveFailedMessage={controller.handleRemoveFailedMessage}
       />
 
       {/* Unified Rounded Message Input Bar */}
@@ -393,6 +485,8 @@ export const AdminConversationWorkspace: React.FC<
         pendingPost={controller.pendingPost}
         onSelectPost={controller.handleSelectPost}
         onClearPendingPost={controller.handleClearPendingPost}
+        replyingMessage={controller.replyingMessage}
+        onCancelReply={controller.handleCancelReply}
         isSending={controller.isSendingMessage}
         disabled={isComposerLocked}
         lockedPlaceholder="Hội thoại đã bị khóa do tất cả yêu cầu hỗ trợ đã hoàn tất..."
@@ -404,6 +498,14 @@ export const AdminConversationWorkspace: React.FC<
         onClose={controller.handleCloseLightbox}
         onPrev={controller.handlePrevLightbox}
         onNext={controller.handleNextLightbox}
+      />
+
+      <ChatForwardMessageModal
+        isOpen={Boolean(controller.forwardingMessage)}
+        message={controller.forwardingMessage}
+        targets={controller.forwardTargets}
+        onClose={controller.handleCloseForwardModal}
+        onForwardToTarget={controller.handleForwardMessageToTarget}
       />
     </div>
   );

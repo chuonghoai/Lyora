@@ -16,6 +16,7 @@ import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { ApiResponseDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
@@ -97,11 +98,16 @@ export class MessagesController {
     @Query() query: GetConversationMediaQueryDto,
   ) {
     const scope = parseConversationScope(rawScope);
-    return this.messagesService.getConversationMedia(
+    const result = await this.messagesService.getConversationMedia(
       { id: currentUser.id, role: currentUser.role },
       scope,
       conversationId,
       query,
+    );
+    return new ApiResponseDto(
+      true,
+      'Lấy danh sách phương tiện và bài viết hội thoại thành công',
+      result,
     );
   }
 

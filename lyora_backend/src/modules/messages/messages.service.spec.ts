@@ -25,7 +25,10 @@ import {
 import { User } from '../users/entities/user.entity';
 import { Message } from './entities/message.entity';
 import { MessageConversationScope, MessageType } from './enums/message.enums';
-import { MessagesService } from './messages.service';
+import {
+  extractPostIdFromLinkInput,
+  MessagesService,
+} from './messages.service';
 
 function makeQueryBuilderMock(items: unknown[] = []) {
   return {
@@ -471,6 +474,269 @@ describe('MessagesService', () => {
       await expect(service.resolvePostPreview(clientA, postId)).rejects.toThrow(
         NotFoundException,
       );
+    });
+
+    it('trích xuất đúng postId với ?postId= và luôn chuẩn hóa sharedPostUrl không chứa host', async () => {
+      expect(
+        extractPostIdFromLinkInput(
+          `http://localhost:5173/feeds?postId=${postId}`,
+        ),
+      ).toBe(postId);
+
+      convRepo.findOne.mockResolvedValue({ id: socialConvId });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+      postRepo.find.mockResolvedValue([
+        {
+          id: postId,
+          authorId: clientA.id,
+          content: 'Bài viết mới',
+          visibility: PostVisibility.PUBLIC,
+          moderationStatus: PostModerationStatus.ACTIVE,
+          media: [],
+          createdAt: new Date(),
+        },
+      ]);
+      messageRepo.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: '66666666-6666-4666-8666-666666666666',
+        conversationScope: MessageConversationScope.SOCIAL,
+        socialConversationId: socialConvId,
+        supportConversationId: null,
+        senderId: clientA.id,
+        sender: {
+          id: clientA.id,
+          fullName: 'Client A',
+          avatarUrl: null,
+          role: UserRole.CLIENT,
+          isOnline: true,
+        },
+        type: MessageType.POST,
+        content: '',
+        attachments: [],
+        sharedPostId: postId,
+        sharedPostUrl: `/post/${postId}`,
+        replyToMessageId: null,
+        clientMessageId: 'cid-post-norm',
+        createdAt: new Date('2026-12-05T02:00:00.000Z'),
+        updatedAt: new Date('2026-12-05T02:00:00.000Z'),
+      });
+
+      const res = await service.sendMessageRealtime(clientA, {
+        scope: MessageConversationScope.SOCIAL,
+        conversationId: socialConvId,
+        type: MessageType.POST,
+        sharedPostId: postId,
+        sharedPostUrl: `http://localhost:5173/post/${postId}`,
+        clientMessageId: 'cid-post-norm',
+      });
+
+      expect(txMessageRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sharedPostUrl: `/post/${postId}`,
+        }),
+      );
+      expect(res.sharedPostUrl).toBe(`/post/${postId}`);
+    });
+
+    it('chặn trả lời tin nhắn chéo hội thoại (anti-IDOR) và hydrate replyTo khi hợp lệ', async () => {
+      const targetMsgId = '77777777-7777-4777-8777-777777777777';
+      convRepo.findOne.mockResolvedValue({ id: socialConvId });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+
+      messageRepo.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: targetMsgId,
+        conversationScope: MessageConversationScope.SOCIAL,
+        socialConversationId: '99999999-9999-4999-8999-999999999999',
+        supportConversationId: null,
+      });
+
+      await expect(
+        service.sendMessageRealtime(clientA, {
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: socialConvId,
+          type: MessageType.TEXT,
+          content: 'Trả lời lậu',
+          replyToMessageId: targetMsgId,
+          clientMessageId: 'cid-reply-idor',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      messageRepo.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: targetMsgId,
+          conversationScope: MessageConversationScope.SOCIAL,
+          socialConversationId: socialConvId,
+          supportConversationId: null,
+        })
+        .mockResolvedValueOnce({
+          id: '66666666-6666-4666-8666-666666666666',
+          conversationScope: MessageConversationScope.SOCIAL,
+          socialConversationId: socialConvId,
+          supportConversationId: null,
+          senderId: clientA.id,
+          sender: {
+            id: clientA.id,
+            fullName: 'Client A',
+            avatarUrl: null,
+            role: UserRole.CLIENT,
+            isOnline: true,
+          },
+          type: MessageType.TEXT,
+          content: 'Phản hồi hợp lệ',
+          attachments: [],
+          sharedPostId: null,
+          sharedPostUrl: null,
+          replyToMessageId: targetMsgId,
+          clientMessageId: 'cid-reply-ok',
+          createdAt: new Date('2026-12-05T02:05:00.000Z'),
+          updatedAt: new Date('2026-12-05T02:05:00.000Z'),
+        });
+
+      messageRepo.find.mockResolvedValueOnce([
+        {
+          id: targetMsgId,
+          senderId: clientB.id,
+          sender: { fullName: 'Client B' },
+          type: MessageType.TEXT,
+          content: 'Tin nhắn gốc',
+          attachments: [],
+        },
+      ]);
+
+      const okRes = await service.sendMessageRealtime(clientA, {
+        scope: MessageConversationScope.SOCIAL,
+        conversationId: socialConvId,
+        type: MessageType.TEXT,
+        content: 'Phản hồi hợp lệ',
+        replyToMessageId: targetMsgId,
+        clientMessageId: 'cid-reply-ok',
+      });
+
+      expect(okRes.replyToMessageId).toBe(targetMsgId);
+      expect(okRes.replyTo).toEqual({
+        id: targetMsgId,
+        senderId: clientB.id,
+        senderName: 'Client B',
+        type: MessageType.TEXT,
+        content: 'Tin nhắn gốc',
+        previewText: 'Tin nhắn gốc',
+      });
+    });
+
+    it('getConversationMedia trả về đầy đủ items, counts và meta phân trang theo limit=8', async () => {
+      supportConvRepo.findOne.mockResolvedValue({
+        id: supportConvId,
+        type: SupportConversationType.ADMIN_DIRECT,
+        status: SupportConversationStatus.ACTIVE,
+      });
+      supportMemberRepo.find.mockResolvedValue([{ userId: adminUser.id }]);
+
+      const rows = Array.from({ length: 10 }).map((_, idx) => ({
+        id: `m-${idx}`,
+        senderId: adminUser.id,
+        sender: {
+          fullName: 'Admin A',
+          avatarUrl: 'https://cdn/avatar-admin.png',
+        },
+        type: MessageType.IMAGE,
+        attachments: [
+          { id: `img-${idx}`, type: 'IMAGE', url: `https://cdn/${idx}.png` },
+        ],
+        createdAt: new Date(Date.UTC(2026, 11, 5, 2, idx, 0)),
+      }));
+      messageRepo.createQueryBuilder.mockReturnValue(
+        makeQueryBuilderMock(rows),
+      );
+
+      const page1 = await service.getConversationMedia(
+        adminUser,
+        MessageConversationScope.SUPPORT,
+        supportConvId,
+        { type: 'ALL', page: 1, limit: 8 },
+      );
+
+      expect(page1.items).toHaveLength(8);
+      expect(page1.items[0].senderAvatarUrl).toBe(
+        'https://cdn/avatar-admin.png',
+      );
+      expect(page1.counts.all).toBe(10);
+      expect(page1.meta.totalItems).toBe(10);
+      expect(page1.meta.hasNextPage).toBe(true);
+    });
+
+    it('hydrateMessageResponses đính kèm attachments của tin nhắn media gốc trong replyTo', async () => {
+      const targetMsgId = '77777777-7777-4777-8777-777777777778';
+      const imgAttachment = {
+        id: 'att-img-1',
+        type: 'IMAGE' as const,
+        url: 'https://cdn/reply-photo.jpg',
+        fileName: 'photo.jpg',
+      };
+      convRepo.findOne.mockResolvedValue({ id: socialConvId });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+
+      messageRepo.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: targetMsgId,
+          conversationScope: MessageConversationScope.SOCIAL,
+          socialConversationId: socialConvId,
+          supportConversationId: null,
+        })
+        .mockResolvedValueOnce({
+          id: '66666666-6666-4666-8666-666666666667',
+          conversationScope: MessageConversationScope.SOCIAL,
+          socialConversationId: socialConvId,
+          supportConversationId: null,
+          senderId: clientA.id,
+          sender: {
+            id: clientA.id,
+            fullName: 'Client A',
+            avatarUrl: null,
+            role: UserRole.CLIENT,
+            isOnline: true,
+          },
+          type: MessageType.TEXT,
+          content: 'Ảnh đẹp quá',
+          attachments: [],
+          sharedPostId: null,
+          sharedPostUrl: null,
+          replyToMessageId: targetMsgId,
+          clientMessageId: 'cid-reply-media',
+          createdAt: new Date('2026-12-05T02:10:00.000Z'),
+          updatedAt: new Date('2026-12-05T02:10:00.000Z'),
+        });
+
+      messageRepo.find.mockResolvedValueOnce([
+        {
+          id: targetMsgId,
+          senderId: clientB.id,
+          sender: { fullName: 'Client B' },
+          type: MessageType.IMAGE,
+          content: '',
+          attachments: [imgAttachment],
+        },
+      ]);
+
+      const res = await service.sendMessageRealtime(clientA, {
+        scope: MessageConversationScope.SOCIAL,
+        conversationId: socialConvId,
+        type: MessageType.TEXT,
+        content: 'Ảnh đẹp quá',
+        replyToMessageId: targetMsgId,
+        clientMessageId: 'cid-reply-media',
+      });
+
+      expect(res.replyTo?.attachments).toEqual([imgAttachment]);
     });
   });
 });

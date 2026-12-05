@@ -1,16 +1,40 @@
-import React from 'react';
-import { AppImage } from '@/core';
-import type { ChatMessage, MessageAttachment } from '@/features/messages';
+import React, { useRef, useState } from 'react';
+import { AppImage, LoadingSpinner, toast, useClickOutside } from '@/core';
+import type { ChatMessage } from '@/features/messages';
 import { ChatAudioPlayer } from './ChatAudioPlayer';
+import {
+  ChatAudioWaveIcon,
+  ChatCopyIcon,
+  ChatDownloadIcon,
+  ChatForwardIcon,
+  ChatMoreIcon,
+  ChatPlayIcon,
+  ChatRefreshIcon,
+  ChatReplyIcon,
+  ChatTrashIcon,
+} from './ChatIcons';
+import type { ChatMediaLightboxItem } from './ChatMediaLightboxModal';
 import { ChatPostEmbedCard } from './ChatPostEmbedCard';
+import {
+  copyTextToClipboard,
+  downloadChatAttachment,
+  getCopyableMessageText,
+} from './chatMessageHelpers';
 
 export interface ChatMessageBubbleProps {
   message: ChatMessage;
   isOutgoing: boolean;
   showSenderMeta: boolean;
-  onOpenLightbox?: (items: MessageAttachment[], index: number) => void;
+  showTimestamp?: boolean;
+  isHighlighted?: boolean;
+  onOpenLightbox?: (items: ChatMediaLightboxItem[], index: number) => void;
   onOpenPost?: (postId: string) => void;
   onOpenUserProfile?: (userId: string) => void;
+  onReplyMessage?: (message: ChatMessage) => void;
+  onForwardMessage?: (message: ChatMessage) => void;
+  onRetryMessage?: (message: ChatMessage) => void;
+  onRemoveFailedMessage?: (message: ChatMessage) => void;
+  onJumpToMessage?: (messageId: string) => void;
 }
 
 function formatMessageTime(isoString: string): string {
@@ -25,10 +49,27 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   message,
   isOutgoing,
   showSenderMeta,
+  showTimestamp = true,
+  isHighlighted = false,
   onOpenLightbox,
   onOpenPost,
   onOpenUserProfile,
+  onReplyMessage,
+  onForwardMessage,
+  onRetryMessage,
+  onRemoveFailedMessage,
+  onJumpToMessage,
 }) => {
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
+
+  useClickOutside(menuContainerRef, () => {
+    if (isMenuOpen) {
+      setIsMenuOpen(false);
+    }
+  });
+
   const senderName = message.sender?.fullName || 'Người dùng Lyora';
   const senderAvatar = message.sender?.avatarUrl ?? null;
   const senderInitial = senderName.charAt(0).toUpperCase() || 'L';
@@ -36,18 +77,144 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   const textContent = message.content?.trim() ?? '';
   const attachments = message.attachments ?? [];
 
+  const isSending = message.deliveryStatus === 'SENDING';
+  const isFailed = message.deliveryStatus === 'FAILED';
+  const canInteract = !isSending && !isFailed;
+
+  const copyableText = getCopyableMessageText(message);
+  const downloadableAttachments = attachments.filter(
+    (att) =>
+      Boolean(att.url) &&
+      !att.url.startsWith('blob:') &&
+      (att.type === 'IMAGE' || att.type === 'VIDEO' || att.type === 'AUDIO'),
+  );
+  const hasMoreOptions =
+    Boolean(copyableText) || downloadableAttachments.length > 0;
+
+  const handleCopy = async () => {
+    setIsMenuOpen(false);
+    if (!copyableText) return;
+    const copied = await copyTextToClipboard(copyableText);
+    if (copied) {
+      toast.success('Đã sao chép nội dung tin nhắn');
+    } else {
+      toast.error('Không thể sao chép nội dung tin nhắn');
+    }
+  };
+
+  const handleDownload = async () => {
+    setIsMenuOpen(false);
+    if (downloadableAttachments.length === 0 || isDownloading) return;
+    setIsDownloading(true);
+    try {
+      for (const att of downloadableAttachments) {
+        await downloadChatAttachment(att);
+      }
+      toast.success(
+        downloadableAttachments.length > 1
+          ? `Đang tải xuống ${downloadableAttachments.length} tệp`
+          : 'Đang tải xuống tệp đính kèm',
+      );
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const renderReplyQuote = () => {
+    const reply = message.replyTo;
+    if (!reply) return null;
+
+    const replyAttachments = !reply.isDeleted ? (reply.attachments ?? []) : [];
+    const primaryReplyAttachment = replyAttachments[0] ?? null;
+
+    const formatReplyAudioDuration = (seconds?: number | null) => {
+      const safe = Math.max(0, Math.round(seconds ?? 0));
+      const mins = Math.floor(safe / 60);
+      const secs = safe % 60;
+      return `${mins}:${secs.toString().padStart(2, '0')}`;
+    };
+
+    return (
+      <button
+        type="button"
+        disabled={reply.isDeleted}
+        onClick={() => !reply.isDeleted && onJumpToMessage?.(reply.id)}
+        className={`mb-1 flex max-w-full items-center gap-2 rounded-xl border border-border bg-card/85 px-2.5 py-1.5 text-left transition-colors ${
+          reply.isDeleted
+            ? 'cursor-default opacity-75'
+            : 'cursor-pointer hover:bg-secondary/50'
+        } ${isOutgoing ? 'border-r-2 border-r-primary flex-row-reverse text-right' : 'border-l-2 border-l-primary text-left'}`}
+      >
+        {reply.type === 'IMAGE' && primaryReplyAttachment?.url && (
+          <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-border bg-background">
+            <AppImage
+              src={primaryReplyAttachment.url}
+              alt={primaryReplyAttachment.fileName || 'Hình ảnh được trả lời'}
+              className="h-full w-full object-cover rounded-none"
+            />
+            {replyAttachments.length > 1 && (
+              <span className="absolute bottom-0.5 right-0.5 rounded bg-foreground/75 px-1 text-[9px] font-semibold text-card">
+                +{replyAttachments.length - 1}
+              </span>
+            )}
+          </div>
+        )}
+
+        {reply.type === 'VIDEO' && primaryReplyAttachment?.url && (
+          <div className="relative h-9 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-foreground/10">
+            <video
+              src={primaryReplyAttachment.url}
+              muted
+              playsInline
+              preload="metadata"
+              className="h-full w-full object-cover pointer-events-none"
+            />
+            <span className="absolute inset-0 flex items-center justify-center bg-foreground/30 text-card">
+              <ChatPlayIcon className="h-3 w-3" />
+            </span>
+          </div>
+        )}
+
+        {reply.type === 'AUDIO' && primaryReplyAttachment && (
+          <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border bg-background px-2 text-primary">
+            <ChatAudioWaveIcon className="h-3.5 w-3.5" />
+            <span className="text-[10px] font-semibold tabular-nums text-foreground">
+              {formatReplyAudioDuration(primaryReplyAttachment.duration)}
+            </span>
+          </span>
+        )}
+
+        <div className="flex min-w-0 flex-col">
+          <span className="max-w-full truncate text-[11px] font-semibold text-primary">
+            Trả lời {reply.senderName}
+          </span>
+          <span className="max-w-full truncate text-[11px] text-muted">
+            {reply.previewText}
+          </span>
+        </div>
+      </button>
+    );
+  };
+
   const renderBubbleContent = () => {
     const bubbleTone = isOutgoing
       ? 'rounded-2xl rounded-br-sm bg-primary text-on-primary shadow-xs'
       : 'rounded-2xl rounded-bl-sm border border-border bg-card text-foreground shadow-xs';
+    const stackAlign = isOutgoing ? 'items-end' : 'items-start';
 
     if (message.type === 'IMAGE') {
       const imageItems = attachments.filter((a) => a.type === 'IMAGE');
+      const imageLightboxItems: ChatMediaLightboxItem[] = imageItems.map((img) => ({
+        ...img,
+        senderName,
+        senderAvatarUrl: senderAvatar,
+        createdAt: message.createdAt,
+      }));
       return (
-        <div className="space-y-1.5">
+        <div className={`flex max-w-full flex-col space-y-1.5 ${stackAlign}`}>
           {imageItems.length > 0 && (
             <div
-              className={`grid gap-1.5 overflow-hidden rounded-2xl ${
+              className={`grid max-w-full gap-1.5 overflow-hidden rounded-2xl ${
                 imageItems.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
               }`}
             >
@@ -55,12 +222,15 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                 <button
                   key={img.id || `${img.url}-${idx}`}
                   type="button"
-                  onClick={() => onOpenLightbox?.(imageItems, idx)}
+                  disabled={isSending}
+                  onClick={() => onOpenLightbox?.(imageLightboxItems, idx)}
                   aria-label={`Xem phóng to ${img.fileName || 'hình ảnh'}`}
-                  className={`relative block overflow-hidden rounded-xl border border-border bg-background cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  className={`relative block overflow-hidden rounded-xl border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                    isSending ? 'cursor-wait' : 'cursor-pointer'
+                  } ${
                     imageItems.length === 1
-                      ? 'max-h-72 max-w-[280px] sm:max-w-[320px]'
-                      : 'aspect-square w-32 sm:w-36'
+                      ? 'max-h-72 w-full max-w-[260px] sm:max-w-[320px]'
+                      : 'aspect-square w-28 sm:w-36'
                   }`}
                 >
                   <AppImage
@@ -75,7 +245,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
 
           {textContent && (
             <div
-              className={`px-3.5 py-2 text-sm leading-relaxed break-words whitespace-pre-wrap ${bubbleTone}`}
+              className={`max-w-full px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap ${bubbleTone}`}
             >
               {textContent}
             </div>
@@ -86,25 +256,45 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
 
     if (message.type === 'VIDEO') {
       const videoItems = attachments.filter((a) => a.type === 'VIDEO');
+      const videoLightboxItems: ChatMediaLightboxItem[] = videoItems.map((vid) => ({
+        ...vid,
+        senderName,
+        senderAvatarUrl: senderAvatar,
+        createdAt: message.createdAt,
+      }));
       return (
-        <div className="space-y-1.5">
+        <div className={`flex max-w-full flex-col space-y-1.5 ${stackAlign}`}>
           {videoItems.map((vid, idx) => (
-            <div
+            <button
               key={vid.id || `${vid.url}-${idx}`}
-              className="overflow-hidden rounded-2xl border border-border bg-foreground/5 max-w-[300px] sm:max-w-[340px]"
+              type="button"
+              disabled={isSending}
+              onClick={() => onOpenLightbox?.(videoLightboxItems, idx)}
+              aria-label={`Xem video ${vid.fileName || 'trong tin nhắn'}`}
+              className={`group relative w-full max-w-[280px] sm:max-w-[340px] overflow-hidden rounded-2xl border border-border bg-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                isSending ? 'cursor-wait' : 'cursor-pointer'
+              }`}
             >
               <video
                 src={vid.url}
-                controls
+                muted
                 playsInline
                 preload="metadata"
-                className="w-full max-h-64 object-contain bg-foreground/10"
+                className="w-full max-h-64 object-cover bg-foreground/10 pointer-events-none"
               />
-            </div>
+              <span className="absolute inset-0 flex items-center justify-center bg-foreground/20 group-hover:bg-foreground/30 transition-colors">
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-foreground/65 text-card shadow-md">
+                  <ChatPlayIcon className="h-5 w-5 translate-x-0.5" />
+                </span>
+              </span>
+              <span className="absolute bottom-2 left-2 rounded-md bg-foreground/65 px-1.5 py-0.5 text-[10px] font-semibold text-card">
+                Video
+              </span>
+            </button>
           ))}
           {textContent && (
             <div
-              className={`px-3.5 py-2 text-sm leading-relaxed break-words whitespace-pre-wrap ${bubbleTone}`}
+              className={`max-w-full px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap ${bubbleTone}`}
             >
               {textContent}
             </div>
@@ -116,18 +306,22 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
     if (message.type === 'AUDIO') {
       const audioItem = attachments.find((a) => a.type === 'AUDIO');
       return (
-        <div className={`px-3.5 py-2.5 space-y-2 ${bubbleTone}`}>
+        <div className={`flex max-w-full flex-col space-y-1.5 ${stackAlign}`}>
           {audioItem && (
-            <ChatAudioPlayer
-              src={audioItem.url}
-              initialDuration={audioItem.duration}
-              variant={isOutgoing ? 'outgoing' : 'incoming'}
-            />
+            <div className={`max-w-full px-3.5 py-2.5 ${bubbleTone}`}>
+              <ChatAudioPlayer
+                src={audioItem.url}
+                initialDuration={audioItem.duration}
+                variant={isOutgoing ? 'outgoing' : 'incoming'}
+              />
+            </div>
           )}
           {textContent && (
-            <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
+            <div
+              className={`max-w-full px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap ${bubbleTone}`}
+            >
               {textContent}
-            </p>
+            </div>
           )}
         </div>
       );
@@ -135,18 +329,22 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
 
     if (message.type === 'POST') {
       return (
-        <div className={`p-2.5 space-y-2 w-[260px] sm:w-[300px] ${bubbleTone}`}>
+        <div className={`flex max-w-full flex-col space-y-1.5 ${stackAlign}`}>
+          <div className={`p-2.5 w-full max-w-[300px] ${bubbleTone}`}>
+            <ChatPostEmbedCard
+              post={message.sharedPost}
+              postId={message.sharedPostId}
+              variant={isOutgoing ? 'outgoing' : 'incoming'}
+              onOpenPost={onOpenPost}
+            />
+          </div>
           {textContent && (
-            <p className="px-1 text-sm leading-relaxed break-words whitespace-pre-wrap">
+            <div
+              className={`max-w-full px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap ${bubbleTone}`}
+            >
               {textContent}
-            </p>
+            </div>
           )}
-          <ChatPostEmbedCard
-            post={message.sharedPost}
-            postId={message.sharedPostId}
-            variant={isOutgoing ? 'outgoing' : 'incoming'}
-            onOpenPost={onOpenPost}
-          />
         </div>
       );
     }
@@ -154,91 +352,249 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
     // TEXT
     return (
       <div
-        className={`px-4 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap ${bubbleTone}`}
+        className={`max-w-full px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap ${bubbleTone}`}
       >
         {message.content}
       </div>
     );
   };
 
+  const renderActionToolbar = () => {
+    if (!canInteract) return null;
+
+    return (
+      <div
+        ref={menuContainerRef}
+        className={`relative flex items-center gap-0.5 self-center shrink-0 transition-opacity ${
+          isMenuOpen
+            ? 'opacity-100'
+            : 'opacity-100 md:opacity-0 md:group-hover/msg:opacity-100 focus-within:opacity-100'
+        }`}
+      >
+        {onReplyMessage && (
+          <button
+            type="button"
+            onClick={() => onReplyMessage(message)}
+            aria-label="Trả lời tin nhắn"
+            title="Trả lời"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+          >
+            <ChatReplyIcon className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {onForwardMessage && (
+          <button
+            type="button"
+            onClick={() => onForwardMessage(message)}
+            aria-label="Chia sẻ tin nhắn"
+            title="Chia sẻ / Chuyển tiếp"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+          >
+            <ChatForwardIcon className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {hasMoreOptions && (
+          <button
+            type="button"
+            onClick={() => setIsMenuOpen((prev) => !prev)}
+            aria-label="Tùy chọn tin nhắn"
+            aria-expanded={isMenuOpen}
+            title="Thêm tùy chọn"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+          >
+            <ChatMoreIcon className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {isMenuOpen && (
+          <div
+            role="menu"
+            className={`absolute bottom-full z-20 mb-1.5 min-w-[144px] rounded-xl border border-border bg-card p-1 shadow-md ${
+              isOutgoing ? 'right-0' : 'left-0'
+            }`}
+          >
+            {copyableText && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  void handleCopy();
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-background cursor-pointer transition-colors"
+              >
+                <ChatCopyIcon className="h-3.5 w-3.5 text-muted" />
+                <span>Sao chép</span>
+              </button>
+            )}
+            {downloadableAttachments.length > 0 && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isDownloading}
+                onClick={() => {
+                  void handleDownload();
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-background cursor-pointer transition-colors disabled:opacity-50"
+              >
+                <ChatDownloadIcon className="h-3.5 w-3.5 text-muted" />
+                <span>{isDownloading ? 'Đang tải...' : 'Tải xuống'}</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const bubbleBodyWithStatus = (
+    <div className="relative max-w-full">
+      {renderBubbleContent()}
+      {isSending && (
+        <div
+          aria-label="Đang gửi tin nhắn"
+          className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-foreground/25 backdrop-blur-[1px]"
+        >
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-card/90 text-primary shadow-sm">
+            <LoadingSpinner size="sm" />
+          </span>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderFailedActions = () => {
+    if (!isFailed) return null;
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-error">
+        <span>{message.localErrorMessage || 'Gửi thất bại'}</span>
+        {onRetryMessage && (
+          <button
+            type="button"
+            onClick={() => onRetryMessage(message)}
+            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline cursor-pointer"
+          >
+            <ChatRefreshIcon className="h-3 w-3" />
+            <span>Thử lại</span>
+          </button>
+        )}
+        {onRemoveFailedMessage && (
+          <button
+            type="button"
+            onClick={() => onRemoveFailedMessage(message)}
+            className="inline-flex items-center gap-1 font-medium text-muted hover:text-error cursor-pointer"
+          >
+            <ChatTrashIcon className="h-3 w-3" />
+            <span>Xóa</span>
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const highlightClass = isHighlighted
+    ? 'rounded-2xl bg-secondary/45 ring-2 ring-primary/30 transition-all duration-300 px-1 py-0.5'
+    : '';
+
   if (isOutgoing) {
     return (
-      <div className="flex justify-end">
-        <div className="flex flex-col items-end max-w-[85%] sm:max-w-[70%]">
-          {renderBubbleContent()}
-          {timeFormatted && (
-            <span className="mt-1 text-[10px] text-muted pr-1 tabular-nums">
-              {timeFormatted}
-            </span>
-          )}
+      <div
+        data-message-id={message.id}
+        className={`group/msg flex justify-end ${highlightClass}`}
+      >
+        <div className="flex items-center justify-end gap-1.5 min-w-0 max-w-[82%] sm:max-w-[70%] lg:max-w-[64%]">
+          {renderActionToolbar()}
+
+          <div className="flex flex-col items-end min-w-0 max-w-full">
+            {renderReplyQuote()}
+            {bubbleBodyWithStatus}
+            {renderFailedActions()}
+            {showTimestamp && timeFormatted && !isSending && !isFailed && (
+              <span className="mt-1 text-[10px] text-muted pr-1 tabular-nums">
+                {timeFormatted}
+              </span>
+            )}
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex items-start gap-2.5 max-w-[85%] sm:max-w-[72%]">
-      {showSenderMeta &&
-        (onOpenUserProfile ? (
-          <button
-            type="button"
-            onClick={() => onOpenUserProfile(message.senderId)}
-            aria-label={`Xem hồ sơ của ${senderName}`}
-            className="relative shrink-0 mt-0.5 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            {senderAvatar ? (
-              <AppImage
-                src={senderAvatar}
-                alt={senderName}
-                rounded
-                className="h-8 w-8 border border-border"
-              />
-            ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-primary-active font-bold text-xs border border-border">
-                {senderInitial}
-              </div>
-            )}
-          </button>
-        ) : (
-          <div className="relative shrink-0 mt-0.5">
-            {senderAvatar ? (
-              <AppImage
-                src={senderAvatar}
-                alt={senderName}
-                rounded
-                className="h-8 w-8 border border-border"
-              />
-            ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-primary-active font-bold text-xs border border-border">
-                {senderInitial}
-              </div>
-            )}
-          </div>
-        ))}
-
-      <div className="flex flex-col items-start min-w-0">
+    <div
+      data-message-id={message.id}
+      className={`group/msg flex justify-start ${highlightClass}`}
+    >
+      <div className="flex items-start gap-2.5 min-w-0 max-w-[82%] sm:max-w-[72%] lg:max-w-[66%]">
         {showSenderMeta &&
           (onOpenUserProfile ? (
             <button
               type="button"
               onClick={() => onOpenUserProfile(message.senderId)}
-              className="text-[11px] font-semibold text-muted hover:text-primary hover:underline mb-1 ml-1 truncate max-w-full cursor-pointer text-left"
+              aria-label={`Xem hồ sơ của ${senderName}`}
+              className="relative shrink-0 mt-0.5 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
-              {senderName}
+              {senderAvatar ? (
+                <AppImage
+                  src={senderAvatar}
+                  alt={senderName}
+                  rounded
+                  className="h-8 w-8 border border-border"
+                />
+              ) : (
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-primary-active font-bold text-xs border border-border">
+                  {senderInitial}
+                </div>
+              )}
             </button>
           ) : (
-            <span className="text-[11px] font-semibold text-muted mb-1 ml-1 truncate max-w-full">
-              {senderName}
-            </span>
+            <div className="relative shrink-0 mt-0.5">
+              {senderAvatar ? (
+                <AppImage
+                  src={senderAvatar}
+                  alt={senderName}
+                  rounded
+                  className="h-8 w-8 border border-border"
+                />
+              ) : (
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-primary-active font-bold text-xs border border-border">
+                  {senderInitial}
+                </div>
+              )}
+            </div>
           ))}
 
-        {renderBubbleContent()}
+        <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+          <div className="flex flex-col items-start min-w-0 max-w-full">
+            {showSenderMeta &&
+              (onOpenUserProfile ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenUserProfile(message.senderId)}
+                  className="text-[11px] font-semibold text-muted hover:text-primary hover:underline mb-1 ml-1 truncate max-w-full cursor-pointer text-left"
+                >
+                  {senderName}
+                </button>
+              ) : (
+                <span className="text-[11px] font-semibold text-muted mb-1 ml-1 truncate max-w-full">
+                  {senderName}
+                </span>
+              ))}
 
-        {timeFormatted && (
-          <span className="mt-1 text-[10px] text-muted pl-1 tabular-nums">
-            {timeFormatted}
-          </span>
-        )}
+            {renderReplyQuote()}
+            {bubbleBodyWithStatus}
+            {renderFailedActions()}
+
+            {showTimestamp && timeFormatted && !isSending && !isFailed && (
+              <span className="mt-1 text-[10px] text-muted pl-1 tabular-nums">
+                {timeFormatted}
+              </span>
+            )}
+          </div>
+
+          {renderActionToolbar()}
+        </div>
       </div>
     </div>
   );

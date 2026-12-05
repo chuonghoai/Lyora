@@ -2,6 +2,7 @@ import React from 'react';
 import { AppImage, ErrorState } from '@/core';
 import { getSupportConversationTypeLabel } from '@/features/support';
 import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
+import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import type { MessagesController } from '../messages.controller';
@@ -176,6 +177,10 @@ export const SupportConversationWorkspace: React.FC<
         }
         onOpenLightbox={controller.handleOpenLightbox}
         onOpenPost={controller.handleOpenPostFromMessage}
+        onReplyMessage={controller.handleReplyMessage}
+        onForwardMessage={controller.handleOpenForwardModal}
+        onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
+        onRemoveFailedMessage={controller.handleRemoveFailedMessage}
       />
 
       {/* Unified Rounded Composer */}
@@ -198,6 +203,8 @@ export const SupportConversationWorkspace: React.FC<
         pendingPost={controller.pendingPost}
         onSelectPost={controller.handleSelectPost}
         onClearPendingPost={controller.handleClearPendingPost}
+        replyingMessage={controller.replyingMessage}
+        onCancelReply={controller.handleCancelReply}
         isSending={controller.isSendingMessage}
         disabled={isLocked}
         lockedPlaceholder="Hội thoại đã khóa do các yêu cầu hỗ trợ đã hoàn tất..."
@@ -209,6 +216,14 @@ export const SupportConversationWorkspace: React.FC<
         onClose={controller.handleCloseLightbox}
         onPrev={controller.handlePrevLightbox}
         onNext={controller.handleNextLightbox}
+      />
+
+      <ChatForwardMessageModal
+        isOpen={Boolean(controller.forwardingMessage)}
+        message={controller.forwardingMessage}
+        targets={controller.forwardTargets}
+        onClose={controller.handleCloseForwardModal}
+        onForwardToTarget={controller.handleForwardMessageToTarget}
       />
     </div>
   );

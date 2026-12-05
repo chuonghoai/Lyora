@@ -47,6 +47,7 @@ import type {
   ConversationMediaItemResponse,
   LastMessageSummary,
   MessageAttachment,
+  MessageReplyPreview,
   MessageResponse,
   MessageSenderSummary,
   MessageSharedPostPreview,
@@ -62,7 +63,7 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const POST_LINK_UUID_PATTERN =
-  /(?:\/posts?\/|[?&]post=)([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/i;
+  /(?:\/posts?\/|[?&](?:post|postId)=)([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/i;
 
 const ALLOWED_MESSAGE_MIME_TYPES = new Set([
   'image/jpeg',
@@ -395,6 +396,7 @@ export class MessagesService implements RealtimeMessagesService {
 
     for (const row of rows) {
       const senderName = row.sender?.fullName ?? 'Người dùng Lyora';
+      const senderAvatarUrl = row.sender?.avatarUrl ?? null;
       const createdAt = row.createdAt.toISOString();
 
       if (row.type === MessageType.POST) {
@@ -420,6 +422,7 @@ export class MessagesService implements RealtimeMessagesService {
           createdAt,
           senderId: row.senderId,
           senderName,
+          senderAvatarUrl,
         });
         continue;
       }
@@ -446,6 +449,7 @@ export class MessagesService implements RealtimeMessagesService {
           createdAt,
           senderId: row.senderId,
           senderName,
+          senderAvatarUrl,
         });
       }
     }
@@ -631,7 +635,30 @@ export class MessagesService implements RealtimeMessagesService {
       }
       await this.resolvePostPreview(user, candidatePostId);
       resolvedPostId = candidatePostId;
-      resolvedPostUrl = resolvedPostUrl || `/post/${candidatePostId}`;
+      resolvedPostUrl = `/post/${candidatePostId}`;
+    }
+
+    let resolvedReplyToMessageId: string | null = null;
+    if (dto.replyToMessageId) {
+      const replyTarget = await this.messageRepository.findOne({
+        where: { id: dto.replyToMessageId, deletedAt: IsNull() },
+      });
+      const replyConvId = replyTarget
+        ? String(replyTarget.conversationScope) ===
+          String(MessageConversationScope.SOCIAL)
+          ? replyTarget.socialConversationId
+          : replyTarget.supportConversationId
+        : null;
+      if (
+        !replyTarget ||
+        String(replyTarget.conversationScope) !== String(dto.scope) ||
+        replyConvId !== dto.conversationId
+      ) {
+        throw new BadRequestException(
+          'Tin nhắn được trả lời không thuộc hội thoại này',
+        );
+      }
+      resolvedReplyToMessageId = replyTarget.id;
     }
 
     const savedMessage = await this.dataSource.transaction(async (manager) => {
@@ -652,6 +679,7 @@ export class MessagesService implements RealtimeMessagesService {
         attachments,
         sharedPostId: resolvedPostId,
         sharedPostUrl: resolvedPostUrl,
+        replyToMessageId: resolvedReplyToMessageId,
         clientMessageId: trimmedClientMsgId,
       });
 
@@ -810,6 +838,24 @@ export class MessagesService implements RealtimeMessagesService {
     ];
     const postPreviewMap = await this.loadPostPreviewsMap(postIds, viewer);
 
+    const replyToIds = [
+      ...new Set(
+        messages
+          .filter((m) => Boolean(m.replyToMessageId))
+          .map((m) => m.replyToMessageId as string),
+      ),
+    ];
+    const replyTargetMap = new Map<string, Message>();
+    if (replyToIds.length > 0) {
+      const replyTargets = await this.messageRepository.find({
+        where: { id: In(replyToIds), deletedAt: IsNull() },
+        relations: ['sender'],
+      });
+      for (const target of replyTargets) {
+        replyTargetMap.set(target.id, target);
+      }
+    }
+
     return messages.map((msg) => {
       const senderUser = msg.sender ?? extraUsersMap.get(msg.senderId);
       const sender: MessageSenderSummary = senderUser
@@ -835,6 +881,41 @@ export class MessagesService implements RealtimeMessagesService {
             })
           : null;
 
+      let replyTo: MessageReplyPreview | null = null;
+      if (msg.replyToMessageId) {
+        const target = replyTargetMap.get(msg.replyToMessageId);
+        if (target) {
+          const targetAttachments = Array.isArray(target.attachments)
+            ? target.attachments
+            : [];
+          replyTo = {
+            id: target.id,
+            senderId: target.senderId,
+            senderName: target.sender?.fullName ?? 'Người dùng Lyora',
+            type: target.type,
+            content: target.content ?? '',
+            previewText: buildLastMessagePreviewText(
+              target.type,
+              target.content ?? '',
+              targetAttachments,
+            ),
+            ...(targetAttachments.length > 0
+              ? { attachments: targetAttachments.slice(0, 4) }
+              : {}),
+          };
+        } else {
+          replyTo = {
+            id: msg.replyToMessageId,
+            senderId: '',
+            senderName: 'Người dùng Lyora',
+            type: MessageType.TEXT,
+            content: '',
+            previewText: 'Tin nhắn không còn khả dụng',
+            isDeleted: true,
+          };
+        }
+      }
+
       return {
         id: msg.id,
         scope: msg.conversationScope,
@@ -847,6 +928,8 @@ export class MessagesService implements RealtimeMessagesService {
         sharedPostId: msg.sharedPostId ?? null,
         sharedPostUrl: msg.sharedPostUrl ?? null,
         sharedPost,
+        replyToMessageId: msg.replyToMessageId ?? null,
+        replyTo,
         clientMessageId: msg.clientMessageId ?? null,
         createdAt: msg.createdAt.toISOString(),
         updatedAt: msg.updatedAt.toISOString(),

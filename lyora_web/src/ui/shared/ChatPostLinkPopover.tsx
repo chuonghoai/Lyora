@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button, useDebounce } from '@/core';
 import {
   extractPostIdFromLink,
+  normalizeSharedPostPath,
   usePostLinkPreviewQuery,
   type MessageSharedPostPreview,
 } from '@/features/messages';
@@ -44,7 +45,7 @@ export const ChatPostLinkPopover: React.FC<ChatPostLinkPopoverProps> = ({
   const handleConfirm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!previewPost) return;
-    onSelectPost(previewPost, linkInput.trim());
+    onSelectPost(previewPost, normalizeSharedPostPath(previewPost.id));
     onClose();
   };
 
@@ -84,7 +85,7 @@ export const ChatPostLinkPopover: React.FC<ChatPostLinkPopoverProps> = ({
           type="text"
           value={linkInput}
           onChange={(e) => setLinkInput(e.target.value)}
-          placeholder="Ví dụ: https://lyora.app/post/..."
+          placeholder="Ví dụ: /post/550e8400-e29b-41d4-a716-446655440000"
           aria-label="Đường dẫn bài viết"
           className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/30"
         />

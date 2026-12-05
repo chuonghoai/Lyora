@@ -36,7 +36,7 @@ export const GroupConversationInfoPanel: React.FC<
   return (
     <aside
       aria-label="Thông tin hội thoại nhóm"
-      className="flex h-full w-full flex-col border-l border-border bg-card lg:w-80 shrink-0"
+      className="flex h-full w-full flex-col border-l border-border bg-card shrink-0"
     >
       {/* A. Header block */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
