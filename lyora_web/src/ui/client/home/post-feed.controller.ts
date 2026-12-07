@@ -27,6 +27,7 @@ import {
   type PostMediaItem,
   type PostMediaType,
   type PostsFeedFilter,
+  type PostsSortMode,
   type PostVisibility,
   type ReactionType,
 } from '@/features/posts';
@@ -82,6 +83,7 @@ export interface UsePostFeedControllerOptions {
   authorId?: string;
   search?: string;
   visibility?: PostVisibility;
+  sort?: PostsSortMode;
   limit?: number;
   enabled?: boolean;
   friends: FriendContactItem[];
@@ -121,6 +123,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       filter: options.filter ?? 'all',
       authorId: options.authorId,
       visibility: options.visibility,
+      sort: options.sort,
     },
     { enabled: options.enabled ?? true },
   );

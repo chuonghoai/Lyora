@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AppController } from './app.controller';
@@ -13,6 +14,7 @@ import appConfig from './config/app.config';
 import aiConfig from './config/ai.config';
 import cloudinaryConfig from './config/cloudinary.config';
 import databaseConfig from './config/database.config';
+import feedConfig from './config/feed.config';
 import jwtConfig from './config/jwt.config';
 import mailConfig from './config/mail.config';
 import redisConfig from './config/redis.config';
@@ -49,8 +51,10 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
         redisConfig,
         mailConfig,
         cloudinaryConfig,
+        feedConfig,
       ],
     }),
+    ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({
       imports: [RedisModule],
       inject: [RedisService],

@@ -34,3 +34,16 @@ export enum PostShareMode {
   FEED = 'FEED',
   LINK = 'LINK',
 }
+
+/** Trạng thái gắn chủ đề bằng AI (job nền) của bài viết. */
+export enum PostTopicsStatus {
+  PENDING = 'PENDING',
+  DONE = 'DONE',
+  SKIPPED = 'SKIPPED',
+  FAILED = 'FAILED',
+}
+
+/** Phản hồi của người xem với một bài trên bảng tin. */
+export enum PostFeedbackType {
+  HIDE = 'HIDE',
+}

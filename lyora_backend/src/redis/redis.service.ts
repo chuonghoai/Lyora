@@ -167,6 +167,32 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     this.memoryStore.set(key, { value, expiresAt });
   }
 
+  /**
+   * Đặt khóa chỉ khi chưa tồn tại (SET NX EX). Trả về true nếu lấy được khóa.
+   * Dùng làm khóa phân tán đơn giản cho job nền chạy trên nhiều instance.
+   */
+  async setIfAbsent(
+    key: string,
+    value: string,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    const res = await this.execClient('SETNX', (client) =>
+      client.set(key, value, 'EX', ttlSeconds, 'NX'),
+    );
+    if (res.ok) {
+      return res.value === 'OK';
+    }
+    const existing = await this.get(key);
+    if (existing !== null) {
+      return false;
+    }
+    this.memoryStore.set(key, {
+      value,
+      expiresAt: Date.now() + ttlSeconds * 1000,
+    });
+    return true;
+  }
+
   async del(key: string): Promise<void> {
     const res = await this.execClient('DEL', (client) => client.del(key));
     if (res.ok) {

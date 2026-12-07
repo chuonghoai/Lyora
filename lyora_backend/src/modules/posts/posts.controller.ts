@@ -220,6 +220,26 @@ export class PostsController {
     return this.postsService.getPostComments(currentUser, id, query);
   }
 
+  @Post(':id/hide')
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã ẩn bài viết khỏi bảng tin')
+  async hidePost(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.postsService.hidePostFromFeed(currentUser, id);
+  }
+
+  @Delete(':id/hide')
+  @ResponseMessage('Đã hiển thị lại bài viết')
+  async unhidePost(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.postsService.unhidePostFromFeed(currentUser, id);
+  }
+
   @Post(':id/appeals')
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage('Gửi khiếu nại bài viết thành công')

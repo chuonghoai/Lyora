@@ -17,6 +17,17 @@ export class PostQueryDto extends PaginationQueryDto {
   })
   filter?: 'all' | 'mine' | 'friends' | 'saved';
 
+  /**
+   * `latest` (mặc định): mới nhất trước.
+   * `recommended`: xếp hạng theo đề xuất cho bảng tin (chỉ áp dụng cho filter all/friends,
+   * không kèm search/authorId/visibility/mediaType; các trường hợp khác tự về `latest`).
+   */
+  @IsOptional()
+  @IsIn(['latest', 'recommended'], {
+    message: 'Kiểu sắp xếp bài viết không hợp lệ',
+  })
+  sort?: 'latest' | 'recommended';
+
   @IsOptional()
   @IsEnum(PostMediaType, { message: 'Loại phương tiện lọc không hợp lệ' })
   mediaType?: PostMediaType;

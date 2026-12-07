@@ -42,6 +42,7 @@ export function useInfinitePostsQuery(
     authorId: params.authorId?.trim() || undefined,
     visibility: params.visibility,
     mediaType: params.mediaType,
+    sort: params.sort,
   };
 
   return useInfiniteQuery({

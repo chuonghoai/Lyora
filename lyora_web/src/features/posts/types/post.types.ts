@@ -122,6 +122,13 @@ export interface CreatePostAppealPayload {
 
 export type PostsFeedFilter = 'all' | 'mine' | 'friends' | 'saved';
 
+/**
+ * `latest`: mới nhất trước (mặc định).
+ * `recommended`: bảng tin đề xuất — backend chỉ áp dụng cho filter all/friends
+ * không kèm search/authorId/visibility/mediaType, còn lại tự về `latest`.
+ */
+export type PostsSortMode = 'latest' | 'recommended';
+
 export interface PostsQueryParams {
   page?: number;
   limit?: number;
@@ -130,6 +137,7 @@ export interface PostsQueryParams {
   authorId?: string;
   visibility?: PostVisibility;
   mediaType?: PostMediaType;
+  sort?: PostsSortMode;
 }
 
 export interface PaginatedPostsResult {
