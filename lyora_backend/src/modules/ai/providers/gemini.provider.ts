@@ -12,6 +12,7 @@ import {
   type AiChatStreamRequest,
   type AiChatTurn,
   type AiStructuredRequest,
+  type AiStructuredResult,
   type IAiProvider,
 } from '../interfaces/ai-provider.interface';
 
@@ -147,6 +148,14 @@ export class GeminiProvider implements IAiProvider {
     request: AiStructuredRequest,
     signal?: AbortSignal,
   ): Promise<T> {
+    const result = await this.generateStructuredWithMeta<T>(request, signal);
+    return result.data;
+  }
+
+  async generateStructuredWithMeta<T>(
+    request: AiStructuredRequest,
+    signal?: AbortSignal,
+  ): Promise<AiStructuredResult<T>> {
     if (!this.client) {
       throw new AiProviderError(
         'UPSTREAM_ERROR',
@@ -436,7 +445,7 @@ export class GeminiProvider implements IAiProvider {
     model: string,
     request: AiStructuredRequest,
     signal?: AbortSignal,
-  ): Promise<T> {
+  ): Promise<AiStructuredResult<T>> {
     try {
       return await this.invokeModel<T>(model, request, signal);
     } catch (firstError) {
@@ -461,7 +470,7 @@ export class GeminiProvider implements IAiProvider {
     model: string,
     request: AiStructuredRequest,
     signal?: AbortSignal,
-  ): Promise<T> {
+  ): Promise<AiStructuredResult<T>> {
     const activeMediaParts = this.filterMediaPartsForModel(
       model,
       request.mediaParts,
@@ -484,6 +493,11 @@ export class GeminiProvider implements IAiProvider {
           ]
         : request.userPrompt;
 
+    const safetyThreshold =
+      request.safetyMode === 'MODERATION'
+        ? HarmBlockThreshold.BLOCK_NONE
+        : HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE;
+
     const response = await this.client!.models.generateContent({
       model,
       contents,
@@ -497,23 +511,40 @@ export class GeminiProvider implements IAiProvider {
         safetySettings: [
           {
             category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-            threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
+            threshold: safetyThreshold,
           },
           {
             category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-            threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
+            threshold: safetyThreshold,
           },
           {
             category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-            threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
+            threshold: safetyThreshold,
           },
           {
             category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-            threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
+            threshold: safetyThreshold,
           },
         ],
       },
     });
+
+    const promptBlockReason = (
+      response as unknown as { promptFeedback?: { blockReason?: string } }
+    ).promptFeedback?.blockReason;
+    const candidateFinishReason = response.candidates?.[0]?.finishReason
+      ? String(response.candidates[0].finishReason)
+      : undefined;
+    if (
+      promptBlockReason ||
+      (candidateFinishReason &&
+        SAFETY_FINISH_REASONS.has(candidateFinishReason))
+    ) {
+      throw new AiProviderError(
+        'SAFETY_BLOCKED',
+        `Gemini blocked request by safety policy (${promptBlockReason ?? candidateFinishReason})`,
+      );
+    }
 
     const rawText = response.text?.trim();
     if (!rawText) {
@@ -521,7 +552,10 @@ export class GeminiProvider implements IAiProvider {
     }
 
     try {
-      return JSON.parse(rawText) as T;
+      return {
+        data: JSON.parse(rawText) as T,
+        modelName: model,
+      };
     } catch {
       const finishReason = response.candidates?.[0]?.finishReason;
       const detail =

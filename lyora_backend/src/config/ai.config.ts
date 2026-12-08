@@ -28,4 +28,10 @@ export default registerAs('ai', () => ({
     1536,
   ),
   chatHistoryLimit: parsePositiveInt(process.env.AI_CHAT_HISTORY_LIMIT, 14),
+  postModerationEnabled: process.env.AI_POST_MODERATION_ENABLED !== 'false',
+  postModerationFailMode:
+    process.env.AI_POST_MODERATION_FAIL_MODE?.trim().toUpperCase() ===
+    'FAIL_OPEN'
+      ? 'FAIL_OPEN'
+      : 'FAIL_CLOSED',
 }));

@@ -26,7 +26,7 @@ import { parsePostgresConnectionConfig } from './postgres-connection.util';
           retryAttempts: 2,
           retryDelay: 1500,
           extra: {
-            max: 5,
+            max: 10,
             keepAlive: true,
             keepAliveInitialDelayMillis: 10000,
             connectionTimeoutMillis: 20000,

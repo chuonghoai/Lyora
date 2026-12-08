@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
   NotImplementedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Brackets, Repository } from 'typeorm';
 import { UserRole } from '../../common/enums/role.enum';
@@ -15,17 +16,23 @@ import { User } from '../users/entities/user.entity';
 import { PostAppeal } from './entities/post-appeal.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
+import { PostModerationReview } from './entities/post-moderation-review.entity';
 import { PostReaction } from './entities/post-reaction.entity';
 import { PostShare } from './entities/post-share.entity';
 import { Post } from './entities/post.entity';
 import {
+  PostAiModerationSeverity,
+  PostAiViolationCategory,
   PostAppealStatus,
   PostMediaType,
+  PostModerationReviewActionType,
+  PostModerationReviewStatus,
   PostModerationStatus,
   PostReactionType,
   PostShareMode,
   PostVisibility,
 } from './enums/post.enums';
+import { PostAiModerationService } from './services/post-ai-moderation.service';
 import { PostsService } from './posts.service';
 
 describe('PostsService (Real DB Data & Empty State)', () => {
@@ -988,7 +995,7 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     (postRepo.findOne as jest.Mock).mockResolvedValue(postEntity);
     reactionRepo.create = jest.fn(
       (p: Partial<PostReaction>) => p as PostReaction,
-    );
+    ) as unknown as Repository<PostReaction>['create'];
     reactionRepo.save = jest.fn().mockResolvedValue({
       id: 'react-1',
       postId,
@@ -1055,7 +1062,9 @@ describe('PostsService (Real DB Data & Empty State)', () => {
 
     (postRepo.findOne as jest.Mock).mockResolvedValue(postEntity);
     postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
-    commentRepo.create = jest.fn((p: Partial<PostComment>) => p as PostComment);
+    commentRepo.create = jest.fn(
+      (p: Partial<PostComment>) => p as PostComment,
+    ) as unknown as Repository<PostComment>['create'];
     commentRepo.save = jest.fn().mockResolvedValue({
       id: 'cmt-new',
       postId,
@@ -1106,7 +1115,9 @@ describe('PostsService (Real DB Data & Empty State)', () => {
 
     (postRepo.findOne as jest.Mock).mockResolvedValue(postEntity);
     postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
-    postShareRepo.create = jest.fn((p: Partial<PostShare>) => p as PostShare);
+    postShareRepo.create = jest.fn(
+      (p: Partial<PostShare>) => p as PostShare,
+    ) as unknown as Repository<PostShare>['create'];
     postShareRepo.save = jest.fn().mockResolvedValue({ id: 'share-new' });
     postShareRepo.count = jest.fn().mockResolvedValue(1);
 
@@ -1209,7 +1220,7 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
     reactionRepo.create = jest.fn(
       (p: Partial<PostReaction>) => p as PostReaction,
-    );
+    ) as unknown as Repository<PostReaction>['create'];
     reactionRepo.save = jest.fn().mockResolvedValue({ id: 'react-new' });
     reactionRepo.delete = jest.fn().mockResolvedValue({ affected: 1 });
     reactionRepo.count = jest.fn().mockResolvedValue(1);
@@ -1314,7 +1325,7 @@ describe('PostsService (Real DB Data & Empty State)', () => {
     });
     reactionRepo.create = jest.fn(
       (p: Partial<PostReaction>) => p as PostReaction,
-    );
+    ) as unknown as Repository<PostReaction>['create'];
     reactionRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
     reactionRepo.delete = jest.fn().mockResolvedValue({ affected: 1 });
     reactionRepo.count = jest.fn().mockResolvedValue(1);
@@ -1444,7 +1455,9 @@ describe('PostsService (Real DB Data & Empty State)', () => {
       authorId: otherAuthorId,
       parentId: null,
     });
-    commentRepo.create = jest.fn((p: Partial<PostComment>) => p as PostComment);
+    commentRepo.create = jest.fn(
+      (p: Partial<PostComment>) => p as PostComment,
+    ) as unknown as Repository<PostComment>['create'];
     commentRepo.save = jest.fn().mockResolvedValue({
       id: 'reply-ok',
       postId,
@@ -1536,14 +1549,16 @@ describe('PostsService (Real DB Data & Empty State)', () => {
       authorId: rootAuthorId,
       parentId: rootCommentId,
     });
-    commentRepo.create = jest.fn((p: Partial<PostComment>) => p as PostComment);
-    commentRepo.save = jest.fn(async (entity: PostComment) =>
+    commentRepo.create = jest.fn(
+      (p: Partial<PostComment>) => p as PostComment,
+    ) as unknown as Repository<PostComment>['create'];
+    commentRepo.save = jest.fn((entity: PostComment) =>
       Promise.resolve({
         ...entity,
         id: 'cmt-reply-new',
         createdAt: new Date('2026-11-28T10:15:00.000Z'),
       }),
-    );
+    ) as unknown as Repository<PostComment>['save'];
     commentRepo.count = jest.fn().mockResolvedValue(3);
     userRepo.findOne = jest.fn().mockResolvedValue({
       id: currentUser.id,
@@ -1821,7 +1836,9 @@ describe('PostsService (Real DB Data & Empty State)', () => {
       updatedAt: new Date('2026-11-29T09:00:00.000Z'),
     } as unknown as Post;
 
-    postRepo.create = jest.fn((data: unknown) => data as Post);
+    postRepo.create = jest.fn(
+      (data: unknown) => data as Post,
+    ) as unknown as Repository<Post>['create'];
     postRepo.save = jest.fn().mockResolvedValue(createdRepost);
     postRepo.update = jest.fn().mockResolvedValue({ affected: 1 });
     postRepo.find = jest.fn().mockResolvedValue([originalPost]);
@@ -2247,5 +2264,489 @@ describe('PostsService bảng tin đề xuất (sort=recommended)', () => {
     expect(feedRanking.getSnapshot).not.toHaveBeenCalled();
     expect(qb.orderBy).toHaveBeenCalledWith('post.createdAt', 'DESC');
     expect(qb.getManyAndCount).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('PostsService — AI Pre-Publication Moderation & Admin Escalation', () => {
+  const clientUser: AuthenticatedUser = {
+    id: '11111111-1111-4111-8111-111111111111',
+    email: 'client@lyora.vn',
+    role: UserRole.CLIENT,
+  };
+  const adminUser: AuthenticatedUser = {
+    id: '99999999-9999-4999-8999-999999999999',
+    email: 'admin@lyora.vn',
+    role: UserRole.ADMIN,
+  };
+
+  function setupModerationService() {
+    const postRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn(),
+      create: jest.fn((data: Partial<Post>) => data as Post),
+      save: jest.fn((data: Partial<Post>) =>
+        Promise.resolve({
+          ...data,
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          author: {
+            id: clientUser.id,
+            fullName: 'Người Dùng',
+            avatarUrl: null,
+          },
+          reactionsCount: 0,
+          commentsCount: 0,
+          sharesCount: 0,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
+      ),
+    } as unknown as jest.Mocked<Partial<Repository<Post>>>;
+
+    const userRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockResolvedValue({
+        id: clientUser.id,
+        fullName: 'Nguyễn Văn A',
+      }),
+    } as unknown as jest.Mocked<Partial<Repository<User>>>;
+
+    const createModerationNotice = jest.fn().mockResolvedValue(undefined);
+    const createPostInteractionNotice = jest.fn().mockResolvedValue(undefined);
+    const notificationsService = {
+      createModerationNotice,
+      createPostInteractionNotice,
+    } as unknown as NotificationsService;
+
+    const reviewRepo = {
+      create: jest.fn((data: Partial<PostModerationReview>) => ({
+        ...data,
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        createdAt: new Date('2026-12-08T02:00:00.000Z'),
+      })),
+      save: jest.fn((entity: PostModerationReview) => Promise.resolve(entity)),
+    } as unknown as jest.Mocked<Partial<Repository<PostModerationReview>>>;
+
+    const evaluateSubmission = jest.fn();
+    const saveBlockedSubmissionSnapshot = jest.fn().mockResolvedValue({
+      reviewToken: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      expiresInSeconds: 1800,
+    });
+    const consumeBlockedSubmissionSnapshot = jest.fn();
+
+    const postAiModerationService = {
+      evaluateSubmission,
+      saveBlockedSubmissionSnapshot,
+      consumeBlockedSubmissionSnapshot,
+    } as unknown as PostAiModerationService;
+
+    const service = new PostsService(
+      postRepo as Repository<Post>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<PostReaction>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<PostComment>,
+      userRepo as Repository<User>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+        findOne: jest.fn().mockResolvedValue(null),
+      } as unknown as Repository<Friendship>,
+      {
+        create: jest.fn((d: unknown) => d),
+        save: jest.fn(),
+        count: jest.fn().mockResolvedValue(1),
+      } as unknown as Repository<PostShare>,
+      undefined,
+      notificationsService,
+      undefined,
+      undefined,
+      undefined,
+      reviewRepo as Repository<PostModerationReview>,
+      postAiModerationService,
+    );
+
+    return {
+      service,
+      postRepo,
+      userRepo,
+      notificationsService,
+      createModerationNotice,
+      reviewRepo,
+      evaluateSubmission,
+      saveBlockedSubmissionSnapshot,
+      consumeBlockedSubmissionSnapshot,
+    };
+  }
+
+  it('chặn tạo bài viết ngay khi AI báo vi phạm và trả về 422 POST_AI_MODERATION_BLOCKED kèm reviewToken', async () => {
+    const {
+      service,
+      postRepo,
+      evaluateSubmission,
+      saveBlockedSubmissionSnapshot,
+    } = setupModerationService();
+
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: false,
+      severity: PostAiModerationSeverity.HIGH,
+      categories: [PostAiViolationCategory.HARASSMENT],
+      summary: 'Ngôn từ xúc phạm cá nhân',
+      explanation: 'Bài viết chứa câu chữ công kích.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    await expect(
+      service.create(clientUser, {
+        content: 'Nội dung công kích',
+        visibility: PostVisibility.PUBLIC,
+        media: [],
+      }),
+    ).rejects.toMatchObject({
+      constructor: UnprocessableEntityException,
+      response: {
+        code: 'POST_AI_MODERATION_BLOCKED',
+        details: {
+          reviewToken: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          actionType: PostModerationReviewActionType.CREATE,
+          severity: PostAiModerationSeverity.HIGH,
+        },
+      },
+    });
+
+    expect(postRepo.save).not.toHaveBeenCalled();
+    expect(saveBlockedSubmissionSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authorId: clientUser.id,
+        actionType: PostModerationReviewActionType.CREATE,
+      }),
+    );
+  });
+
+  it('vẫn kiểm duyệt AI và chặn ADMIN khi bài viết có dấu hiệu vi phạm, chỉ cho đăng khi AI duyệt hợp lệ', async () => {
+    const {
+      service,
+      postRepo,
+      evaluateSubmission,
+      saveBlockedSubmissionSnapshot,
+    } = setupModerationService();
+
+    // 1. ADMIN đăng bài vi phạm -> bị AI chặn ngay
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: false,
+      severity: PostAiModerationSeverity.HIGH,
+      categories: [PostAiViolationCategory.HARASSMENT],
+      summary: 'Nội dung công kích từ tài khoản quản trị',
+      explanation:
+        'Bài viết chứa ngôn từ xúc phạm, vi phạm tiêu chuẩn cộng đồng.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    await expect(
+      service.create(adminUser, {
+        content: 'Nội dung vi phạm từ admin',
+        visibility: PostVisibility.PUBLIC,
+        media: [],
+      }),
+    ).rejects.toMatchObject({
+      constructor: UnprocessableEntityException,
+      response: {
+        code: 'POST_AI_MODERATION_BLOCKED',
+        details: {
+          reviewToken: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          actionType: PostModerationReviewActionType.CREATE,
+        },
+      },
+    });
+    expect(postRepo.save).not.toHaveBeenCalled();
+    expect(saveBlockedSubmissionSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authorId: adminUser.id,
+        actionType: PostModerationReviewActionType.CREATE,
+      }),
+    );
+
+    // 2. ADMIN đăng bài hợp lệ -> AI duyệt cho phép đăng bình thường
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: true,
+      severity: PostAiModerationSeverity.LOW,
+      categories: [],
+      summary: 'Nội dung hợp lệ',
+      explanation: 'Thông báo bảo trì bình thường.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    const created = await service.create(adminUser, {
+      content: 'Thông báo bảo trì hệ thống định kỳ',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+    });
+
+    expect(evaluateSubmission).toHaveBeenCalledTimes(2);
+    expect(postRepo.save).toHaveBeenCalledTimes(1);
+    expect(created.content).toBe('Thông báo bảo trì hệ thống định kỳ');
+  });
+
+  it('kiểm duyệt UPDATE khi chỉnh sửa bài viết cũ bằng cách thêm/đổi media vi phạm dù giữ nguyên chữ sạch', async () => {
+    const { service, postRepo, evaluateSubmission } = setupModerationService();
+    const existingPostId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const existingPost = {
+      id: existingPostId,
+      authorId: clientUser.id,
+      author: { id: clientUser.id, fullName: 'Client', avatarUrl: null },
+      content: 'Bài viết sạch trước đây',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: [],
+      moderationStatus: PostModerationStatus.ACTIVE,
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as unknown as Post;
+
+    (postRepo.findOne as jest.Mock).mockResolvedValueOnce(existingPost);
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: false,
+      severity: PostAiModerationSeverity.HIGH,
+      categories: [PostAiViolationCategory.ADULT_CONTENT],
+      summary: 'Hình ảnh đính kèm mới vi phạm quy chuẩn',
+      explanation: 'Ảnh đính kèm thay đổi có nội dung nhạy cảm.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    await expect(
+      service.update(clientUser, existingPostId, {
+        content: 'Bài viết sạch trước đây',
+        visibility: PostVisibility.PUBLIC,
+        media: [
+          {
+            id: 'img-bad-1',
+            type: PostMediaType.IMAGE,
+            url: 'https://res.cloudinary.com/demo/image/upload/bad.jpg',
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      constructor: UnprocessableEntityException,
+      response: {
+        code: 'POST_AI_MODERATION_BLOCKED',
+        details: {
+          actionType: PostModerationReviewActionType.UPDATE,
+          targetPostId: existingPostId,
+        },
+      },
+    });
+    expect(postRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('kiểm duyệt UPDATE khi chỉnh sửa bài chia sẻ lại (repost) cũ từ caption rỗng sang nội dung vi phạm', async () => {
+    const { service, postRepo, evaluateSubmission } = setupModerationService();
+    const repostId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const originalPostId = '12121212-1212-4121-8121-121212121212';
+    const existingRepost = {
+      id: repostId,
+      authorId: clientUser.id,
+      author: { id: clientUser.id, fullName: 'Client', avatarUrl: null },
+      content: '',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: [],
+      sharedPostId: originalPostId,
+      moderationStatus: PostModerationStatus.ACTIVE,
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as unknown as Post;
+
+    (postRepo.findOne as jest.Mock).mockResolvedValueOnce(existingRepost);
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: false,
+      severity: PostAiModerationSeverity.MEDIUM,
+      categories: [PostAiViolationCategory.SCAM_MISINFO],
+      summary: 'Chỉnh sửa bài chia sẻ chèn link lừa đảo',
+      explanation: 'Caption cập nhật có dấu hiệu lừa đảo.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    await expect(
+      service.update(clientUser, repostId, {
+        content: 'Nhận quà trúng thưởng chuyển khoản trước',
+        visibility: PostVisibility.PUBLIC,
+        media: [],
+      }),
+    ).rejects.toMatchObject({
+      constructor: UnprocessableEntityException,
+      response: {
+        code: 'POST_AI_MODERATION_BLOCKED',
+        details: {
+          actionType: PostModerationReviewActionType.UPDATE,
+          targetPostId: repostId,
+        },
+      },
+    });
+    expect(postRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('kiểm duyệt UPDATE khi đổi nội dung hoặc media và bỏ qua AI khi chỉ đổi quyền riêng tư', async () => {
+    const { service, postRepo, evaluateSubmission } = setupModerationService();
+    const existingPostId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const existingPost = {
+      id: existingPostId,
+      authorId: clientUser.id,
+      author: { id: clientUser.id, fullName: 'Client', avatarUrl: null },
+      content: 'Nội dung sạch ban đầu',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: [],
+      moderationStatus: PostModerationStatus.ACTIVE,
+      reactionsCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as unknown as Post;
+
+    // 1. Chỉ đổi visibility -> bỏ qua AI
+    (postRepo.findOne as jest.Mock)
+      .mockResolvedValueOnce(existingPost)
+      .mockResolvedValueOnce({
+        ...existingPost,
+        visibility: PostVisibility.FRIENDS,
+      });
+
+    await service.update(clientUser, existingPostId, {
+      content: 'Nội dung sạch ban đầu',
+      visibility: PostVisibility.FRIENDS,
+      media: [],
+    });
+    expect(evaluateSubmission).not.toHaveBeenCalled();
+
+    // 2. Đổi content vi phạm -> chặn 422 với actionType UPDATE
+    (postRepo.findOne as jest.Mock).mockResolvedValueOnce({
+      ...existingPost,
+      content: 'Nội dung sạch ban đầu',
+    });
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: false,
+      severity: PostAiModerationSeverity.MEDIUM,
+      categories: [PostAiViolationCategory.SPAM_COMMERCIAL],
+      summary: 'Chỉnh sửa chèn quảng cáo',
+      explanation: 'Nội dung mới mang tính quảng cáo thương mại.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    await expect(
+      service.update(clientUser, existingPostId, {
+        content: 'Bán hàng giá rẻ inbox ngay',
+        visibility: PostVisibility.PUBLIC,
+        media: [],
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'POST_AI_MODERATION_BLOCKED',
+        details: {
+          actionType: PostModerationReviewActionType.UPDATE,
+          targetPostId: existingPostId,
+        },
+      },
+    });
+  });
+
+  it('kiểm duyệt SHARE lên bảng tin khi có cảm nghĩ mới và gửi yêu cầu tới Admin qua submitModerationReview', async () => {
+    const {
+      service,
+      postRepo,
+      userRepo,
+      reviewRepo,
+      createModerationNotice,
+      evaluateSubmission,
+      consumeBlockedSubmissionSnapshot,
+    } = setupModerationService();
+
+    const targetPostId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    (postRepo.findOne as jest.Mock).mockResolvedValueOnce({
+      id: targetPostId,
+      authorId: '33333333-3333-4333-8333-333333333333',
+      author: {
+        id: '33333333-3333-4333-8333-333333333333',
+        fullName: 'Tác giả gốc',
+        avatarUrl: null,
+      },
+      content: 'Bài viết gốc hợp lệ',
+      visibility: PostVisibility.PUBLIC,
+      moderationStatus: PostModerationStatus.ACTIVE,
+      media: [],
+      sharesCount: 0,
+    });
+
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: false,
+      severity: PostAiModerationSeverity.HIGH,
+      categories: [PostAiViolationCategory.HATE_SPEECH],
+      summary: 'Caption chia sẻ kích động thù ghét',
+      explanation: 'Cảm nghĩ đi kèm chứa ngôn từ thù ghét.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    await expect(
+      service.sharePost(clientUser, targetPostId, {
+        mode: PostShareMode.FEED,
+        content: 'Caption chia sẻ vi phạm',
+        visibility: PostVisibility.PUBLIC,
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'POST_AI_MODERATION_BLOCKED',
+        details: {
+          actionType: PostModerationReviewActionType.SHARE,
+          targetPostId,
+        },
+      },
+    });
+
+    // Gửi bài bị chặn cho Admin
+    consumeBlockedSubmissionSnapshot.mockResolvedValueOnce({
+      authorId: clientUser.id,
+      actionType: PostModerationReviewActionType.SHARE,
+      targetPostId,
+      content: 'Caption chia sẻ vi phạm',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: null,
+      aiSeverity: PostAiModerationSeverity.HIGH,
+      aiCategories: [PostAiViolationCategory.HATE_SPEECH],
+      aiSummary: 'Caption chia sẻ kích động thù ghét',
+      aiExplanation: 'Cảm nghĩ đi kèm chứa ngôn từ thù ghét.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+    (userRepo.find as jest.Mock).mockResolvedValueOnce([{ id: adminUser.id }]);
+
+    const submitted = await service.submitModerationReview(clientUser, {
+      reviewToken: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      authorNote: 'Nhờ Admin kiểm tra lại giúp',
+    });
+
+    expect(submitted.status).toBe(PostModerationReviewStatus.PENDING);
+    expect(submitted.actionType).toBe(PostModerationReviewActionType.SHARE);
+    expect(reviewRepo.save).toHaveBeenCalled();
+    expect(createModerationNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: adminUser.id,
+        type: NotificationType.POST_AI_REVIEW_SUBMITTED,
+        targetPath: '/admin/posts?tab=ai-reviews',
+      }),
+    );
   });
 });

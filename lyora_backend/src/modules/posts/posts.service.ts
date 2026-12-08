@@ -6,6 +6,7 @@ import {
   NotFoundException,
   NotImplementedException,
   Optional,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
@@ -42,6 +43,7 @@ import { UpdatePostDto } from './dto/update-post.dto';
 import { PostAppeal } from './entities/post-appeal.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
+import { PostModerationReview } from './entities/post-moderation-review.entity';
 import { PostReaction } from './entities/post-reaction.entity';
 import { PostShare } from './entities/post-share.entity';
 import { Post } from './entities/post.entity';
@@ -52,9 +54,12 @@ import {
   FeedRankingService,
 } from './services/feed-ranking.service';
 import { resolveTopicFields } from './services/post-tagging.service';
+import { PostAiModerationService } from './services/post-ai-moderation.service';
 import {
   PostAppealStatus,
   PostMediaType,
+  PostModerationReviewActionType,
+  PostModerationReviewStatus,
   PostModerationStatus,
   PostReactionType,
   PostFeedbackType,
@@ -62,6 +67,12 @@ import {
   PostTopicsStatus,
   PostVisibility,
 } from './enums/post.enums';
+import { SubmitPostModerationReviewDto } from './dto/post-moderation-review.dto';
+import {
+  PostAiModerationBlockDetails,
+  SubmitPostModerationReviewResponse,
+} from './interfaces/post-moderation-review.interface';
+import type { PostMediaItem } from './interfaces/post-media.interface';
 import {
   PostAppealSummaryResponse,
   PostCommentResponse,
@@ -166,6 +177,11 @@ export class PostsService {
     private readonly postCommentReactionRepository?: Repository<PostCommentReaction>,
     @Optional()
     private readonly feedRankingService?: FeedRankingService,
+    @Optional()
+    @InjectRepository(PostModerationReview)
+    private readonly postModerationReviewRepository?: Repository<PostModerationReview>,
+    @Optional()
+    private readonly postAiModerationService?: PostAiModerationService,
   ) {}
 
   async create(
@@ -191,6 +207,16 @@ export class PostsService {
         ? PostVisibility.PUBLIC
         : (dto.visibility ?? PostVisibility.PUBLIC);
 
+    await this.enforceAiPostModeration({
+      currentUser,
+      actionType: PostModerationReviewActionType.CREATE,
+      targetPostId: null,
+      content,
+      visibility,
+      media,
+      taggedUserIds,
+    });
+
     const created = await this.postRepository.save(
       this.postRepository.create({
         authorId: currentUser.id,
@@ -201,13 +227,73 @@ export class PostsService {
         ...resolveTopicFields(content),
       }),
     );
-    await this.invalidateFeedSnapshot(currentUser.id);
 
-    const [response] = await this.toResponses(
-      [await this.getPostOrThrow(created.id)],
-      currentUser,
+    const [author, taggedUsers] = await Promise.all([
+      created.author
+        ? Promise.resolve(created.author)
+        : typeof this.userRepository.findOne === 'function'
+          ? this.userRepository.findOne({ where: { id: currentUser.id } })
+          : Promise.resolve(null),
+      taggedUserIds.length > 0
+        ? this.userRepository.find({
+            select: { id: true, fullName: true },
+            where: { id: In(taggedUserIds) },
+          })
+        : Promise.resolve([]),
+      this.invalidateFeedSnapshot(currentUser.id),
+    ]);
+
+    if (!author) {
+      const [response] = await this.toResponses(
+        [await this.getPostOrThrow(created.id)],
+        currentUser,
+      );
+      return response;
+    }
+
+    const taggedUserMap = new Map<string, PostTaggedUserResponse>(
+      taggedUsers.map((user) => [
+        user.id,
+        { id: user.id, fullName: user.fullName },
+      ]),
     );
-    return response;
+    const normalizedTaggedIds = created.taggedUserIds ?? [];
+
+    return {
+      id: created.id,
+      author: {
+        id: author.id,
+        fullName: author.fullName,
+        ...(author.email !== undefined ? { email: author.email } : {}),
+        avatarUrl: author.avatarUrl ?? null,
+        avatarViolation: buildAvatarViolation(author),
+      },
+      content: created.content,
+      visibility: created.visibility,
+      media: created.media ?? [],
+      taggedUserIds: normalizedTaggedIds,
+      taggedUsers: normalizedTaggedIds
+        .map((taggedId) => taggedUserMap.get(taggedId))
+        .filter((item): item is PostTaggedUserResponse => Boolean(item)),
+      sharedPostId: null,
+      sharedPost: null,
+      moderationStatus: created.moderationStatus ?? PostModerationStatus.ACTIVE,
+      violationFlag: null,
+      moderationReason: null,
+      moderatedAt: null,
+      appeal: null,
+      appeals: [],
+      reactionCount: 0,
+      reactionBreakdown: createEmptyReactionBreakdown(),
+      userReaction: null,
+      commentCount: 0,
+      comments: [],
+      shareCount: 0,
+      bookmarkCount: 0,
+      isBookmarked: false,
+      createdAt: created.createdAt.toISOString(),
+      updatedAt: created.updatedAt.toISOString(),
+    };
   }
 
   async update(
@@ -256,6 +342,24 @@ export class PostsService {
       dto.taggedUserIds !== undefined
         ? await this.resolveTaggedUserIds(dto.taggedUserIds, currentUser.id)
         : (post.taggedUserIds ?? []);
+
+    const hasContentChanged = nextContent !== (post.content ?? '');
+    const hasMediaChanged =
+      JSON.stringify(nextMedia) !== JSON.stringify(post.media ?? []);
+    if (
+      (hasContentChanged || hasMediaChanged) &&
+      (nextContent.length > 0 || nextMedia.length > 0)
+    ) {
+      await this.enforceAiPostModeration({
+        currentUser,
+        actionType: PostModerationReviewActionType.UPDATE,
+        targetPostId: post.id,
+        content: nextContent,
+        visibility: nextVisibility,
+        media: nextMedia,
+        taggedUserIds: nextTaggedUserIds,
+      });
+    }
 
     post.content = nextContent;
     post.visibility = nextVisibility;
@@ -1216,6 +1320,19 @@ export class PostsService {
           ? PostVisibility.PUBLIC
           : (dto?.visibility ?? PostVisibility.PUBLIC);
 
+      if (repostContent.length > 0) {
+        await this.enforceAiPostModeration({
+          currentUser,
+          actionType: PostModerationReviewActionType.SHARE,
+          targetPostId: targetPost.id,
+          targetPostContext: targetPost.content,
+          content: repostContent,
+          visibility: repostVisibility,
+          media: [],
+          taggedUserIds: [],
+        });
+      }
+
       const createdRepost = await this.runInTransaction(async (manager) => {
         const postRepo = manager
           ? manager.getRepository(Post)
@@ -1461,6 +1578,159 @@ export class PostsService {
       throw new NotFoundException('Không tìm thấy bài viết');
     }
     return post;
+  }
+
+  async submitModerationReview(
+    currentUser: AuthenticatedUser,
+    dto: SubmitPostModerationReviewDto,
+  ): Promise<SubmitPostModerationReviewResponse> {
+    if (!this.postAiModerationService || !this.postModerationReviewRepository) {
+      throw new NotImplementedException(
+        'Hệ thống tiếp nhận kiểm duyệt AI hiện chưa sẵn sàng',
+      );
+    }
+
+    const snapshot =
+      await this.postAiModerationService.consumeBlockedSubmissionSnapshot(
+        dto.reviewToken,
+        currentUser.id,
+      );
+
+    const saved = await this.postModerationReviewRepository.save(
+      this.postModerationReviewRepository.create({
+        actionType: snapshot.actionType,
+        targetPostId: snapshot.targetPostId,
+        publishedPostId: null,
+        authorId: currentUser.id,
+        content: snapshot.content,
+        visibility: snapshot.visibility,
+        media: snapshot.media,
+        taggedUserIds: snapshot.taggedUserIds,
+        authorNote: dto.authorNote?.trim() || null,
+        aiSeverity: snapshot.aiSeverity,
+        aiCategories: snapshot.aiCategories,
+        aiSummary: snapshot.aiSummary,
+        aiExplanation: snapshot.aiExplanation,
+        aiModel: snapshot.aiModel,
+        isTechnicalFallback: snapshot.isTechnicalFallback,
+        status: PostModerationReviewStatus.PENDING,
+      }),
+    );
+
+    if (this.notificationsService) {
+      try {
+        const [author, admins] = await Promise.all([
+          this.userRepository.findOne({
+            select: { id: true, fullName: true },
+            where: { id: currentUser.id },
+          }),
+          this.userRepository.find({
+            select: { id: true },
+            where: { role: UserRole.ADMIN, isActive: true },
+          }),
+        ]);
+        const authorName =
+          author?.fullName?.trim() || currentUser.email || 'Người dùng Lyora';
+        const excerpt = summarizeAppealPostExcerpt(snapshot.content);
+        const actionLabel =
+          snapshot.actionType === PostModerationReviewActionType.UPDATE
+            ? 'chỉnh sửa bài viết'
+            : snapshot.actionType === PostModerationReviewActionType.SHARE
+              ? 'chia sẻ bài viết'
+              : 'đăng bài viết mới';
+
+        await Promise.all(
+          admins.map((admin) =>
+            this.notificationsService!.createModerationNotice({
+              recipientId: admin.id,
+              actorId: currentUser.id,
+              type: NotificationType.POST_AI_REVIEW_SUBMITTED,
+              title: 'Có bài viết bị AI chặn cần kiểm duyệt thủ công',
+              description: `${authorName} đã gửi yêu cầu duyệt (${actionLabel}): ${excerpt}.`,
+              targetPath: '/admin/posts?tab=ai-reviews',
+            }),
+          ),
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Không thể gửi thông báo kiểm duyệt AI cho quản trị viên: ${(err as Error).message}`,
+        );
+      }
+    }
+
+    return {
+      id: saved.id,
+      status: saved.status,
+      actionType: saved.actionType,
+      createdAt: saved.createdAt.toISOString(),
+    };
+  }
+
+  private async enforceAiPostModeration(params: {
+    currentUser: AuthenticatedUser;
+    actionType: PostModerationReviewActionType;
+    targetPostId: string | null;
+    targetPostContext?: string | null;
+    content: string;
+    visibility: PostVisibility;
+    media: PostMediaItem[];
+    taggedUserIds: string[];
+  }): Promise<void> {
+    if (!this.postAiModerationService) {
+      return;
+    }
+
+    const evaluation = await this.postAiModerationService.evaluateSubmission({
+      actionType: params.actionType,
+      targetPostId: params.targetPostId,
+      targetPostContext: params.targetPostContext,
+      content: params.content,
+      media: params.media,
+    });
+
+    if (evaluation.allowed) {
+      return;
+    }
+
+    const { reviewToken, expiresInSeconds } =
+      await this.postAiModerationService.saveBlockedSubmissionSnapshot({
+        authorId: params.currentUser.id,
+        actionType: params.actionType,
+        targetPostId: params.targetPostId,
+        content: params.content,
+        visibility: params.visibility,
+        media: params.media,
+        taggedUserIds:
+          params.taggedUserIds.length > 0 ? params.taggedUserIds : null,
+        aiSeverity: evaluation.severity,
+        aiCategories: evaluation.categories,
+        aiSummary: evaluation.summary,
+        aiExplanation: evaluation.explanation,
+        aiModel: evaluation.aiModel,
+        isTechnicalFallback: evaluation.isTechnicalFallback,
+      });
+
+    const details: PostAiModerationBlockDetails = {
+      reviewToken,
+      expiresInSeconds,
+      actionType: params.actionType,
+      targetPostId: params.targetPostId,
+      severity: evaluation.severity,
+      categories: evaluation.categories,
+      summary: evaluation.summary,
+      explanation: evaluation.explanation,
+      isTechnicalFallback: evaluation.isTechnicalFallback,
+    };
+
+    const message = evaluation.isTechnicalFallback
+      ? 'Hệ thống kiểm duyệt AI đang tạm bận, vui lòng thử lại sau hoặc gửi bài viết cho quản trị viên kiểm duyệt thủ công.'
+      : 'Bài viết chưa thể đăng do phát hiện dấu hiệu vi phạm tiêu chuẩn cộng đồng.';
+
+    throw new UnprocessableEntityException({
+      message,
+      code: 'POST_AI_MODERATION_BLOCKED',
+      details,
+    });
   }
 
   /**

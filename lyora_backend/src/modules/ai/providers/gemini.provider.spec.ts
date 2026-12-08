@@ -34,6 +34,7 @@ jest.mock('@google/genai', () => ({
   },
   HarmBlockThreshold: {
     BLOCK_MEDIUM_AND_ABOVE: 'BLOCK_MEDIUM_AND_ABOVE',
+    BLOCK_NONE: 'BLOCK_NONE',
   },
 }));
 
@@ -277,6 +278,57 @@ describe('GeminiProvider', () => {
           ],
         },
       ],
+    });
+  });
+
+  it('uses BLOCK_NONE in MODERATION mode, throws SAFETY_BLOCKED on safety blocks, and returns modelName from fallback', async () => {
+    mockGenerateContent.mockResolvedValueOnce({
+      text: '',
+      promptFeedback: { blockReason: 'SAFETY' },
+    });
+
+    const provider = createProvider();
+
+    await expect(
+      provider.generateStructuredWithMeta({
+        ...sampleRequest,
+        safetyMode: 'MODERATION',
+      }),
+    ).rejects.toMatchObject({
+      name: 'AiProviderError',
+      code: 'SAFETY_BLOCKED',
+    });
+
+    expect(mockGenerateContent.mock.calls[0]?.[0]).toMatchObject({
+      config: {
+        safetySettings: [
+          { threshold: 'BLOCK_NONE' },
+          { threshold: 'BLOCK_NONE' },
+          { threshold: 'BLOCK_NONE' },
+          { threshold: 'BLOCK_NONE' },
+        ],
+      },
+    });
+
+    const rateLimitError = Object.assign(new Error('429 RESOURCE_EXHAUSTED'), {
+      status: 429,
+    });
+    mockGenerateContent
+      .mockRejectedValueOnce(rateLimitError)
+      .mockResolvedValueOnce({
+        text: JSON.stringify({ isViolation: false }),
+      });
+
+    const metaRes = await provider.generateStructuredWithMeta<{
+      isViolation: boolean;
+    }>({
+      ...sampleRequest,
+      safetyMode: 'MODERATION',
+    });
+
+    expect(metaRes).toEqual({
+      data: { isViolation: false },
+      modelName: 'gemma-4-31b-it',
     });
   });
 

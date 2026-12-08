@@ -47,3 +47,34 @@ export enum PostTopicsStatus {
 export enum PostFeedbackType {
   HIDE = 'HIDE',
 }
+
+export enum PostModerationReviewActionType {
+  CREATE = 'CREATE',
+  UPDATE = 'UPDATE',
+  SHARE = 'SHARE',
+}
+
+export enum PostModerationReviewStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+}
+
+export enum PostAiModerationSeverity {
+  LOW = 'LOW',
+  MEDIUM = 'MEDIUM',
+  HIGH = 'HIGH',
+}
+
+export enum PostAiViolationCategory {
+  HATE_SPEECH = 'HATE_SPEECH',
+  HARASSMENT = 'HARASSMENT',
+  VIOLENCE = 'VIOLENCE',
+  ADULT_CONTENT = 'ADULT_CONTENT',
+  SPAM_COMMERCIAL = 'SPAM_COMMERCIAL',
+  SCAM_MISINFO = 'SCAM_MISINFO',
+  PRIVACY_DOXXING = 'PRIVACY_DOXXING',
+  SAFETY_POLICY = 'SAFETY_POLICY',
+  AI_UNAVAILABLE = 'AI_UNAVAILABLE',
+  OTHER = 'OTHER',
+}
