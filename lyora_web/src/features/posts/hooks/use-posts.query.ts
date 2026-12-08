@@ -27,6 +27,7 @@ import type {
   ReactPostPayload,
   ReactionType,
   SharePostPayload,
+  SubmitPostModerationReviewPayload,
   UpdatePostPayload,
 } from '../types/post.types';
 import { postKeys } from './post.keys';
@@ -203,8 +204,75 @@ export function useCreatePostMutation(options?: UseCreatePostMutationOptions) {
     ...options,
     mutationFn: (payload: CreatePostPayload) => postService.createPost(payload),
     onSuccess: (...args) => {
-      queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      prependPostToCachedPages(queryClient, args[0]);
+      void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       options?.onSuccess?.(...args);
+    },
+  });
+}
+
+export function prependPostToCachedPages(
+  queryClient: QueryClient,
+  createdPost: Post,
+) {
+  queryClient.setQueryData<Post>(postKeys.detail(createdPost.id), createdPost);
+  const queries = queryClient.getQueriesData<InfiniteData<PaginatedPostsResult>>({
+    queryKey: postKeys.lists(),
+  });
+
+  for (const [queryKey, oldData] of queries) {
+    if (!oldData || oldData.pages.length === 0) continue;
+
+    const filters = queryKey[2] as Omit<PostsQueryParams, 'page'> | undefined;
+    if (filters?.search) continue;
+    if (filters?.filter === 'saved' || filters?.filter === 'friends') continue;
+    if (filters?.authorId && filters.authorId !== createdPost.author.id) continue;
+    if (filters?.visibility && filters.visibility !== createdPost.visibility) {
+      continue;
+    }
+    if (
+      filters?.mediaType &&
+      !createdPost.media.some((item) => item.type === filters.mediaType)
+    ) {
+      continue;
+    }
+
+    const alreadyPresent = oldData.pages.some((page) =>
+      page.items.some((item) => item.id === createdPost.id),
+    );
+    if (alreadyPresent) continue;
+
+    queryClient.setQueryData<InfiniteData<PaginatedPostsResult>>(queryKey, {
+      ...oldData,
+      pages: oldData.pages.map((page, index) =>
+        index === 0
+          ? {
+              ...page,
+              items: [createdPost, ...page.items],
+              meta: page.meta
+                ? {
+                    ...page.meta,
+                    totalItems: page.meta.totalItems + 1,
+                  }
+                : page.meta,
+            }
+          : page,
+      ),
+    });
+  }
+}
+
+export function useSubmitPostModerationReviewMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: SubmitPostModerationReviewPayload) =>
+      postService.submitModerationReview(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
+      void queryClient.invalidateQueries({
+        queryKey: postKeys.adminModerationReviewsRoot(),
+      });
     },
   });
 }

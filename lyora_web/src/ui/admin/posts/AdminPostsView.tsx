@@ -13,6 +13,8 @@ import {
   SearchIcon,
 } from '../components/AdminIcons';
 import { useAdminPostsController } from './admin-posts.controller';
+import { AdminAiModerationQueueTab } from './AdminAiModerationQueueTab';
+import { AdminAiReviewRejectModal } from './AdminAiReviewRejectModal';
 import { AdminAppealEvidenceModal } from './AdminAppealEvidenceModal';
 import { AdminCreatePostModal } from './AdminCreatePostModal';
 import { AdminMediaLightboxModal } from './AdminMediaLightboxModal';
@@ -276,10 +278,31 @@ export const AdminPostsView: React.FC = () => {
             </span>
           )}
         </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={controller.activeMainTab === 'ai-reviews'}
+          onClick={() => controller.handleSelectMainTab('ai-reviews')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+            controller.activeMainTab === 'ai-reviews'
+              ? 'bg-secondary text-primary-active border border-secondary-strong'
+              : 'text-muted hover:text-foreground'
+          }`}
+        >
+          <span>Chờ duyệt AI</span>
+          {(stats?.pendingAiReviewsCount ?? 0) > 0 && (
+            <span className="inline-flex items-center justify-center rounded-full bg-error/10 border border-error/35 px-2 py-0.5 text-[11px] font-bold text-error tabular-nums">
+              {stats!.pendingAiReviewsCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {controller.activeMainTab === 'appeals' ? (
         <AdminPostAppealsTab controller={controller} />
+      ) : controller.activeMainTab === 'ai-reviews' ? (
+        <AdminAiModerationQueueTab controller={controller} />
       ) : (
         <>
           {/* Main List Card (Filters + Adaptive Table) */}
@@ -509,6 +532,45 @@ export const AdminPostsView: React.FC = () => {
         isLoading={controller.isRestoringAppeal}
         onConfirm={() => void controller.handleConfirmRestoreAppeal()}
         onCancel={controller.handleCancelRestoreAppeal}
+      />
+      <ConfirmModal
+        isOpen={Boolean(controller.approveAiReviewTarget)}
+        title={
+          controller.approveAiReviewTarget?.actionType === 'UPDATE'
+            ? 'Duyệt & áp dụng chỉnh sửa bài viết?'
+            : controller.approveAiReviewTarget?.actionType === 'SHARE'
+              ? 'Duyệt & chia sẻ bài viết lên bảng tin?'
+              : 'Duyệt & đăng bài viết lên bảng tin?'
+        }
+        description={
+          controller.approveAiReviewTarget?.actionType === 'UPDATE'
+            ? 'Bản chỉnh sửa sẽ được cập nhật ngay vào bài viết gốc và hệ thống sẽ gửi thông báo kết quả tới tác giả.'
+            : controller.approveAiReviewTarget?.actionType === 'SHARE'
+              ? 'Bài chia sẻ sẽ được xuất bản ngay lên bảng tin và hệ thống sẽ gửi thông báo kết quả tới tác giả.'
+              : 'Bài viết sẽ được đăng công khai (hoặc theo chế độ đã chọn) ngay lập tức và hệ thống sẽ gửi thông báo kết quả tới tác giả.'
+        }
+        confirmLabel={
+          controller.approveAiReviewTarget?.actionType === 'UPDATE'
+            ? 'Duyệt & Lưu sửa'
+            : controller.approveAiReviewTarget?.actionType === 'SHARE'
+              ? 'Duyệt & Chia sẻ'
+              : 'Duyệt & Đăng bài'
+        }
+        cancelLabel="Hủy"
+        variant="primary"
+        isLoading={controller.isApprovingAiReview}
+        onConfirm={() => void controller.handleConfirmApproveAiReview()}
+        onCancel={controller.handleCancelApproveAiReview}
+      />
+      <AdminAiReviewRejectModal
+        review={controller.rejectAiReviewTarget}
+        reason={controller.rejectAiReviewReason}
+        error={controller.rejectAiReviewError}
+        isSubmitting={controller.isRejectingAiReview}
+        onReasonChange={controller.handleRejectAiReviewReasonChange}
+        onSelectPreset={controller.handleSelectRejectAiReviewPreset}
+        onClose={controller.handleCloseRejectAiReviewModal}
+        onConfirm={(e) => void controller.handleConfirmRejectAiReview(e)}
       />
     </div>
   );

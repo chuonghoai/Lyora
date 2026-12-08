@@ -86,6 +86,11 @@ export const PostStatsSection: React.FC<PostStatsSectionProps> = ({
           <h2 id="post-stats-heading" className="text-base font-semibold text-foreground">
             Thống kê bài viết
           </h2>
+          {(stats.pendingAiReviewsCount ?? 0) > 0 && (
+            <span className="inline-flex items-center rounded-full border border-error/35 bg-error/10 px-2.5 py-0.5 text-xs font-semibold text-error tabular-nums">
+              {stats.pendingAiReviewsCount.toLocaleString('vi-VN')} bài chờ duyệt AI
+            </span>
+          )}
         </div>
 
         <Button

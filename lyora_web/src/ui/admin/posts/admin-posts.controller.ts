@@ -6,22 +6,28 @@ import { ROUTES } from '@/routes/paths';
 import {
   createPostSchema,
   hidePostModerationSchema,
+  parseAiModerationBlockError,
   postKeys,
   rejectPostAppealSchema,
+  rejectPostModerationReviewSchema,
   removeModerationReasonSchema,
   suggestPostContentSchema,
   useAdminPostAppealsQuery,
   useAdminPostDetailQuery,
+  useAdminPostModerationReviewsQuery,
   useAdminPostsQuery,
   useAdminPostStatisticsQuery,
+  useApproveAdminPostModerationReviewMutation,
   useCreatePostMutation,
   useHideAdminPostMutation,
   useInfiniteAdminPostAppealsHistoryQuery,
   useRejectAdminPostAppealMutation,
+  useRejectAdminPostModerationReviewMutation,
   useRemoveAdminCommentMutation,
   useRemoveAdminPostMutation,
   useRestoreAdminPostAppealMutation,
   useRestoreAdminPostMutation,
+  useSubmitPostModerationReviewMutation,
   useSuggestPostContentMutation,
   useUploadPostMediaMutation,
   type AdminPostAppealItem,
@@ -30,17 +36,22 @@ import {
   type AdminPostComment,
   type AdminPostItem,
   type AdminPostMediaFilter,
+  type AdminPostModerationReviewItem,
+  type AdminPostModerationReviewStatusFilter,
   type AdminPostsQueryParams,
   type AdminPostStatusFilter,
   type AdminPostVisibilityFilter,
+  type PostAiModerationBlockDetails,
+  type PostAiModerationSeverity,
   type PostContentSuggestion,
   type PostMediaItem,
+  type PostModerationReviewActionType,
   type PostSuggestionTone,
   type SuggestPostMediaContextItem,
 } from '@/features/posts';
 import { useQueryClient } from '@tanstack/react-query';
 
-export type AdminPostsMainTab = 'posts' | 'appeals';
+export type AdminPostsMainTab = 'posts' | 'appeals' | 'ai-reviews';
 
 const ADMIN_POSTS_PAGE_SIZE = 10;
 const MAX_COMPOSER_MEDIA = 8;
@@ -63,8 +74,13 @@ export function useAdminPostsController() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const tabParam = searchParams.get('tab');
   const activeMainTab: AdminPostsMainTab =
-    searchParams.get('tab') === 'appeals' ? 'appeals' : 'posts';
+    tabParam === 'appeals'
+      ? 'appeals'
+      : tabParam === 'ai-reviews'
+        ? 'ai-reviews'
+        : 'posts';
   const paramPostId = searchParams.get('postId')?.trim() || null;
 
   // Filter & Pagination States (Posts)
@@ -99,6 +115,36 @@ export function useAdminPostsController() {
   useEffect(() => {
     setAppealPage(1);
   }, [appealStatusFilter, debouncedAppealSearch]);
+
+  // Filter & Pagination States (AI Reviews)
+  const [aiReviewStatusFilter, setAiReviewStatusFilter] =
+    useState<AdminPostModerationReviewStatusFilter>('PENDING');
+  const [aiReviewSeverityFilter, setAiReviewSeverityFilter] = useState<
+    'ALL' | PostAiModerationSeverity
+  >('ALL');
+  const [aiReviewActionFilter, setAiReviewActionFilter] = useState<
+    'ALL' | PostModerationReviewActionType
+  >('ALL');
+  const [aiReviewSearchQuery, setAiReviewSearchQuery] = useState('');
+  const debouncedAiReviewSearch = useDebounce(aiReviewSearchQuery, 350);
+  const [aiReviewPage, setAiReviewPage] = useState(1);
+  const [approveAiReviewTarget, setApproveAiReviewTarget] =
+    useState<AdminPostModerationReviewItem | null>(null);
+  const [rejectAiReviewTarget, setRejectAiReviewTarget] =
+    useState<AdminPostModerationReviewItem | null>(null);
+  const [rejectAiReviewReason, setRejectAiReviewReason] = useState('');
+  const [rejectAiReviewError, setRejectAiReviewError] = useState<string | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setAiReviewPage(1);
+  }, [
+    aiReviewStatusFilter,
+    aiReviewSeverityFilter,
+    aiReviewActionFilter,
+    debouncedAiReviewSearch,
+  ]);
 
   // Reset về trang 1 khi thay đổi điều kiện lọc/tìm kiếm
   useEffect(() => {
@@ -149,6 +195,19 @@ export function useAdminPostsController() {
     },
     { enabled: activeMainTab === 'appeals' },
   );
+  const aiReviewsQuery = useAdminPostModerationReviewsQuery(
+    {
+      page: aiReviewPage,
+      limit: ADMIN_POSTS_PAGE_SIZE,
+      status: aiReviewStatusFilter,
+      severity:
+        aiReviewSeverityFilter === 'ALL' ? undefined : aiReviewSeverityFilter,
+      actionType:
+        aiReviewActionFilter === 'ALL' ? undefined : aiReviewActionFilter,
+      search: debouncedAiReviewSearch.trim() || undefined,
+    },
+    { enabled: activeMainTab === 'ai-reviews' },
+  );
 
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -172,6 +231,8 @@ export function useAdminPostsController() {
   const removeCommentMutation = useRemoveAdminCommentMutation();
   const restoreAppealMutation = useRestoreAdminPostAppealMutation();
   const rejectAppealMutation = useRejectAdminPostAppealMutation();
+  const approveAiReviewMutation = useApproveAdminPostModerationReviewMutation();
+  const rejectAiReviewMutation = useRejectAdminPostModerationReviewMutation();
   const initiateAppealOutreachMutation = useInitiatePostAppealOutreachMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
   const createPostMutation = useCreatePostMutation({
@@ -180,6 +241,8 @@ export function useAdminPostsController() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
     },
   });
+  const submitModerationReviewMutation =
+    useSubmitPostModerationReviewMutation();
   const suggestMutation = useSuggestPostContentMutation();
 
   // Moderation Modal States (Hide / Remove Post)
@@ -208,6 +271,9 @@ export function useAdminPostsController() {
   const [composerContent, setComposerContent] = useState('');
   const [composerMedia, setComposerMedia] = useState<PostMediaItem[]>([]);
   const [composerError, setComposerError] = useState<string | null>(null);
+  const [aiModerationBlock, setAiModerationBlock] =
+    useState<PostAiModerationBlockDetails | null>(null);
+  const [aiModerationNote, setAiModerationNote] = useState('');
   const composerFilesRef = useRef<Map<string, File>>(new Map());
 
   const [isAiPanelOpen, setIsAiPanelOpen] = useState(false);
@@ -282,11 +348,140 @@ export function useAdminPostsController() {
       (prev) => {
         const next = new URLSearchParams(prev);
         if (tab === 'appeals') next.set('tab', 'appeals');
+        else if (tab === 'ai-reviews') next.set('tab', 'ai-reviews');
         else next.delete('tab');
         return next;
       },
       { replace: false },
     );
+  };
+
+  const handleAiReviewStatusFilterChange = (
+    status: AdminPostModerationReviewStatusFilter,
+  ) => {
+    setAiReviewStatusFilter(status);
+  };
+
+  const handleAiReviewSeverityFilterChange = (
+    severity: 'ALL' | PostAiModerationSeverity,
+  ) => {
+    setAiReviewSeverityFilter(severity);
+  };
+
+  const handleAiReviewActionFilterChange = (
+    actionType: 'ALL' | PostModerationReviewActionType,
+  ) => {
+    setAiReviewActionFilter(actionType);
+  };
+
+  const handleAiReviewSearchChange = (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    setAiReviewSearchQuery(e.target.value);
+  };
+
+  const handleClearAiReviewSearch = () => {
+    setAiReviewSearchQuery('');
+  };
+
+  const handleAiReviewPageChange = (nextPage: number) => {
+    const totalPages = aiReviewsQuery.data?.meta.totalPages ?? 1;
+    if (nextPage < 1 || nextPage > totalPages) return;
+    setAiReviewPage(nextPage);
+  };
+
+  const handleRetryAiReviews = () => {
+    void aiReviewsQuery.refetch();
+  };
+
+  const handleRequestApproveAiReview = (
+    review: AdminPostModerationReviewItem,
+  ) => {
+    setApproveAiReviewTarget(review);
+  };
+
+  const handleCancelApproveAiReview = () => {
+    if (approveAiReviewMutation.isPending) return;
+    setApproveAiReviewTarget(null);
+  };
+
+  const handleConfirmApproveAiReview = async () => {
+    if (!approveAiReviewTarget || approveAiReviewMutation.isPending) return;
+    try {
+      const target = approveAiReviewTarget;
+      await approveAiReviewMutation.mutateAsync({ reviewId: target.id });
+      setApproveAiReviewTarget(null);
+      const successMsg =
+        target.actionType === 'UPDATE'
+          ? 'Đã duyệt và cập nhật bài viết thành công.'
+          : target.actionType === 'SHARE'
+            ? 'Đã duyệt và chia sẻ bài viết lên bảng tin.'
+            : 'Đã duyệt và đăng bài viết lên bảng tin.';
+      toast.success(successMsg);
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể duyệt bài viết lúc này, vui lòng thử lại.',
+      );
+    }
+  };
+
+  const handleOpenRejectAiReviewModal = (
+    review: AdminPostModerationReviewItem,
+  ) => {
+    setRejectAiReviewTarget(review);
+    setRejectAiReviewReason('');
+    setRejectAiReviewError(null);
+  };
+
+  const handleCloseRejectAiReviewModal = useCallback(() => {
+    if (rejectAiReviewMutation.isPending) return;
+    setRejectAiReviewTarget(null);
+    setRejectAiReviewReason('');
+    setRejectAiReviewError(null);
+  }, [rejectAiReviewMutation.isPending]);
+
+  const handleRejectAiReviewReasonChange = (
+    e: React.ChangeEvent<HTMLTextAreaElement>,
+  ) => {
+    setRejectAiReviewReason(e.target.value);
+    if (rejectAiReviewError) setRejectAiReviewError(null);
+  };
+
+  const handleSelectRejectAiReviewPreset = (preset: string) => {
+    setRejectAiReviewReason(preset);
+    if (rejectAiReviewError) setRejectAiReviewError(null);
+  };
+
+  const handleConfirmRejectAiReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectAiReviewTarget || rejectAiReviewMutation.isPending) return;
+
+    const parsed = rejectPostModerationReviewSchema.safeParse({
+      reason: rejectAiReviewReason,
+    });
+    if (!parsed.success) {
+      setRejectAiReviewError(
+        parsed.error.issues[0]?.message ?? 'Lý do từ chối chưa hợp lệ',
+      );
+      return;
+    }
+
+    try {
+      await rejectAiReviewMutation.mutateAsync({
+        reviewId: rejectAiReviewTarget.id,
+        reason: parsed.data.reason,
+      });
+      setRejectAiReviewTarget(null);
+      setRejectAiReviewReason('');
+      setRejectAiReviewError(null);
+      toast.success('Đã từ chối yêu cầu đăng bài viết và gửi thông báo tới tác giả.');
+    } catch (err) {
+      setRejectAiReviewError(
+        isApiError(err) ? err.message : 'Không thể từ chối yêu cầu lúc này.',
+      );
+    }
   };
 
   const handleAppealStatusFilterChange = (status: AdminPostAppealStatusFilter) => {
@@ -439,6 +634,8 @@ export function useAdminPostsController() {
       ]);
       if (activeMainTab === 'appeals') {
         await appealsQuery.refetch();
+      } else if (activeMainTab === 'ai-reviews') {
+        await aiReviewsQuery.refetch();
       }
       if (detailPostId) {
         await detailQuery.refetch();
@@ -743,6 +940,8 @@ export function useAdminPostsController() {
     setComposerContent('');
     setComposerMedia([]);
     setComposerError(null);
+    setAiModerationBlock(null);
+    setAiModerationNote('');
     setIsAiPanelOpen(false);
     setAiTopic('');
     setAiTone('PROFESSIONAL');
@@ -758,12 +957,19 @@ export function useAdminPostsController() {
   };
 
   const handleCloseCreateModal = useCallback(() => {
-    if (createPostMutation.isPending || uploadMediaMutation.isPending) return;
+    if (
+      createPostMutation.isPending ||
+      uploadMediaMutation.isPending ||
+      submitModerationReviewMutation.isPending
+    ) {
+      return;
+    }
     resetComposerState();
     setIsCreateModalOpen(false);
   }, [
     createPostMutation.isPending,
     uploadMediaMutation.isPending,
+    submitModerationReviewMutation.isPending,
     resetComposerState,
   ]);
 
@@ -773,6 +979,10 @@ export function useAdminPostsController() {
     setComposerContent(e.target.value);
     setAiPreviousContent(null);
     if (composerError) setComposerError(null);
+    if (aiModerationBlock) {
+      setAiModerationBlock(null);
+      setAiModerationNote('');
+    }
   };
 
   const handlePickComposerMedia = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -809,6 +1019,10 @@ export function useAdminPostsController() {
 
     setComposerMedia((prev) => [...prev, ...nextItems]);
     if (composerError) setComposerError(null);
+    if (aiModerationBlock) {
+      setAiModerationBlock(null);
+      setAiModerationNote('');
+    }
   };
 
   const handleRemoveComposerMedia = (index: number) => {
@@ -824,6 +1038,10 @@ export function useAdminPostsController() {
       }
       return prev.filter((_, idx) => idx !== index);
     });
+    if (aiModerationBlock) {
+      setAiModerationBlock(null);
+      setAiModerationNote('');
+    }
   };
 
   const handleToggleAiPanel = () => {
@@ -934,16 +1152,56 @@ export function useAdminPostsController() {
     setAiPreviousContent((prev) => (prev === null ? composerContent : prev));
     setComposerContent(target.content);
     if (composerError) setComposerError(null);
+    if (aiModerationBlock) {
+      setAiModerationBlock(null);
+      setAiModerationNote('');
+    }
   };
 
   const handleUndoAiApply = () => {
     if (aiPreviousContent === null) return;
     setComposerContent(aiPreviousContent);
     setAiPreviousContent(null);
+    if (aiModerationBlock) {
+      setAiModerationBlock(null);
+      setAiModerationNote('');
+    }
+  };
+
+  const handleDismissAiModerationBlock = () => {
+    setAiModerationBlock(null);
+    setAiModerationNote('');
+  };
+
+  const handleAiModerationNoteChange = (value: string) => {
+    setAiModerationNote(value);
+  };
+
+  const handleSubmitBlockedPostToAdmin = async () => {
+    if (!aiModerationBlock) return;
+    try {
+      await submitModerationReviewMutation.mutateAsync({
+        reviewToken: aiModerationBlock.reviewToken,
+        authorNote: aiModerationNote.trim() || undefined,
+      });
+      resetComposerState();
+      setIsCreateModalOpen(false);
+      toast.success('Đã gửi bài viết vào hàng chờ kiểm duyệt AI.');
+    } catch (err) {
+      const msg = isApiError(err)
+        ? err.message
+        : err instanceof Error && err.message
+          ? err.message
+          : 'Không thể gửi bài viết vào hàng chờ duyệt lúc này.';
+      setComposerError(msg);
+    }
   };
 
   const handleSubmitAdminPost = async (e: React.FormEvent) => {
     e.preventDefault();
+    setComposerError(null);
+    setAiModerationBlock(null);
+
     const validation = createPostSchema.safeParse({
       content: composerContent,
       visibility: 'PUBLIC',
@@ -981,6 +1239,20 @@ export function useAdminPostsController() {
         },
       );
 
+      if (filesToUpload.length > 0) {
+        validation.data.media.forEach((item, idx) => {
+          if (pendingFiles[idx]) {
+            if (item.url.startsWith('blob:')) {
+              URL.revokeObjectURL(item.url);
+            }
+            if (item.id) {
+              composerFilesRef.current.delete(item.id);
+            }
+          }
+        });
+        setComposerMedia(finalMedia);
+      }
+
       await createPostMutation.mutateAsync({
         content: validation.data.content,
         visibility: validation.data.visibility,
@@ -991,6 +1263,14 @@ export function useAdminPostsController() {
       setIsCreateModalOpen(false);
       toast.success('Đã xuất bản bài viết từ Ban Quản Trị.');
     } catch (err) {
+      const blockDetails = parseAiModerationBlockError(err);
+      if (blockDetails) {
+        setAiModerationBlock(blockDetails);
+        setAiModerationNote('');
+        setComposerError(null);
+        return;
+      }
+
       const msg = isApiError(err)
         ? err.message
         : err instanceof Error && err.message
@@ -1027,6 +1307,16 @@ export function useAdminPostsController() {
     appealHistoryQuery.data?.pages[0]?.meta.totalItems ??
     appealHistoryTarget?.totalAppealsCount ??
     appealHistoryItems.length;
+
+  const aiReviews = aiReviewsQuery.data?.items ?? [];
+  const aiReviewsPaginationMeta = aiReviewsQuery.data?.meta ?? {
+    page: aiReviewPage,
+    limit: ADMIN_POSTS_PAGE_SIZE,
+    totalItems: aiReviews.length,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false,
+  };
 
   return {
     // Main Tab
@@ -1068,6 +1358,23 @@ export function useAdminPostsController() {
     isFetchingNextAppealHistory: appealHistoryQuery.isFetchingNextPage,
     isFetchNextAppealHistoryError: appealHistoryQuery.isFetchNextPageError,
 
+    // AI Reviews Tab Data
+    aiReviews,
+    aiReviewsPaginationMeta,
+    isAiReviewsLoading: aiReviewsQuery.isLoading,
+    isAiReviewsFetching: aiReviewsQuery.isFetching,
+    isAiReviewsError: aiReviewsQuery.isError,
+    aiReviewStatusFilter,
+    aiReviewSeverityFilter,
+    aiReviewActionFilter,
+    aiReviewSearchQuery,
+    approveAiReviewTarget,
+    isApprovingAiReview: approveAiReviewMutation.isPending,
+    rejectAiReviewTarget,
+    rejectAiReviewReason,
+    rejectAiReviewError,
+    isRejectingAiReview: rejectAiReviewMutation.isPending,
+
     // Filters
     searchQuery,
     debouncedSearch,
@@ -1108,8 +1415,11 @@ export function useAdminPostsController() {
     composerContent,
     composerMedia,
     composerError,
+    aiModerationBlock,
+    aiModerationNote,
     isPublishingPost:
       createPostMutation.isPending || uploadMediaMutation.isPending,
+    isSubmittingAiReview: submitModerationReviewMutation.isPending,
     isAiPanelOpen,
     aiTopic,
     aiTone,
@@ -1145,6 +1455,21 @@ export function useAdminPostsController() {
     handleCloseAppealHistoryModal,
     handleRetryAppealHistory,
     handleLoadMoreAppealHistory,
+    handleAiReviewStatusFilterChange,
+    handleAiReviewSeverityFilterChange,
+    handleAiReviewActionFilterChange,
+    handleAiReviewSearchChange,
+    handleClearAiReviewSearch,
+    handleAiReviewPageChange,
+    handleRetryAiReviews,
+    handleRequestApproveAiReview,
+    handleCancelApproveAiReview,
+    handleConfirmApproveAiReview,
+    handleOpenRejectAiReviewModal,
+    handleCloseRejectAiReviewModal,
+    handleRejectAiReviewReasonChange,
+    handleSelectRejectAiReviewPreset,
+    handleConfirmRejectAiReview,
     handleRefreshAll,
     handleRetryLoad,
     handleOpenDetail,
@@ -1180,6 +1505,9 @@ export function useAdminPostsController() {
     handleRequestAiSuggestions,
     handleApplyAiSuggestion,
     handleUndoAiApply,
+    handleDismissAiModerationBlock,
+    handleAiModerationNoteChange,
+    handleSubmitBlockedPostToAdmin,
     handleSubmitAdminPost,
   };
 }

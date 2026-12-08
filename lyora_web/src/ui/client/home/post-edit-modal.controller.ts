@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, toast } from '@/core';
 import {
+  parseAiModerationBlockError,
   updatePostSchema,
   updateSharedPostSchema,
+  useSubmitPostModerationReviewMutation,
   useUpdatePostMutation,
   useUploadPostMediaMutation,
   type Post,
+  type PostAiModerationBlockDetails,
   type PostMediaItem,
   type PostMediaType,
   type PostVisibility,
@@ -73,12 +76,16 @@ export function usePostEditModalController({
 }: UsePostEditModalControllerOptions) {
   const uploadMediaMutation = useUploadPostMediaMutation();
   const updatePostMutation = useUpdatePostMutation();
+  const submitModerationReviewMutation = useSubmitPostModerationReviewMutation();
 
   const [content, setContent] = useState('');
   const [visibility, setVisibility] = useState<PostVisibility>('PUBLIC');
   const [media, setMedia] = useState<PostMediaItem[]>([]);
   const [taggedUsers, setTaggedUsers] = useState<ComposerTaggedUser[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [aiModerationBlock, setAiModerationBlock] =
+    useState<PostAiModerationBlockDetails | null>(null);
+  const [authorNote, setAuthorNote] = useState('');
   const [isDraggingMedia, setIsDraggingMedia] = useState(false);
   const [isMentionPickerOpen, setIsMentionPickerOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
@@ -106,6 +113,11 @@ export function usePostEditModalController({
     return files;
   }, [media]);
 
+  const clearAiBlock = useCallback(() => {
+    setAiModerationBlock(null);
+    setAuthorNote('');
+  }, []);
+
   const { resetAiAssistant, clearAiUndo, ...aiAssistant } = usePostAiAssistant({
     composerContent: content,
     composerVisibility: visibility,
@@ -113,7 +125,10 @@ export function usePostEditModalController({
     composerTaggedUsers: taggedUsers,
     getComposerMediaFiles: getEditMediaFiles,
     setComposerContent: setContent,
-    onClearComposerError: () => setError(null),
+    onClearComposerError: () => {
+      setError(null);
+      clearAiBlock();
+    },
   });
 
   const resetAiRef = useRef(resetAiAssistant);
@@ -164,6 +179,7 @@ export function usePostEditModalController({
     setIsMentionPickerOpen(false);
     setIsPreviewOpen(false);
     setError(null);
+    clearAiBlock();
     resetAiRef.current();
 
     if (!post) {
@@ -194,12 +210,15 @@ export function usePostEditModalController({
   }, [revokeLocalResources]);
 
   const isUpdatingPost =
-    updatePostMutation.isPending || uploadMediaMutation.isPending;
+    updatePostMutation.isPending ||
+    uploadMediaMutation.isPending ||
+    submitModerationReviewMutation.isPending;
 
   const handleRequestClose = () => {
     if (isUpdatingPost) return;
     cancelAudioRecording();
     revokeLocalResources();
+    clearAiBlock();
     resetAiAssistant();
     onClose();
   };
@@ -208,10 +227,12 @@ export function usePostEditModalController({
     setContent(e.target.value);
     clearAiUndo();
     if (error) setError(null);
+    if (aiModerationBlock) clearAiBlock();
   };
 
   const handleVisibilityChange = (nextVisibility: PostVisibility) => {
     setVisibility(nextVisibility);
+    if (aiModerationBlock) clearAiBlock();
   };
 
   const addLocalMediaFiles = useCallback(
@@ -265,8 +286,9 @@ export function usePostEditModalController({
 
       setMedia((prev) => [...prev, ...addedItems]);
       setError(null);
+      clearAiBlock();
     },
-    [media.length],
+    [media.length, clearAiBlock],
   );
 
   const handlePickLocalMedia = (
@@ -325,6 +347,7 @@ export function usePostEditModalController({
       }
       return prev.filter((_, idx) => idx !== index);
     });
+    if (aiModerationBlock) clearAiBlock();
   };
 
   const startAudioRecording = async () => {
@@ -394,6 +417,7 @@ export function usePostEditModalController({
           },
         ]);
         setError(null);
+        clearAiBlock();
       };
 
       recorder.start();
@@ -419,15 +443,18 @@ export function usePostEditModalController({
     const isTagged = taggedUsers.some((user) => user.id === friend.id);
     if (isTagged) {
       setTaggedUsers((prev) => prev.filter((user) => user.id !== friend.id));
+      if (aiModerationBlock) clearAiBlock();
       return;
     }
     setTaggedUsers((prev) => [...prev, { id: friend.id, fullName: friend.fullName }]);
     setContent((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}@${friend.fullName} `);
     clearAiUndo();
+    if (aiModerationBlock) clearAiBlock();
   };
 
   const handleRemoveTaggedUser = (userId: string) => {
     setTaggedUsers((prev) => prev.filter((user) => user.id !== userId));
+    if (aiModerationBlock) clearAiBlock();
   };
 
   const handleTogglePreview = () => {
@@ -469,6 +496,13 @@ export function usePostEditModalController({
       const finalMedia: PostMediaItem[] = validation.data.media.map((item, idx) => {
         if (!pendingFiles[idx]) return item;
         const uploaded = uploadedMedia[uploadCursor++];
+        if (item.url.startsWith('blob:')) {
+          URL.revokeObjectURL(item.url);
+          createdBlobUrlsRef.current.delete(item.url);
+        }
+        if (item.id) {
+          pendingFilesRef.current.delete(item.id);
+        }
         return {
           ...uploaded,
           alt: item.alt ?? uploaded.alt,
@@ -476,6 +510,11 @@ export function usePostEditModalController({
         };
       });
 
+      if (filesToUpload.length > 0) {
+        setMedia(finalMedia);
+      }
+
+      clearAiBlock();
       await updatePostMutation.mutateAsync({
         postId: post.id,
         content: validation.data.content,
@@ -492,11 +531,44 @@ export function usePostEditModalController({
       toast.success('Đã cập nhật bài viết thành công!');
       onClose();
     } catch (err) {
+      const blocked = parseAiModerationBlockError(err);
+      if (blocked) {
+        setError(null);
+        setAiModerationBlock(blocked);
+        return;
+      }
       const message = isApiError(err)
         ? err.message
         : err instanceof Error && err.message
           ? err.message
           : 'Không thể cập nhật bài viết lúc này.';
+      toast.error(message);
+    }
+  };
+
+  const handleSubmitAiReview = async () => {
+    if (!aiModerationBlock || submitModerationReviewMutation.isPending) {
+      return;
+    }
+
+    try {
+      await submitModerationReviewMutation.mutateAsync({
+        reviewToken: aiModerationBlock.reviewToken,
+        authorNote: authorNote.trim() || undefined,
+      });
+      revokeLocalResources();
+      clearAiBlock();
+      resetAiAssistant();
+      toast.success(
+        'Đã gửi bản chỉnh sửa bài viết cho quản trị viên kiểm duyệt. Bạn sẽ nhận được thông báo ngay khi có kết quả.',
+      );
+      onClose();
+    } catch (err) {
+      const message = isApiError(err)
+        ? err.message
+        : err instanceof Error && err.message
+          ? err.message
+          : 'Không thể gửi yêu cầu kiểm duyệt lúc này.';
       toast.error(message);
     }
   };
@@ -512,6 +584,9 @@ export function usePostEditModalController({
     media,
     taggedUsers,
     error,
+    aiModerationBlock,
+    authorNote,
+    isSubmittingAiReview: submitModerationReviewMutation.isPending,
     isDraggingMedia,
     isMentionPickerOpen,
     isPreviewOpen,
@@ -521,6 +596,9 @@ export function usePostEditModalController({
     ...aiAssistant,
     handleRequestClose,
     handleContentChange,
+    handleAuthorNoteChange: setAuthorNote,
+    handleDismissAiBlock: clearAiBlock,
+    handleSubmitAiReview,
     handleVisibilityChange,
     handlePickLocalMedia,
     handleDragEnter,

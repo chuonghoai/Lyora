@@ -10,6 +10,7 @@ import {
   resolveEffectiveSharedPost,
 } from '@/ui/admin/components/AdminSharedPostCard';
 import {
+  adminPostStatisticsSchema,
   applyOptimisticCommentReactionToCache,
   applyOptimisticPostReactionToCache,
   applyOptimisticReaction,
@@ -20,15 +21,20 @@ import {
   createPostSchema,
   getTopReactions,
   hidePostModerationSchema,
+  parseAiModerationBlockError,
   postKeys,
   PostService,
+  prependPostToCachedPages,
   rejectPostAppealSchema,
+  rejectPostModerationReviewSchema,
   restoreReactionCacheSnapshot,
   sharePostFeedSchema,
+  submitPostModerationReviewSchema,
   suggestPostContentSchema,
   updatePostSchema,
   updateSharedPostSchema,
   type AdminPostDetail,
+  type AdminPostModerationReviewItem,
   type AdminPostStatistics,
   type IPostRepository,
   type PaginatedPostCommentsResult,
@@ -193,6 +199,10 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       getAdminPostAppealsHistory: vi.fn(),
       restoreAdminPostAppeal: vi.fn(),
       rejectAdminPostAppeal: vi.fn(),
+      submitModerationReview: vi.fn(),
+      getAdminModerationReviews: vi.fn(),
+      approveAdminModerationReview: vi.fn(),
+      rejectAdminModerationReview: vi.fn(),
     };
 
     const service = new PostService(mockRepo);
@@ -243,6 +253,10 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       getAdminPostAppealsHistory: vi.fn().mockRejectedValue(notFoundError),
       restoreAdminPostAppeal: vi.fn().mockRejectedValue(notFoundError),
       rejectAdminPostAppeal: vi.fn().mockRejectedValue(notFoundError),
+      submitModerationReview: vi.fn().mockRejectedValue(notFoundError),
+      getAdminModerationReviews: vi.fn().mockRejectedValue(notFoundError),
+      approveAdminModerationReview: vi.fn().mockRejectedValue(notFoundError),
+      rejectAdminModerationReview: vi.fn().mockRejectedValue(notFoundError),
     };
 
     const service = new PostService(mockRepo);
@@ -319,6 +333,10 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       getAdminPostAppealsHistory: vi.fn(),
       restoreAdminPostAppeal: vi.fn(),
       rejectAdminPostAppeal: vi.fn(),
+      submitModerationReview: vi.fn(),
+      getAdminModerationReviews: vi.fn(),
+      approveAdminModerationReview: vi.fn(),
+      rejectAdminModerationReview: vi.fn(),
     };
 
     const service = new PostService(mockRepo);
@@ -551,6 +569,7 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       activePosts: 10,
       hiddenPosts: 2,
       pendingAppealsCount: 1,
+      pendingAiReviewsCount: 3,
       postsToday: 3,
       postsThisMonth: 9,
       withMediaCount: 5,
@@ -1211,5 +1230,276 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
     expect(formatAdminPostSummary(orphanedShare)).toBe(
       'Chia sẻ bài viết gốc (hiện không khả dụng)',
     );
+  });
+
+  it('parses AI moderation block errors, validates review schemas, and supports Admin AI moderation queue service calls', async () => {
+    const validToken = '11111111-1111-4111-8111-111111111111';
+    const blockError: ApiError = {
+      statusCode: 422,
+      message: 'Bài viết chưa thể đăng do phát hiện dấu hiệu vi phạm tiêu chuẩn cộng đồng.',
+      error: 'Unprocessable Entity',
+      code: 'POST_AI_MODERATION_BLOCKED',
+      details: {
+        reviewToken: validToken,
+        expiresInSeconds: 1800,
+        actionType: 'CREATE',
+        targetPostId: null,
+        severity: 'HIGH',
+        categories: ['HARASSMENT', 'HATE_SPEECH'],
+        summary: 'Phát hiện ngôn từ xúc phạm cá nhân',
+        explanation: 'Nội dung chứa từ ngữ công kích trực tiếp người khác.',
+        isTechnicalFallback: false,
+      },
+    };
+
+    const parsedBlock = parseAiModerationBlockError(blockError);
+    expect(parsedBlock).not.toBeNull();
+    expect(parsedBlock?.reviewToken).toBe(validToken);
+    expect(parsedBlock?.actionType).toBe('CREATE');
+
+    expect(
+      parseAiModerationBlockError({
+        statusCode: 422,
+        message: 'Lỗi khác',
+        error: 'BadRequest',
+      }),
+    ).toBeNull();
+
+    expect(
+      submitPostModerationReviewSchema.safeParse({ reviewToken: 'not-a-uuid' }).success,
+    ).toBe(false);
+    expect(
+      submitPostModerationReviewSchema.safeParse({
+        reviewToken: validToken,
+        authorNote: '  Xin vui lòng xem xét lại ngữ cảnh  ',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      rejectPostModerationReviewSchema.safeParse({ reason: 'abc' }).success,
+    ).toBe(false);
+    expect(
+      rejectPostModerationReviewSchema.safeParse({
+        reason: 'Nội dung quảng cáo trái phép chưa phù hợp cộng đồng',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      adminPostStatisticsSchema.safeParse({
+        totalPosts: 10,
+        activePosts: 8,
+        hiddenPosts: 2,
+        pendingAppealsCount: 1,
+        postsToday: 2,
+        postsThisMonth: 5,
+        withMediaCount: 4,
+        adminPostsCount: 1,
+        visibilityBreakdown: { PUBLIC: 7, FRIENDS: 2, PRIVATE: 1 },
+      }),
+    ).toMatchObject({ success: true, data: { pendingAiReviewsCount: 0 } });
+
+    expect(postKeys.adminModerationReviewsRoot()).toEqual([
+      'posts',
+      'admin',
+      'moderation-reviews',
+    ]);
+    expect(
+      postKeys.adminModerationReviews({ page: 1, status: 'PENDING', actionType: 'SHARE' }),
+    ).toEqual([
+      'posts',
+      'admin',
+      'moderation-reviews',
+      { page: 1, status: 'PENDING', actionType: 'SHARE' },
+    ]);
+
+    const mockReviewItem: AdminPostModerationReviewItem = {
+      id: 'rev-1',
+      actionType: 'UPDATE',
+      targetPostId: 'post-orig-1',
+      targetPostPreview: {
+        id: 'post-orig-1',
+        content: 'Bài viết cũ',
+        visibility: 'PUBLIC',
+        authorName: 'Nguyễn Minh Anh',
+        mediaCount: 0,
+      },
+      publishedPostId: null,
+      author: {
+        id: 'user-1',
+        fullName: 'Nguyễn Minh Anh',
+        email: 'minhanh@lyora.vn',
+        avatarUrl: null,
+        role: 'CLIENT',
+      },
+      content: 'Nội dung đã sửa',
+      visibility: 'PUBLIC',
+      media: [],
+      taggedUserIds: [],
+      taggedUsers: [],
+      authorNote: 'Nhờ Admin kiểm tra giúp',
+      aiSeverity: 'MEDIUM',
+      aiCategories: ['AI_UNAVAILABLE'],
+      aiSummary: 'Hệ thống kiểm duyệt AI đang tạm bận',
+      aiExplanation: 'Cần quản trị viên duyệt thủ công.',
+      aiModel: null,
+      isTechnicalFallback: true,
+      status: 'PENDING',
+      reviewedBy: null,
+      reviewedAt: null,
+      adminNote: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const repoMock = {
+      submitModerationReview: vi.fn().mockResolvedValue({
+        success: true,
+        data: {
+          id: 'rev-1',
+          status: 'PENDING',
+          actionType: 'CREATE',
+          createdAt: mockReviewItem.createdAt,
+        },
+      }),
+      getAdminModerationReviews: vi.fn().mockResolvedValue({
+        success: true,
+        data: [mockReviewItem],
+        meta: {
+          page: 1,
+          limit: 10,
+          totalItems: 1,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      }),
+      approveAdminModerationReview: vi.fn().mockResolvedValue({
+        success: true,
+        data: {
+          review: { ...mockReviewItem, status: 'APPROVED', publishedPostId: 'post-orig-1' },
+          publishedPostId: 'post-orig-1',
+        },
+      }),
+      rejectAdminModerationReview: vi.fn().mockResolvedValue({
+        success: true,
+        data: { ...mockReviewItem, status: 'REJECTED', adminNote: 'Không đạt chuẩn' },
+      }),
+    } as unknown as IPostRepository;
+
+    const service = new PostService(repoMock);
+    const submitRes = await service.submitModerationReview({
+      reviewToken: validToken,
+      authorNote: '  Ghi chú hợp lệ  ',
+    });
+    expect(submitRes.id).toBe('rev-1');
+    expect(repoMock.submitModerationReview).toHaveBeenCalledWith({
+      reviewToken: validToken,
+      authorNote: 'Ghi chú hợp lệ',
+    });
+
+    const listRes = await service.getAdminModerationReviews({
+      page: 1,
+      limit: 10,
+      status: 'PENDING',
+      actionType: 'UPDATE',
+    });
+    expect(listRes.items).toHaveLength(1);
+    expect(listRes.items[0]?.actionType).toBe('UPDATE');
+
+    const approveRes = await service.approveModerationReviewAsAdmin('rev-1', ' Hợp lệ ');
+    expect(approveRes.publishedPostId).toBe('post-orig-1');
+    expect(repoMock.approveAdminModerationReview).toHaveBeenCalledWith('rev-1', 'Hợp lệ');
+
+    const rejectRes = await service.rejectModerationReviewAsAdmin(
+      'rev-1',
+      '  Vi phạm tiêu chuẩn cộng đồng  ',
+    );
+    expect(rejectRes.status).toBe('REJECTED');
+    expect(repoMock.rejectAdminModerationReview).toHaveBeenCalledWith(
+      'rev-1',
+      'Vi phạm tiêu chuẩn cộng đồng',
+    );
+  });
+
+  it('prependPostToCachedPages chèn bài viết mới ngay vào đầu feed phù hợp và bỏ qua danh sách không khớp bộ lọc', () => {
+    const queryClient = new QueryClient();
+    const baseMeta = {
+      page: 1,
+      limit: 5,
+      totalItems: 1,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPrevPage: false,
+    };
+
+    const makeListData = (items: Post[]): InfiniteData<PaginatedPostsResult> => ({
+      pages: [{ items, meta: { ...baseMeta, totalItems: items.length } }],
+      pageParams: [1],
+    });
+
+    const keyAll = postKeys.list({ filter: 'all', limit: 5 });
+    const keyOwn = postKeys.list({ filter: 'all', authorId: MOCK_POST.author.id, limit: 5 });
+    const keySearch = postKeys.list({ filter: 'all', search: 'tìm kiếm', limit: 5 });
+    const keyPrivate = postKeys.list({ filter: 'all', visibility: 'PRIVATE', limit: 5 });
+    const keyOtherAuthor = postKeys.list({ filter: 'all', authorId: 'other-user', limit: 5 });
+    const keyVideo = postKeys.list({ filter: 'all', mediaType: 'VIDEO', limit: 5 });
+    const keyFriends = postKeys.list({ filter: 'friends', limit: 5 });
+
+    queryClient.setQueryData(keyAll, makeListData([MOCK_POST]));
+    queryClient.setQueryData(keyOwn, makeListData([MOCK_POST]));
+    queryClient.setQueryData(keySearch, makeListData([MOCK_POST]));
+    queryClient.setQueryData(keyPrivate, makeListData([]));
+    queryClient.setQueryData(keyOtherAuthor, makeListData([]));
+    queryClient.setQueryData(keyVideo, makeListData([]));
+    queryClient.setQueryData(keyFriends, makeListData([]));
+
+    const newPost: Post = {
+      ...MOCK_POST,
+      id: 'new-post-1',
+      content: 'Bài viết mới vừa đăng',
+      visibility: 'PUBLIC',
+      media: [],
+    };
+
+    prependPostToCachedPages(queryClient, newPost);
+    // Gọi lần 2 phải chống trùng lặp
+    prependPostToCachedPages(queryClient, newPost);
+
+    expect(queryClient.getQueryData<Post>(postKeys.detail(newPost.id))?.id).toBe(
+      newPost.id,
+    );
+    const updatedAll = queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(keyAll);
+    expect(updatedAll?.pages[0]?.items.map((p) => p.id)).toEqual([
+      newPost.id,
+      MOCK_POST.id,
+    ]);
+    expect(updatedAll?.pages[0]?.meta.totalItems).toBe(2);
+
+    const updatedOwn = queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(keyOwn);
+    expect(updatedOwn?.pages[0]?.items.map((p) => p.id)).toEqual([
+      newPost.id,
+      MOCK_POST.id,
+    ]);
+
+    expect(
+      queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(keySearch)?.pages[0]
+        ?.items,
+    ).toHaveLength(1);
+    expect(
+      queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(keyPrivate)?.pages[0]
+        ?.items,
+    ).toHaveLength(0);
+    expect(
+      queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(keyOtherAuthor)
+        ?.pages[0]?.items,
+    ).toHaveLength(0);
+    expect(
+      queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(keyVideo)?.pages[0]
+        ?.items,
+    ).toHaveLength(0);
+    expect(
+      queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(keyFriends)?.pages[0]
+        ?.items,
+    ).toHaveLength(0);
   });
 });

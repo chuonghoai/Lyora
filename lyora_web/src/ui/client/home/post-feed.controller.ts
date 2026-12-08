@@ -9,6 +9,7 @@ import {
 import {
   createCommentSchema,
   createPostSchema,
+  parseAiModerationBlockError,
   useBookmarkPostMutation,
   useCommentReactionsQuery,
   useCreateCommentMutation,
@@ -20,9 +21,11 @@ import {
   usePostSharesQuery,
   useReactCommentMutation,
   useSharePostMutation,
+  useSubmitPostModerationReviewMutation,
   useUnhidePostMutation,
   useUploadPostMediaMutation,
   type Post,
+  type PostAiModerationBlockDetails,
   type PostComment,
   type PostMediaItem,
   type PostMediaType,
@@ -129,6 +132,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   );
 
   const createPostMutation = useCreatePostMutation();
+  const submitModerationReviewMutation = useSubmitPostModerationReviewMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
   const reactCommentMutation = useReactCommentMutation();
   const debouncedReaction = useDebouncedPostReaction();
@@ -144,6 +148,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const [composerVisibility, setComposerVisibility] = useState<PostVisibility>('PUBLIC');
   const [composerMedia, setComposerMedia] = useState<PostMediaItem[]>([]);
   const [composerError, setComposerError] = useState<string | null>(null);
+  const [composerAiModerationBlock, setComposerAiModerationBlock] =
+    useState<PostAiModerationBlockDetails | null>(null);
+  const [composerAuthorNote, setComposerAuthorNote] = useState('');
   const [isDraggingComposerMedia, setIsDraggingComposerMedia] = useState(false);
   const composerDragDepthRef = useRef(0);
   const composerPendingFilesRef = useRef<Map<string, File>>(new Map());
@@ -168,6 +175,11 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     return files;
   }, [composerMedia]);
 
+  const clearComposerAiBlock = useCallback(() => {
+    setComposerAiModerationBlock(null);
+    setComposerAuthorNote('');
+  }, []);
+
   const { clearAiUndo, resetAiAssistant, ...aiAssistant } = usePostAiAssistant({
     composerContent,
     composerVisibility,
@@ -175,7 +187,10 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     composerTaggedUsers,
     getComposerMediaFiles,
     setComposerContent,
-    onClearComposerError: () => setComposerError(null),
+    onClearComposerError: () => {
+      setComposerError(null);
+      clearComposerAiBlock();
+    },
   });
 
   // Voice recording state
@@ -392,6 +407,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     setIsDraggingComposerMedia(false);
     setIsComposerExpanded(false);
     setComposerError(null);
+    clearComposerAiBlock();
     resetAiAssistant();
   };
 
@@ -399,10 +415,12 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     setComposerContent(e.target.value);
     clearAiUndo();
     if (composerError) setComposerError(null);
+    if (composerAiModerationBlock) clearComposerAiBlock();
   };
 
   const handleComposerVisibilityChange = (visibility: PostVisibility) => {
     setComposerVisibility(visibility);
+    if (composerAiModerationBlock) clearComposerAiBlock();
   };
 
   const handleCycleComposerVisibility = () => {
@@ -463,8 +481,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       setIsComposerExpanded(true);
       setComposerMedia((prev) => [...prev, ...addedItems]);
       setComposerError(null);
+      clearComposerAiBlock();
     },
-    [composerMedia.length],
+    [composerMedia.length, clearComposerAiBlock],
   );
 
   const handlePickLocalMedia = (
@@ -522,6 +541,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       }
       return prev.filter((_, idx) => idx !== index);
     });
+    if (composerAiModerationBlock) clearComposerAiBlock();
   };
 
   // Audio recording
@@ -621,6 +641,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
           },
         ]);
         setComposerError(null);
+        clearComposerAiBlock();
       };
 
       recorder.start();
@@ -660,15 +681,18 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     const isTagged = composerTaggedUsers.some((user) => user.id === friend.id);
     if (isTagged) {
       setComposerTaggedUsers((prev) => prev.filter((user) => user.id !== friend.id));
+      if (composerAiModerationBlock) clearComposerAiBlock();
       return;
     }
     setComposerTaggedUsers((prev) => [...prev, { id: friend.id, fullName: friend.fullName }]);
     setComposerContent((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}@${friend.fullName} `);
     clearAiUndo();
+    if (composerAiModerationBlock) clearComposerAiBlock();
   };
 
   const handleRemoveTaggedUser = (userId: string) => {
     setComposerTaggedUsers((prev) => prev.filter((user) => user.id !== userId));
+    if (composerAiModerationBlock) clearComposerAiBlock();
   };
 
   const handleToggleComposerPreview = () => {
@@ -738,6 +762,13 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       const finalMedia: PostMediaItem[] = validation.data.media.map((item, idx) => {
         if (!pendingFiles[idx]) return item;
         const uploaded = uploadedMedia[uploadCursor++];
+        if (item.url.startsWith('blob:')) {
+          URL.revokeObjectURL(item.url);
+          createdBlobUrlsRef.current.delete(item.url);
+        }
+        if (item.id) {
+          composerPendingFilesRef.current.delete(item.id);
+        }
         return {
           ...uploaded,
           alt: item.alt ?? uploaded.alt,
@@ -745,6 +776,11 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
         };
       });
 
+      if (filesToUpload.length > 0) {
+        setComposerMedia(finalMedia);
+      }
+
+      setComposerAiModerationBlock(null);
       await createPostMutation.mutateAsync({
         content: validation.data.content,
         visibility: validation.data.visibility,
@@ -752,6 +788,49 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
         taggedUserIds: composerTaggedUsers
           .map((user) => user.id)
           .filter((id) => UUID_V4_PATTERN.test(id)),
+      });
+
+      composerPendingFilesRef.current.clear();
+      localStorageService.removeItem(draftStorageKey);
+      setHasSavedDraft(false);
+      composerDragDepthRef.current = 0;
+      setIsDraggingComposerMedia(false);
+      setComposerContent('');
+      setComposerMedia([]);
+      setComposerTaggedUsers([]);
+      setIsMentionPickerOpen(false);
+      setIsComposerPreviewOpen(false);
+      setComposerError(null);
+      clearComposerAiBlock();
+      resetAiAssistant();
+      setIsComposerExpanded(false);
+
+      toast.success('Đăng bài viết thành công!');
+    } catch (err) {
+      const blocked = parseAiModerationBlockError(err);
+      if (blocked) {
+        setComposerError(null);
+        setComposerAiModerationBlock(blocked);
+        return;
+      }
+      const message = isApiError(err)
+        ? err.message
+        : err instanceof Error && err.message
+          ? err.message
+          : 'Không thể đăng bài viết lúc này.';
+      toast.error(message);
+    }
+  };
+
+  const handleSubmitComposerAiReview = async () => {
+    if (!composerAiModerationBlock || submitModerationReviewMutation.isPending) {
+      return;
+    }
+
+    try {
+      await submitModerationReviewMutation.mutateAsync({
+        reviewToken: composerAiModerationBlock.reviewToken,
+        authorNote: composerAuthorNote.trim() || undefined,
       });
 
       composerMedia.forEach((item) => {
@@ -768,16 +847,19 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       setIsMentionPickerOpen(false);
       setIsComposerPreviewOpen(false);
       setComposerError(null);
+      clearComposerAiBlock();
       resetAiAssistant();
       setIsComposerExpanded(false);
 
-      toast.success('Đăng bài viết thành công!');
+      toast.success(
+        'Đã gửi bài viết cho quản trị viên kiểm duyệt. Bạn sẽ nhận được thông báo ngay khi có kết quả.',
+      );
     } catch (err) {
       const message = isApiError(err)
         ? err.message
         : err instanceof Error && err.message
           ? err.message
-          : 'Không thể đăng bài viết lúc này.';
+          : 'Không thể gửi bài viết cho quản trị viên lúc này.';
       toast.error(message);
     }
   };
@@ -878,6 +960,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       setShareTargetPostId(null);
       toast.success('Đã chia sẻ bài viết lên bảng tin cá nhân!');
     } catch (err) {
+      if (parseAiModerationBlockError(err)) {
+        throw err;
+      }
       const message = isApiError(err) ? err.message : 'Không thể chia sẻ bài viết lúc này.';
       toast.error(message);
     }
@@ -1211,6 +1296,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     composerVisibility,
     composerMedia,
     composerError,
+    composerAiModerationBlock,
+    composerAuthorNote,
+    isSubmittingComposerAiReview: submitModerationReviewMutation.isPending,
     isDraggingComposerMedia,
     isCreatingPost: createPostMutation.isPending || uploadMediaMutation.isPending,
     composerTaggedUsers,
@@ -1256,6 +1344,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     handleExpandComposer,
     handleCollapseComposer,
     handleComposerContentChange,
+    handleComposerAuthorNoteChange: setComposerAuthorNote,
+    handleDismissComposerAiBlock: clearComposerAiBlock,
+    handleSubmitComposerAiReview,
     handleComposerVisibilityChange,
     handleCycleComposerVisibility,
     handlePickLocalMedia,

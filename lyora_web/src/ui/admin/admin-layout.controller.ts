@@ -215,6 +215,9 @@ export function useAdminLayoutController() {
         }
         void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
         void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
+        void queryClient.invalidateQueries({
+          queryKey: postKeys.adminModerationReviewsRoot(),
+        });
         void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
         void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
         void queryClient.invalidateQueries({ queryKey: supportKeys.all });

@@ -42,6 +42,18 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Từ chối khiếu nại",
     searchKeywords: "tu choi khieu nai post appeal rejected reject",
   },
+  POST_AI_REVIEW_SUBMITTED: {
+    labelVi: "Bài viết chờ duyệt AI",
+    searchKeywords: "bai viet ai chan cho duyet thu cong kiem duyet admin ai review submitted pending",
+  },
+  POST_AI_REVIEW_APPROVED: {
+    labelVi: "Bài viết đã được duyệt",
+    searchKeywords: "bai viet da duoc admin duyet dang bai ai review approved published",
+  },
+  POST_AI_REVIEW_REJECTED: {
+    labelVi: "Từ chối đăng bài viết",
+    searchKeywords: "bai viet khong duoc duyet tu choi dang ai review rejected denied",
+  },
   POST_VIOLATION_FLAGGED: {
     labelVi: "Vi phạm bài viết",
     searchKeywords: "canh bao vi pham bai viet bao cao post violation flagged report",
@@ -216,6 +228,13 @@ export function resolveAdminNotificationRoute(
           destinationLabel: "Khiếu nại bài viết",
         };
       }
+      if (parsedUrl.searchParams.get("tab") === "ai-reviews") {
+        return {
+          targetPath: rawPath,
+          isSystemFixed: false,
+          destinationLabel: "Chờ duyệt AI",
+        };
+      }
       return {
         targetPath: rawPath,
         isSystemFixed: false,
@@ -295,6 +314,14 @@ export function resolveAdminNotificationRoute(
         destinationLabel: "Chi tiết bài viết",
       };
     }
+  }
+
+  if (notification.type === "POST_AI_REVIEW_SUBMITTED") {
+    return {
+      targetPath: "/admin/posts?tab=ai-reviews",
+      isSystemFixed: false,
+      destinationLabel: "Chờ duyệt AI",
+    };
   }
 
   if (

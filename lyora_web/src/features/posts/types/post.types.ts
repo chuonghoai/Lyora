@@ -276,6 +276,7 @@ export interface AdminPostStatistics {
   activePosts: number;
   hiddenPosts: number;
   pendingAppealsCount: number;
+  pendingAiReviewsCount: number;
   postsToday: number;
   postsThisMonth: number;
   withMediaCount: number;
@@ -437,4 +438,114 @@ export interface PaginatedAdminPostAppealHistoryResult {
 export interface RejectPostAppealPayload {
   appealId: string;
   evidence: string;
+}
+
+export type PostModerationReviewActionType = 'CREATE' | 'UPDATE' | 'SHARE';
+
+export type PostModerationReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export type AdminPostModerationReviewStatusFilter =
+  | 'ALL'
+  | PostModerationReviewStatus;
+
+export type PostAiModerationSeverity = 'LOW' | 'MEDIUM' | 'HIGH';
+
+export type PostAiViolationCategory =
+  | 'HATE_SPEECH'
+  | 'HARASSMENT'
+  | 'VIOLENCE'
+  | 'ADULT_CONTENT'
+  | 'SPAM_COMMERCIAL'
+  | 'SCAM_MISINFO'
+  | 'PRIVACY_DOXXING'
+  | 'SAFETY_POLICY'
+  | 'AI_UNAVAILABLE'
+  | 'OTHER';
+
+export interface PostAiModerationBlockDetails {
+  reviewToken: string;
+  expiresInSeconds: number;
+  actionType: PostModerationReviewActionType;
+  targetPostId: string | null;
+  severity: PostAiModerationSeverity;
+  categories: PostAiViolationCategory[];
+  summary: string;
+  explanation: string;
+  isTechnicalFallback: boolean;
+}
+
+export interface SubmitPostModerationReviewPayload {
+  reviewToken: string;
+  authorNote?: string;
+}
+
+export interface SubmitPostModerationReviewResponse {
+  id: string;
+  status: PostModerationReviewStatus;
+  actionType: PostModerationReviewActionType;
+  createdAt: string;
+}
+
+export interface AdminPostModerationReviewTargetPreview {
+  id: string;
+  content: string;
+  visibility: PostVisibility;
+  authorName: string;
+  mediaCount: number;
+}
+
+export interface AdminPostModerationReviewItem {
+  id: string;
+  actionType: PostModerationReviewActionType;
+  targetPostId: string | null;
+  targetPostPreview: AdminPostModerationReviewTargetPreview | null;
+  publishedPostId: string | null;
+  author: AdminPostAuthor;
+  content: string;
+  visibility: PostVisibility;
+  media: PostMediaItem[];
+  taggedUserIds: string[];
+  taggedUsers: PostTaggedUser[];
+  authorNote: string | null;
+  aiSeverity: PostAiModerationSeverity;
+  aiCategories: PostAiViolationCategory[];
+  aiSummary: string;
+  aiExplanation: string;
+  aiModel: string | null;
+  isTechnicalFallback: boolean;
+  status: PostModerationReviewStatus;
+  reviewedBy: AdminPostModeratorSummary | null;
+  reviewedAt: string | null;
+  adminNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminPostModerationReviewsQueryParams {
+  page?: number;
+  limit?: number;
+  status?: AdminPostModerationReviewStatusFilter;
+  severity?: PostAiModerationSeverity;
+  actionType?: PostModerationReviewActionType;
+  search?: string;
+}
+
+export interface PaginatedAdminPostModerationReviewsResult {
+  items: AdminPostModerationReviewItem[];
+  meta: PaginationMeta;
+}
+
+export interface ApprovePostModerationReviewPayload {
+  reviewId: string;
+  adminNote?: string;
+}
+
+export interface ApprovePostModerationReviewResponse {
+  review: AdminPostModerationReviewItem;
+  publishedPostId: string;
+}
+
+export interface RejectPostModerationReviewPayload {
+  reviewId: string;
+  reason: string;
 }

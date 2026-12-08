@@ -9,6 +9,7 @@ import {
 } from '../components/AdminIcons';
 import type { AdminPostsController } from './admin-posts.controller';
 import { AdminDialog } from './AdminDialog';
+import { PostAiModerationAlert } from '../../shared/PostAiModerationAlert';
 
 export interface AdminCreatePostModalProps {
   controller: AdminPostsController;
@@ -24,7 +25,9 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
       labelledBy="admin-create-post-title"
       closedBy={controller.isComposerDirty ? 'closerequest' : 'any'}
       maxWidthClassName="max-w-2xl"
-      disableDismiss={controller.isPublishingPost}
+      disableDismiss={
+        controller.isPublishingPost || controller.isSubmittingAiReview
+      }
     >
       <div className="flex max-h-[min(88dvh,780px)] flex-col overflow-hidden rounded-2xl bg-card">
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4 shrink-0">
@@ -46,7 +49,9 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
 
           <button
             type="button"
-            disabled={controller.isPublishingPost}
+            disabled={
+              controller.isPublishingPost || controller.isSubmittingAiReview
+            }
             onClick={controller.handleCloseCreateModal}
             aria-label="Đóng khung đăng bài quản trị"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-background hover:text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -78,7 +83,9 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
               maxLength={5000}
               value={controller.composerContent}
               onChange={controller.handleComposerContentChange}
-              disabled={controller.isPublishingPost}
+              disabled={
+                controller.isPublishingPost || controller.isSubmittingAiReview
+              }
               placeholder="Nhập nội dung thông báo chính thức hoặc chia sẻ gửi tới cộng đồng Lyora..."
               className="lyora-auto-textarea rounded-xl border border-border bg-card p-3.5 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
@@ -121,6 +128,20 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
                 </div>
               ))}
             </div>
+          )}
+
+          {/* AI Pre-publication Moderation Block Alert */}
+          {controller.aiModerationBlock && (
+            <PostAiModerationAlert
+              blockDetails={controller.aiModerationBlock}
+              authorNote={controller.aiModerationNote}
+              isSubmittingReview={controller.isSubmittingAiReview}
+              onAuthorNoteChange={controller.handleAiModerationNoteChange}
+              onDismiss={controller.handleDismissAiModerationBlock}
+              onSubmitToAdmin={() => {
+                void controller.handleSubmitBlockedPostToAdmin();
+              }}
+            />
           )}
 
           {/* AI Suggestion Tray */}
@@ -278,7 +299,10 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
                   type="file"
                   accept="image/*,video/*"
                   multiple
-                  disabled={controller.isPublishingPost}
+                  disabled={
+                    controller.isPublishingPost ||
+                    controller.isSubmittingAiReview
+                  }
                   onChange={controller.handlePickComposerMedia}
                   className="sr-only"
                 />
@@ -286,6 +310,7 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
 
               <button
                 type="button"
+                disabled={controller.isSubmittingAiReview}
                 onClick={controller.handleToggleAiPanel}
                 aria-pressed={controller.isAiPanelOpen}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
@@ -303,7 +328,9 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
               <Button
                 type="button"
                 variant="outline"
-                disabled={controller.isPublishingPost}
+                disabled={
+                  controller.isPublishingPost || controller.isSubmittingAiReview
+                }
                 onClick={controller.handleCloseCreateModal}
               >
                 Hủy
@@ -312,6 +339,7 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
                 type="submit"
                 variant="primary"
                 isLoading={controller.isPublishingPost}
+                disabled={controller.isSubmittingAiReview}
               >
                 Xuất bản bài viết
               </Button>

@@ -4,6 +4,7 @@ import { isApiError, toast, useAuthStore } from '@/core';
 import { useAcceptedFriendsQuery } from '@/features/friends';
 import {
   createCommentSchema,
+  parseAiModerationBlockError,
   useBookmarkPostMutation,
   useCommentReactionsQuery,
   useCreateCommentMutation,
@@ -344,6 +345,9 @@ export function useClientPostDetailController() {
       setShareTargetPost(null);
       toast.success('Đã chia sẻ bài viết lên bảng tin cá nhân!');
     } catch (err) {
+      if (parseAiModerationBlockError(err)) {
+        throw err;
+      }
       toast.error(
         isApiError(err) ? err.message : 'Không thể chia sẻ bài viết lúc này.',
       );

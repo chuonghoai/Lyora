@@ -351,6 +351,8 @@ export function useClientLayoutController() {
           notificationType === "POST_REMOVED" ||
           notificationType === "COMMENT_REMOVED" ||
           notificationType === "POST_APPEAL_REJECTED" ||
+          notificationType === "POST_AI_REVIEW_APPROVED" ||
+          notificationType === "POST_AI_REVIEW_REJECTED" ||
           notificationType === "POST_VIOLATION_FLAGGED" ||
           notificationType === "POST_REACTED" ||
           notificationType === "POST_COMMENTED" ||

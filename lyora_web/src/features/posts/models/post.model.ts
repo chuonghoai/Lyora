@@ -1,5 +1,11 @@
 import { z } from 'zod';
+import { isApiError } from '@/core';
 import type {
+  PostAiModerationBlockDetails,
+  PostAiModerationSeverity,
+  PostAiViolationCategory,
+  PostModerationReviewActionType,
+  PostModerationReviewStatus,
   PostSuggestionTone,
   ReactionBreakdown,
   ReactionType,
@@ -368,3 +374,119 @@ export const rejectPostAppealSchema = z.object({
     .min(10, 'Vui lòng nhập minh chứng cụ thể tối thiểu 10 ký tự')
     .max(1000, 'Minh chứng tối đa 1000 ký tự'),
 });
+
+export const adminPostStatisticsSchema = z.object({
+  totalPosts: z.number().int().nonnegative(),
+  activePosts: z.number().int().nonnegative(),
+  hiddenPosts: z.number().int().nonnegative(),
+  pendingAppealsCount: z.number().int().nonnegative().default(0),
+  pendingAiReviewsCount: z.number().int().nonnegative().default(0),
+  postsToday: z.number().int().nonnegative(),
+  postsThisMonth: z.number().int().nonnegative(),
+  withMediaCount: z.number().int().nonnegative(),
+  adminPostsCount: z.number().int().nonnegative(),
+  visibilityBreakdown: z.object({
+    PUBLIC: z.number().int().nonnegative(),
+    FRIENDS: z.number().int().nonnegative(),
+    PRIVATE: z.number().int().nonnegative(),
+  }),
+});
+
+export const postAiModerationBlockDetailsSchema = z.object({
+  reviewToken: z.string().uuid('Mã phiên kiểm duyệt không hợp lệ'),
+  expiresInSeconds: z.number().int().positive(),
+  actionType: z.enum(['CREATE', 'UPDATE', 'SHARE']),
+  targetPostId: z.string().nullable(),
+  severity: z.enum(['LOW', 'MEDIUM', 'HIGH']),
+  categories: z.array(
+    z.enum([
+      'HATE_SPEECH',
+      'HARASSMENT',
+      'VIOLENCE',
+      'ADULT_CONTENT',
+      'SPAM_COMMERCIAL',
+      'SCAM_MISINFO',
+      'PRIVACY_DOXXING',
+      'SAFETY_POLICY',
+      'AI_UNAVAILABLE',
+      'OTHER',
+    ]),
+  ),
+  summary: z.string(),
+  explanation: z.string(),
+  isTechnicalFallback: z.boolean(),
+});
+
+export const submitPostModerationReviewSchema = z.object({
+  reviewToken: z.string().uuid('Phiên kiểm duyệt đã hết hạn hoặc không hợp lệ'),
+  authorNote: z
+    .string()
+    .trim()
+    .max(1000, 'Ghi chú tối đa 1000 ký tự')
+    .optional(),
+});
+
+export const rejectPostModerationReviewSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'Vui lòng nhập lý do từ chối tối thiểu 5 ký tự')
+    .max(1000, 'Lý do từ chối tối đa 1000 ký tự'),
+});
+
+export function parseAiModerationBlockError(
+  error: unknown,
+): PostAiModerationBlockDetails | null {
+  if (!isApiError(error) || error.code !== 'POST_AI_MODERATION_BLOCKED') {
+    return null;
+  }
+  const parsed = postAiModerationBlockDetailsSchema.safeParse(error.details);
+  return parsed.success ? parsed.data : null;
+}
+
+export const POST_AI_VIOLATION_CATEGORY_LABELS: Record<
+  PostAiViolationCategory,
+  string
+> = {
+  HATE_SPEECH: 'Ngôn từ thù ghét',
+  HARASSMENT: 'Quấy rối / Xúc phạm',
+  VIOLENCE: 'Bạo lực / Nguy hiểm',
+  ADULT_CONTENT: 'Nội dung nhạy cảm 18+',
+  SPAM_COMMERCIAL: 'Quảng cáo / Spam',
+  SCAM_MISINFO: 'Lừa đảo / Tin sai lệch',
+  PRIVACY_DOXXING: 'Lộ thông tin riêng tư',
+  SAFETY_POLICY: 'Chính sách an toàn AI',
+  AI_UNAVAILABLE: 'AI tạm gián đoạn',
+  OTHER: 'Nội dung chưa phù hợp',
+};
+
+export const POST_AI_SEVERITY_LABELS: Record<PostAiModerationSeverity, string> = {
+  LOW: 'Mức độ nhẹ',
+  MEDIUM: 'Cần xem xét',
+  HIGH: 'Mức độ cao',
+};
+
+export const POST_MODERATION_ACTION_LABELS: Record<
+  PostModerationReviewActionType,
+  string
+> = {
+  CREATE: 'Đăng bài viết mới',
+  UPDATE: 'Chỉnh sửa bài viết',
+  SHARE: 'Chia sẻ lên bảng tin',
+};
+
+export const POST_MODERATION_REVIEW_STATUS_LABELS: Record<
+  PostModerationReviewStatus,
+  string
+> = {
+  PENDING: 'Chờ duyệt',
+  APPROVED: 'Đã duyệt & đăng',
+  REJECTED: 'Đã từ chối',
+};
+
+export const ADMIN_AI_REVIEW_REJECT_PRESETS = [
+  'Nội dung chứa ngôn từ xúc phạm, kích động hoặc thiếu chuẩn mực cộng đồng',
+  'Bài viết có dấu hiệu quảng cáo thương mại, lôi kéo hoặc spam không phù hợp với Lyora',
+  'Thông tin chưa được kiểm chứng hoặc có nguy cơ gây hiểu nhầm nghiêm trọng',
+  'Hình ảnh, âm thanh hoặc nội dung đính kèm không phù hợp để hiển thị công khai',
+] as const;
