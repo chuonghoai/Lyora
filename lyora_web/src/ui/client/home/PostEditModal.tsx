@@ -16,6 +16,7 @@ import {
   UsersIcon,
   VideoIcon,
 } from './ClientIcons';
+import { PostAiModerationAlert } from './PostAiModerationAlert';
 import { PostAiSuggestionPanel } from './PostAiSuggestionPanel';
 import { PostAudioPlayer, PostAvatarChip, PostMediaGallery } from './PostCard';
 import {
@@ -169,6 +170,17 @@ export const PostEditModal: React.FC<PostEditModalProps> = ({
                 </p>
               )}
             </div>
+
+            {controller.aiModerationBlock && (
+              <PostAiModerationAlert
+                blockDetails={controller.aiModerationBlock}
+                authorNote={controller.authorNote}
+                isSubmittingReview={controller.isSubmittingAiReview}
+                onAuthorNoteChange={controller.handleAuthorNoteChange}
+                onDismiss={controller.handleDismissAiBlock}
+                onSubmitToAdmin={() => void controller.handleSubmitAiReview()}
+              />
+            )}
 
             {/* Vùng kéo thả ảnh / video */}
             <div

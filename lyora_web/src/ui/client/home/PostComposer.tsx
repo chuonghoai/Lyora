@@ -15,6 +15,7 @@ import {
   UsersIcon,
   VideoIcon,
 } from './ClientIcons';
+import { PostAiModerationAlert } from './PostAiModerationAlert';
 import { PostAiSuggestionPanel } from './PostAiSuggestionPanel';
 import { PostAudioPlayer, PostMediaGallery } from './PostCard';
 
@@ -169,6 +170,17 @@ export const PostComposer: React.FC<PostComposerProps> = ({ controller }) => {
               </p>
             )}
           </div>
+
+          {controller.composerAiModerationBlock && (
+            <PostAiModerationAlert
+              blockDetails={controller.composerAiModerationBlock}
+              authorNote={controller.composerAuthorNote}
+              isSubmittingReview={controller.isSubmittingComposerAiReview}
+              onAuthorNoteChange={controller.handleComposerAuthorNoteChange}
+              onDismiss={controller.handleDismissComposerAiBlock}
+              onSubmitToAdmin={() => void controller.handleSubmitComposerAiReview()}
+            />
+          )}
 
           {/* Drag & Drop Local Media Zone */}
           <div

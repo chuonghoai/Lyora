@@ -4,6 +4,7 @@ import { AI_PROVIDER } from './ai.constants';
 import { AiService } from './ai.service';
 import type { IAiProvider } from './interfaces/ai-provider.interface';
 import { GeminiProvider } from './providers/gemini.provider';
+import { AiMediaFetcherService } from './services/ai-media-fetcher.service';
 
 @Module({
   providers: [
@@ -32,7 +33,8 @@ import { GeminiProvider } from './providers/gemini.provider';
       },
     },
     AiService,
+    AiMediaFetcherService,
   ],
-  exports: [AiService],
+  exports: [AiService, AiMediaFetcherService],
 })
 export class AiModule {}

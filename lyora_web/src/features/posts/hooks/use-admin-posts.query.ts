@@ -10,10 +10,15 @@ import type {
   AdminPostAppealItem,
   AdminPostAppealsQueryParams,
   AdminPostDetail,
+  AdminPostModerationReviewItem,
+  AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
+  ApprovePostModerationReviewPayload,
+  ApprovePostModerationReviewResponse,
   FlagAdminPostViolationPayload,
   HideAdminPostPayload,
   RejectPostAppealPayload,
+  RejectPostModerationReviewPayload,
   RemoveAdminCommentPayload,
   RemoveAdminPostPayload,
 } from '../types/post.types';
@@ -247,6 +252,74 @@ export function useRejectAdminPostAppealMutation() {
       void queryClient.invalidateQueries({
         queryKey: postKeys.detail(updated.postId),
       });
+    },
+  });
+}
+
+export function useAdminPostModerationReviewsQuery(
+  params: AdminPostModerationReviewsQueryParams = {},
+  options?: { enabled?: boolean },
+) {
+  const normalized: AdminPostModerationReviewsQueryParams = {
+    page: params.page ?? 1,
+    limit: params.limit ?? 10,
+    status: params.status && params.status !== 'ALL' ? params.status : undefined,
+    severity: params.severity,
+    actionType: params.actionType,
+    search: params.search?.trim() || undefined,
+  };
+
+  return useQuery({
+    queryKey: postKeys.adminModerationReviews(normalized),
+    queryFn: () => postService.getAdminModerationReviews(normalized),
+    placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
+    staleTime: 20 * 1000,
+  });
+}
+
+export function useApproveAdminPostModerationReviewMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    ApprovePostModerationReviewResponse,
+    unknown,
+    ApprovePostModerationReviewPayload
+  >({
+    mutationFn: ({ reviewId, adminNote }: ApprovePostModerationReviewPayload) =>
+      postService.approveModerationReviewAsAdmin(reviewId, adminNote),
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({
+        queryKey: postKeys.adminModerationReviewsRoot(),
+      });
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({
+        queryKey: postKeys.detail(res.publishedPostId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: postKeys.adminDetail(res.publishedPostId),
+      });
+    },
+  });
+}
+
+export function useRejectAdminPostModerationReviewMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    AdminPostModerationReviewItem,
+    unknown,
+    RejectPostModerationReviewPayload
+  >({
+    mutationFn: ({ reviewId, reason }: RejectPostModerationReviewPayload) =>
+      postService.rejectModerationReviewAsAdmin(reviewId, reason),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: postKeys.adminModerationReviewsRoot(),
+      });
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
     },
   });
 }

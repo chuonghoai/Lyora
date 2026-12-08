@@ -160,6 +160,9 @@ describe("notification search utilities", () => {
   it("trả về nhãn tiếng Việt phù hợp cho loại thông báo", () => {
     expect(getNotificationTypeLabel("SYSTEM_ANNOUNCEMENT")).toBe("Thông báo hệ thống");
     expect(getNotificationTypeLabel("POST_APPEAL_SUBMITTED")).toBe("Khiếu nại bài viết");
+    expect(getNotificationTypeLabel("POST_AI_REVIEW_SUBMITTED")).toBe("Bài viết chờ duyệt AI");
+    expect(getNotificationTypeLabel("POST_AI_REVIEW_APPROVED")).toBe("Bài viết đã được duyệt");
+    expect(getNotificationTypeLabel("POST_AI_REVIEW_REJECTED")).toBe("Từ chối đăng bài viết");
   });
 
   it("tìm kiếm tiếng Việt có dấu, không dấu, tiếng Anh, tên người gửi và nhiều từ khóa", () => {
@@ -252,6 +255,19 @@ describe("resolveAdminNotificationRoute", () => {
       targetPath: "/admin/posts?tab=appeals",
       isSystemFixed: false,
       destinationLabel: "Khiếu nại bài viết",
+    });
+
+    expect(
+      resolveAdminNotificationRoute(
+        createNotification({
+          type: "POST_AI_REVIEW_SUBMITTED",
+          targetPath: "/admin/posts?tab=ai-reviews",
+        }),
+      ),
+    ).toEqual({
+      targetPath: "/admin/posts?tab=ai-reviews",
+      isSystemFixed: false,
+      destinationLabel: "Chờ duyệt AI",
     });
 
     expect(

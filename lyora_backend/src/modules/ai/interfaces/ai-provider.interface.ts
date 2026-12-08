@@ -10,6 +10,12 @@ export interface AiStructuredRequest {
   mediaParts?: AiMediaPart[];
   maxOutputTokens?: number;
   temperature?: number;
+  safetyMode?: 'STANDARD' | 'MODERATION';
+}
+
+export interface AiStructuredResult<T> {
+  data: T;
+  modelName: string;
 }
 
 export interface AiChatTurn {
@@ -61,6 +67,10 @@ export interface IAiProvider {
     request: AiStructuredRequest,
     signal?: AbortSignal,
   ): Promise<T>;
+  generateStructuredWithMeta?<T>(
+    request: AiStructuredRequest,
+    signal?: AbortSignal,
+  ): Promise<AiStructuredResult<T>>;
   generateChatStream(
     request: AiChatStreamRequest,
     signal?: AbortSignal,

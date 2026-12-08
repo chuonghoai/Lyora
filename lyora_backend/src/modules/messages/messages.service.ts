@@ -260,18 +260,20 @@ export class MessagesService implements RealtimeMessagesService {
         );
       }
 
-      const conversation = await this.conversationRepository.findOne({
-        where: { id: conversationId, deletedAt: IsNull() },
-      });
+      const [conversation, members] = await Promise.all([
+        this.conversationRepository.findOne({
+          where: { id: conversationId, deletedAt: IsNull() },
+        }),
+        this.conversationMemberRepository.find({
+          where: { conversationId, deletedAt: IsNull() },
+          select: ['userId'],
+        }),
+      ]);
       if (!conversation) {
         throw new NotFoundException('Không tìm thấy cuộc hội thoại');
       }
 
-      const members = await this.conversationMemberRepository.find({
-        where: { conversationId, deletedAt: IsNull() },
-        select: ['userId'],
-      });
-      const memberIds = members.map((m) => m.userId);
+      const memberIds = (members ?? []).map((m) => m.userId);
       if (!memberIds.includes(user.id)) {
         throw new ForbiddenException(
           'Bạn không phải thành viên của cuộc hội thoại này',
@@ -285,19 +287,33 @@ export class MessagesService implements RealtimeMessagesService {
     }
 
     // SUPPORT scope (Cả CLIENT và ADMIN đều có thể tham gia nếu là thành viên active)
-    const supportConversation =
-      await this.supportConversationRepository.findOne({
-        where: { id: conversationId, deletedAt: IsNull() },
-      });
+    const [supportConversation, activeMembers, activeRequestsCount] =
+      await Promise.all([
+        this.supportConversationRepository.findOne({
+          where: { id: conversationId, deletedAt: IsNull() },
+        }),
+        this.supportMemberRepository.find({
+          where: { conversationId, isActive: true, deletedAt: IsNull() },
+          select: ['userId'],
+        }),
+        requireWritable
+          ? this.supportRequestRepository.count({
+              where: {
+                conversationId,
+                status: In([
+                  SupportRequestStatus.PENDING,
+                  SupportRequestStatus.IN_PROGRESS,
+                ]),
+                deletedAt: IsNull(),
+              },
+            })
+          : Promise.resolve(-1),
+      ]);
     if (!supportConversation) {
       throw new NotFoundException('Không tìm thấy hội thoại hỗ trợ');
     }
 
-    const activeMembers = await this.supportMemberRepository.find({
-      where: { conversationId, isActive: true, deletedAt: IsNull() },
-      select: ['userId'],
-    });
-    const activeMemberIds = activeMembers.map((m) => m.userId);
+    const activeMemberIds = (activeMembers ?? []).map((m) => m.userId);
     if (!activeMemberIds.includes(user.id)) {
       throw new ForbiddenException(
         'Bạn không có quyền truy cập cuộc hội thoại hỗ trợ này',
@@ -311,22 +327,13 @@ export class MessagesService implements RealtimeMessagesService {
         );
       }
 
-      if (supportConversation.type === SupportConversationType.SUPPORT) {
-        const activeRequestsCount = await this.supportRequestRepository.count({
-          where: {
-            conversationId,
-            status: In([
-              SupportRequestStatus.PENDING,
-              SupportRequestStatus.IN_PROGRESS,
-            ]),
-            deletedAt: IsNull(),
-          },
-        });
-        if (activeRequestsCount === 0) {
-          throw new ForbiddenException(
-            'Tất cả yêu cầu hỗ trợ liên quan đã được xử lý xong. Hội thoại bị khóa gửi tin nhắn mới và chỉ cho phép xem lại lịch sử.',
-          );
-        }
+      if (
+        supportConversation.type === SupportConversationType.SUPPORT &&
+        activeRequestsCount === 0
+      ) {
+        throw new ForbiddenException(
+          'Tất cả yêu cầu hỗ trợ liên quan đã được xử lý xong. Hội thoại bị khóa gửi tin nhắn mới và chỉ cho phép xem lại lịch sử.',
+        );
       }
     }
 
@@ -852,39 +859,49 @@ export class MessagesService implements RealtimeMessagesService {
       throw new BadRequestException(firstMessage);
     }
 
-    const { memberIds, conversationType } =
-      await this.resolveConversationAccess(
-        user,
-        dto.scope,
-        dto.conversationId,
-        true,
-      );
-
     const trimmedClientMsgId = dto.clientMessageId?.trim() || null;
-    if (trimmedClientMsgId) {
-      const existing = await this.messageRepository.findOne({
-        where: {
-          senderId: user.id,
-          clientMessageId: trimmedClientMsgId,
-          deletedAt: IsNull(),
-        },
-        relations: ['sender'],
-      });
-      if (existing) {
-        const existingConvId =
-          existing.conversationScope === MessageConversationScope.SOCIAL
-            ? existing.socialConversationId
-            : existing.supportConversationId;
-        if (
-          existing.conversationScope === dto.scope &&
-          existingConvId === dto.conversationId
-        ) {
-          const [hydrated] = await this.hydrateMessageResponses(
-            [existing],
-            user,
-          );
-          return hydrated;
-        }
+    const [{ memberIds, conversationType }, existing, replyTarget, senderUser] =
+      await Promise.all([
+        this.resolveConversationAccess(
+          user,
+          dto.scope,
+          dto.conversationId,
+          true,
+        ),
+        trimmedClientMsgId
+          ? this.messageRepository.findOne({
+              where: {
+                senderId: user.id,
+                clientMessageId: trimmedClientMsgId,
+                deletedAt: IsNull(),
+              },
+              relations: ['sender'],
+            })
+          : Promise.resolve(null),
+        dto.replyToMessageId
+          ? this.messageRepository.findOne({
+              where: { id: dto.replyToMessageId, deletedAt: IsNull() },
+            })
+          : Promise.resolve(null),
+        typeof this.userRepository.findOne === 'function'
+          ? this.userRepository.findOne({
+              where: { id: user.id },
+              select: ['id', 'fullName', 'avatarUrl', 'role', 'isOnline'],
+            })
+          : Promise.resolve(null),
+      ]);
+
+    if (trimmedClientMsgId && existing) {
+      const existingConvId =
+        existing.conversationScope === MessageConversationScope.SOCIAL
+          ? existing.socialConversationId
+          : existing.supportConversationId;
+      if (
+        existing.conversationScope === dto.scope &&
+        existingConvId === dto.conversationId
+      ) {
+        const [hydrated] = await this.hydrateMessageResponses([existing], user);
+        return hydrated;
       }
     }
 
@@ -953,9 +970,6 @@ export class MessagesService implements RealtimeMessagesService {
 
     let resolvedReplyToMessageId: string | null = null;
     if (dto.replyToMessageId) {
-      const replyTarget = await this.messageRepository.findOne({
-        where: { id: dto.replyToMessageId, deletedAt: IsNull() },
-      });
       const replyConvId = replyTarget
         ? String(replyTarget.conversationScope) ===
           String(MessageConversationScope.SOCIAL)
@@ -1011,26 +1025,20 @@ export class MessagesService implements RealtimeMessagesService {
       return persisted;
     });
 
-    if (dto.scope === MessageConversationScope.SOCIAL) {
-      if (typeof this.conversationMemberRepository.update === 'function') {
-        await this.conversationMemberRepository.update(
-          { conversationId: dto.conversationId, userId: user.id },
-          { lastReadAt: savedMessage.createdAt },
-        );
-      }
-    } else if (typeof this.supportMemberRepository.update === 'function') {
-      await this.supportMemberRepository.update(
-        { conversationId: dto.conversationId, userId: user.id, isActive: true },
-        { lastReadAt: savedMessage.createdAt },
-      );
+    let messageToHydrate: Message;
+    if (senderUser) {
+      savedMessage.sender = senderUser;
+      messageToHydrate = savedMessage;
+    } else {
+      const loaded = await this.messageRepository.findOne({
+        where: { id: savedMessage.id },
+        relations: ['sender'],
+      });
+      messageToHydrate = loaded ?? savedMessage;
     }
 
-    const loaded = await this.messageRepository.findOne({
-      where: { id: savedMessage.id },
-      relations: ['sender'],
-    });
     const [hydrated] = await this.hydrateMessageResponses(
-      [loaded ?? savedMessage],
+      [messageToHydrate],
       user,
     );
     const response: MessageResponse = {
@@ -1040,6 +1048,36 @@ export class MessagesService implements RealtimeMessagesService {
 
     // Phát tin nhắn realtime tới toàn bộ thành viên trong hội thoại (lọc quyền xem bài viết theo từng người nhận)
     await this.emitMessageCreatedWithPostPrivacy(memberIds, user, response);
+
+    // Cập nhật lastReadAt bất đồng bộ để không chặn Socket ACK và phát tin nhắn realtime
+    const lastReadUpdate =
+      dto.scope === MessageConversationScope.SOCIAL
+        ? typeof this.conversationMemberRepository.update === 'function'
+          ? this.conversationMemberRepository.update(
+              { conversationId: dto.conversationId, userId: user.id },
+              { lastReadAt: savedMessage.createdAt },
+            )
+          : null
+        : typeof this.supportMemberRepository.update === 'function'
+          ? this.supportMemberRepository.update(
+              {
+                conversationId: dto.conversationId,
+                userId: user.id,
+                isActive: true,
+              },
+              { lastReadAt: savedMessage.createdAt },
+            )
+          : null;
+
+    if (lastReadUpdate) {
+      void Promise.resolve(lastReadUpdate).catch((err: unknown) => {
+        this.logger.warn(
+          `Không thể cập nhật trạng thái đã đọc sau khi gửi tin nhắn: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      });
+    }
 
     return response;
   }
@@ -1216,20 +1254,21 @@ export class MessagesService implements RealtimeMessagesService {
       return;
     }
 
-    const memberIds = await this.assertConversationAccess(
-      user,
-      candidate.scope,
-      candidate.conversationId,
-      true,
-    );
+    const [memberIds, sender] = await Promise.all([
+      this.assertConversationAccess(
+        user,
+        candidate.scope,
+        candidate.conversationId,
+        true,
+      ),
+      this.userRepository.findOne({
+        where: { id: user.id },
+        select: ['id', 'fullName', 'avatarUrl'],
+      }),
+    ]);
 
     const recipients = memberIds.filter((id) => id !== user.id);
     if (recipients.length === 0) return;
-
-    const sender = await this.userRepository.findOne({
-      where: { id: user.id },
-      select: ['id', 'fullName', 'avatarUrl'],
-    });
 
     const payload: MessageTypingPayload = {
       scope: candidate.scope,

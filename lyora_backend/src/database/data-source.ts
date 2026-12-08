@@ -2,6 +2,8 @@ import * as dotenv from 'dotenv';
 import * as path from 'path';
 import { DataSource } from 'typeorm';
 import { parsePostgresConnectionConfig } from './postgres-connection.util';
+import { AiConversation } from '../modules/ai-chat/entities/ai-conversation.entity';
+import { AiMessage } from '../modules/ai-chat/entities/ai-message.entity';
 import { ConversationMember } from '../modules/conversations/entities/conversation-member.entity';
 import { Conversation } from '../modules/conversations/entities/conversation.entity';
 import { IdempotencyRecord } from '../modules/conversations/entities/idempotency-record.entity';
@@ -12,6 +14,7 @@ import { PostAppeal } from '../modules/posts/entities/post-appeal.entity';
 import { PostCommentReaction } from '../modules/posts/entities/post-comment-reaction.entity';
 import { PostComment } from '../modules/posts/entities/post-comment.entity';
 import { PostFeedback } from '../modules/posts/entities/post-feedback.entity';
+import { PostModerationReview } from '../modules/posts/entities/post-moderation-review.entity';
 import { PostReaction } from '../modules/posts/entities/post-reaction.entity';
 import { PostShare } from '../modules/posts/entities/post-share.entity';
 import { Post } from '../modules/posts/entities/post.entity';
@@ -47,6 +50,9 @@ export const AppDataSource = new DataSource({
     PostShare,
     PostAppeal,
     PostFeedback,
+    PostModerationReview,
+    AiConversation,
+    AiMessage,
     SupportConversation,
     SupportConversationMember,
     SupportRequest,

@@ -3,7 +3,9 @@ import {
   flagPostViolationSchema,
   hidePostModerationSchema,
   rejectPostAppealSchema,
+  rejectPostModerationReviewSchema,
   removeModerationReasonSchema,
+  submitPostModerationReviewSchema,
   suggestPostContentSchema,
   updatePostSchema,
   updateSharedPostSchema,
@@ -14,12 +16,16 @@ import type {
   AdminPostAppealItem,
   AdminPostAppealsQueryParams,
   AdminPostDetail,
+  AdminPostModerationReviewItem,
+  AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
   AdminPostStatistics,
+  ApprovePostModerationReviewResponse,
   CreatePostAppealPayload,
   CreatePostPayload,
   PaginatedAdminPostAppealHistoryResult,
   PaginatedAdminPostAppealsResult,
+  PaginatedAdminPostModerationReviewsResult,
   PaginatedAdminPostsResult,
   PaginatedPostCommentsResult,
   PaginatedPostReactionsResult,
@@ -39,6 +45,8 @@ import type {
   ReactionType,
   SharePostPayload,
   ReactionUpdateMode,
+  SubmitPostModerationReviewPayload,
+  SubmitPostModerationReviewResponse,
   SuggestPostContentPayload,
   UpdatePostPayload,
 } from '../types/post.types';
@@ -596,6 +604,89 @@ export class PostService implements IPostService {
     const response = await this.repository.rejectAdminPostAppeal(
       appealId,
       parsed.data.evidence,
+    );
+    return response.data;
+  }
+
+  async submitModerationReview(
+    payload: SubmitPostModerationReviewPayload,
+  ): Promise<SubmitPostModerationReviewResponse> {
+    const parsed = submitPostModerationReviewSchema.safeParse({
+      reviewToken: payload.reviewToken,
+      authorNote: payload.authorNote,
+    });
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message ??
+          'Thông tin gửi yêu cầu kiểm duyệt chưa hợp lệ',
+      );
+    }
+
+    const cleanNote = parsed.data.authorNote?.trim() || undefined;
+    const response = await this.repository.submitModerationReview({
+      reviewToken: parsed.data.reviewToken,
+      ...(cleanNote ? { authorNote: cleanNote } : {}),
+    });
+    return response.data;
+  }
+
+  async getAdminModerationReviews(
+    params: AdminPostModerationReviewsQueryParams = {},
+  ): Promise<PaginatedAdminPostModerationReviewsResult> {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 10;
+    const cleanParams: AdminPostModerationReviewsQueryParams = {
+      page,
+      limit,
+      ...(params.status && params.status !== 'ALL'
+        ? { status: params.status }
+        : {}),
+      ...(params.severity ? { severity: params.severity } : {}),
+      ...(params.actionType ? { actionType: params.actionType } : {}),
+      ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+    };
+
+    const response = await this.repository.getAdminModerationReviews(cleanParams);
+    const items = response.data ?? [];
+    return {
+      items,
+      meta: response.meta ?? {
+        page,
+        limit,
+        totalItems: items.length,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPrevPage: page > 1,
+      },
+    };
+  }
+
+  async approveModerationReviewAsAdmin(
+    reviewId: string,
+    adminNote?: string,
+  ): Promise<ApprovePostModerationReviewResponse> {
+    const cleanNote = adminNote?.trim() || undefined;
+    const response = await this.repository.approveAdminModerationReview(
+      reviewId,
+      cleanNote,
+    );
+    return response.data;
+  }
+
+  async rejectModerationReviewAsAdmin(
+    reviewId: string,
+    reason: string,
+  ): Promise<AdminPostModerationReviewItem> {
+    const parsed = rejectPostModerationReviewSchema.safeParse({ reason });
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message ?? 'Lý do từ chối chưa hợp lệ',
+      );
+    }
+
+    const response = await this.repository.rejectAdminModerationReview(
+      reviewId,
+      parsed.data.reason,
     );
     return response.data;
   }

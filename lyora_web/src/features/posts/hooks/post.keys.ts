@@ -1,5 +1,6 @@
 import type {
   AdminPostAppealsQueryParams,
+  AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
   PostReactionsQueryParams,
   PostSharesQueryParams,
@@ -43,4 +44,8 @@ export const postKeys = {
     [...postKeys.adminAppeals(), params] as const,
   adminPostAppealHistory: (postId: string) =>
     [...postKeys.adminAppeals(), 'history', postId] as const,
+  adminModerationReviewsRoot: () =>
+    [...postKeys.adminAll(), 'moderation-reviews'] as const,
+  adminModerationReviews: (params: AdminPostModerationReviewsQueryParams = {}) =>
+    [...postKeys.adminModerationReviewsRoot(), params] as const,
 };

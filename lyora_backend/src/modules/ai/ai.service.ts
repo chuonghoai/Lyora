@@ -14,6 +14,7 @@ import {
   type AiChatStreamChunk,
   type AiChatStreamRequest,
   type AiStructuredRequest,
+  type AiStructuredResult,
   type IAiProvider,
 } from './interfaces/ai-provider.interface';
 
@@ -108,6 +109,80 @@ export class AiService {
       );
       throw new BadGatewayException(
         'Không thể tạo gợi ý lúc này, vui lòng thử lại.',
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async generateStructuredForModeration<T>(
+    request: AiStructuredRequest,
+  ): Promise<AiStructuredResult<T>> {
+    if (!this.provider.isConfigured) {
+      throw new AiProviderError(
+        'UPSTREAM_ERROR',
+        'AI provider is not configured',
+      );
+    }
+
+    const configuredTimeoutMs = this.configService.get<number>(
+      'ai.timeoutMs',
+      20000,
+    );
+    const timeoutMs =
+      request.mediaParts && request.mediaParts.length > 0
+        ? Math.max(configuredTimeoutMs, 45000)
+        : configuredTimeoutMs;
+    const abortController = new AbortController();
+    const timer = setTimeout(() => abortController.abort(), timeoutMs);
+    const startedAt = Date.now();
+    const moderationRequest: AiStructuredRequest = {
+      ...request,
+      safetyMode: 'MODERATION',
+    };
+
+    try {
+      const result = this.provider.generateStructuredWithMeta
+        ? await this.provider.generateStructuredWithMeta<T>(
+            moderationRequest,
+            abortController.signal,
+          )
+        : {
+            data: await this.provider.generateStructured<T>(
+              moderationRequest,
+              abortController.signal,
+            ),
+            modelName: this.provider.modelName,
+          };
+
+      this.logger.log(
+        `AI moderation succeeded: provider=${this.provider.providerName} model=${result.modelName} durationMs=${Date.now() - startedAt}`,
+      );
+      return result;
+    } catch (error) {
+      const durationMs = Date.now() - startedAt;
+
+      if (error instanceof AiProviderError) {
+        this.logger.warn(
+          `AI moderation provider error (${error.code}): provider=${this.provider.providerName} model=${this.provider.modelName} durationMs=${durationMs}`,
+        );
+        throw error;
+      }
+
+      if (abortController.signal.aborted) {
+        this.logger.warn(
+          `AI moderation timed out: provider=${this.provider.providerName} model=${this.provider.modelName} durationMs=${durationMs}`,
+        );
+        throw new AiProviderError('TIMEOUT', 'AI moderation request timed out');
+      }
+
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      this.logger.warn(
+        `AI moderation failed (${errorName}): provider=${this.provider.providerName} model=${this.provider.modelName} durationMs=${durationMs}`,
+      );
+      throw new AiProviderError(
+        'UPSTREAM_ERROR',
+        error instanceof Error ? error.message : 'AI moderation request failed',
       );
     } finally {
       clearTimeout(timer);

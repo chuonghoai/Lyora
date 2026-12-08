@@ -9,6 +9,7 @@ import { PostAppeal } from './entities/post-appeal.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
 import { PostFeedback } from './entities/post-feedback.entity';
+import { PostModerationReview } from './entities/post-moderation-review.entity';
 import { PostReaction } from './entities/post-reaction.entity';
 import { PostShare } from './entities/post-share.entity';
 import { Post } from './entities/post.entity';
@@ -18,6 +19,7 @@ import { AdminPostsService } from './services/admin-posts.service';
 import { CloudinaryService } from './services/cloudinary.service';
 import { FeedRankingService } from './services/feed-ranking.service';
 import { MediaUploadService } from './services/media-upload.service';
+import { PostAiModerationService } from './services/post-ai-moderation.service';
 import { PostAiSuggestionService } from './services/post-ai-suggestion.service';
 import { PostTaggingService } from './services/post-tagging.service';
 
@@ -31,6 +33,7 @@ import { PostTaggingService } from './services/post-tagging.service';
       PostShare,
       PostAppeal,
       PostFeedback,
+      PostModerationReview,
       User,
       Friendship,
     ]),
@@ -44,9 +47,15 @@ import { PostTaggingService } from './services/post-tagging.service';
     CloudinaryService,
     MediaUploadService,
     PostAiSuggestionService,
+    PostAiModerationService,
     FeedRankingService,
     PostTaggingService,
   ],
-  exports: [PostsService, AdminPostsService, CloudinaryService],
+  exports: [
+    PostsService,
+    AdminPostsService,
+    CloudinaryService,
+    PostAiModerationService,
+  ],
 })
 export class PostsModule {}

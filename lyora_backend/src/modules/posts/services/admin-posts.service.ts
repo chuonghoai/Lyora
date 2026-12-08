@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
+  NotImplementedException,
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -25,14 +27,27 @@ import {
   AdminPostAppealsQueryDto,
   RejectPostAppealDto,
 } from '../dto/post-appeal.dto';
+import {
+  AdminPostModerationReviewsQueryDto,
+  ApprovePostModerationReviewDto,
+  RejectPostModerationReviewDto,
+} from '../dto/post-moderation-review.dto';
 import { PostAppeal } from '../entities/post-appeal.entity';
 import { PostComment } from '../entities/post-comment.entity';
+import { PostModerationReview } from '../entities/post-moderation-review.entity';
 import { PostReaction } from '../entities/post-reaction.entity';
+import { PostShare } from '../entities/post-share.entity';
 import { Post } from '../entities/post.entity';
 import {
+  PostAiModerationSeverity,
+  PostAiViolationCategory,
   PostAppealStatus,
+  PostModerationReviewActionType,
+  PostModerationReviewStatus,
   PostModerationStatus,
   PostReactionType,
+  PostShareMode,
+  PostTopicsStatus,
   PostVisibility,
 } from '../enums/post.enums';
 import {
@@ -49,8 +64,17 @@ import {
 } from '../interfaces/admin-post.interface';
 import {
   PostAppealSummaryResponse,
+  PostTaggedUserResponse,
   SharedPostPreviewResponse,
 } from '../interfaces/post-response.interface';
+import {
+  ApprovePostModerationReviewResponse,
+  PaginatedPostModerationReviews,
+  PostModerationReviewItemResponse,
+  PostModerationReviewTargetPreview,
+} from '../interfaces/post-moderation-review.interface';
+import { FeedRankingService } from './feed-ranking.service';
+import { resolveTopicFields } from './post-tagging.service';
 
 interface RawPostStatisticsRow {
   totalPosts?: string | number;
@@ -96,6 +120,8 @@ function summarizePostExcerpt(content: string, isSharedPost = false): string {
 
 @Injectable()
 export class AdminPostsService {
+  private readonly logger = new Logger(AdminPostsService.name);
+
   constructor(
     @InjectRepository(Post)
     private readonly postRepository: Repository<Post>,
@@ -110,6 +136,14 @@ export class AdminPostsService {
     @Optional()
     @InjectRepository(PostAppeal)
     private readonly postAppealRepository?: Repository<PostAppeal>,
+    @Optional()
+    @InjectRepository(PostModerationReview)
+    private readonly postModerationReviewRepository?: Repository<PostModerationReview>,
+    @Optional()
+    @InjectRepository(PostShare)
+    private readonly postShareRepository?: Repository<PostShare>,
+    @Optional()
+    private readonly feedRankingService?: FeedRankingService,
   ) {}
 
   async getStatistics(): Promise<AdminPostStatistics> {
@@ -189,11 +223,19 @@ export class AdminPostsService {
       pendingAppealsCount = toCount(pendingRaw?.pendingCount);
     }
 
+    let pendingAiReviewsCount = 0;
+    if (this.postModerationReviewRepository) {
+      pendingAiReviewsCount = await this.postModerationReviewRepository.count({
+        where: { status: PostModerationReviewStatus.PENDING },
+      });
+    }
+
     return {
       totalPosts: toCount(raw?.totalPosts),
       activePosts: toCount(raw?.activePosts),
       hiddenPosts: toCount(raw?.hiddenPosts),
       pendingAppealsCount,
+      pendingAiReviewsCount,
       postsToday: toCount(raw?.postsToday),
       postsThisMonth: toCount(raw?.postsThisMonth),
       withMediaCount: toCount(raw?.withMediaCount),
@@ -260,6 +302,469 @@ export class AdminPostsService {
       items,
       meta: new PaginationMetaDto(page, limit, totalItems),
     };
+  }
+
+  async getModerationReviews(
+    query: AdminPostModerationReviewsQueryDto,
+  ): Promise<PaginatedPostModerationReviews> {
+    if (!this.postModerationReviewRepository) {
+      throw new NotImplementedException(
+        'Hệ thống hàng chờ duyệt AI hiện chưa sẵn sàng',
+      );
+    }
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+
+    const qb = this.postModerationReviewRepository
+      .createQueryBuilder('review')
+      .leftJoinAndSelect('review.author', 'author')
+      .leftJoinAndSelect('review.reviewedBy', 'reviewedBy');
+
+    if (query.status && query.status !== 'ALL') {
+      qb.andWhere('review.status = :status', { status: query.status });
+    }
+    if (query.severity) {
+      qb.andWhere('review.aiSeverity = :severity', {
+        severity: query.severity,
+      });
+    }
+    if (query.actionType) {
+      qb.andWhere('review.actionType = :actionType', {
+        actionType: query.actionType,
+      });
+    }
+
+    const keyword = query.search?.trim();
+    if (keyword) {
+      const pattern = `%${keyword}%`;
+      qb.andWhere(
+        new Brackets((searchScope) => {
+          searchScope
+            .where('review.content ILIKE :pattern', { pattern })
+            .orWhere('review.aiSummary ILIKE :pattern', { pattern })
+            .orWhere('review.aiExplanation ILIKE :pattern', { pattern })
+            .orWhere('review.authorNote ILIKE :pattern', { pattern })
+            .orWhere('author.fullName ILIKE :pattern', { pattern })
+            .orWhere('author.email ILIKE :pattern', { pattern });
+        }),
+      );
+    }
+
+    const [rows, totalItems] = await qb
+      .orderBy('review.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const items = await this.mapModerationReviews(rows);
+    return {
+      items,
+      meta: new PaginationMetaDto(page, limit, totalItems),
+    };
+  }
+
+  async approveModerationReview(
+    adminUser: AuthenticatedUser,
+    reviewId: string,
+    dto?: ApprovePostModerationReviewDto,
+  ): Promise<ApprovePostModerationReviewResponse> {
+    if (!this.postModerationReviewRepository) {
+      throw new NotImplementedException(
+        'Hệ thống hàng chờ duyệt AI hiện chưa sẵn sàng',
+      );
+    }
+    if (!isUUID(reviewId, '4')) {
+      throw new NotFoundException('Không tìm thấy yêu cầu kiểm duyệt bài viết');
+    }
+
+    const adminNote = dto?.adminNote?.trim() || null;
+
+    const result = await this.dataSource.transaction(async (manager) => {
+      const reviewRepo = manager.getRepository(PostModerationReview);
+      const postRepo = manager.getRepository(Post);
+      const shareRepo = manager.getRepository(PostShare);
+
+      const lockedReview = await reviewRepo
+        .createQueryBuilder('review')
+        .setLock('pessimistic_write')
+        .where('review.id = :id', { id: reviewId })
+        .getOne();
+
+      if (!lockedReview) {
+        throw new NotFoundException(
+          'Không tìm thấy yêu cầu kiểm duyệt bài viết',
+        );
+      }
+      if (lockedReview.status !== PostModerationReviewStatus.PENDING) {
+        throw new BadRequestException(
+          'Yêu cầu kiểm duyệt này đã được xử lý trước đó',
+        );
+      }
+
+      let publishedPostId: string;
+      let sharedTargetAuthorId: string | null = null;
+
+      if (lockedReview.actionType === PostModerationReviewActionType.UPDATE) {
+        if (!lockedReview.targetPostId) {
+          throw new BadRequestException(
+            'Thiếu thông tin bài viết gốc cần cập nhật',
+          );
+        }
+        const targetPost = await postRepo.findOne({
+          where: { id: lockedReview.targetPostId },
+        });
+        if (!targetPost || targetPost.authorId !== lockedReview.authorId) {
+          throw new NotFoundException(
+            'Bài viết gốc cần cập nhật không còn tồn tại',
+          );
+        }
+
+        targetPost.content = lockedReview.content;
+        targetPost.visibility = lockedReview.visibility;
+        targetPost.media = lockedReview.media ?? [];
+        targetPost.taggedUserIds = lockedReview.taggedUserIds ?? null;
+
+        const topicFields = resolveTopicFields(
+          lockedReview.content,
+          targetPost.contentHash,
+        );
+        if (topicFields) {
+          targetPost.contentHash = topicFields.contentHash;
+          targetPost.topicsStatus = topicFields.topicsStatus;
+          targetPost.topicsAttempts = 0;
+        }
+
+        const savedTarget = await postRepo.save(targetPost);
+        publishedPostId = savedTarget.id;
+      } else if (
+        lockedReview.actionType === PostModerationReviewActionType.SHARE
+      ) {
+        if (!lockedReview.targetPostId) {
+          throw new BadRequestException(
+            'Thiếu thông tin bài viết gốc cần chia sẻ',
+          );
+        }
+        const targetPost = await postRepo.findOne({
+          where: { id: lockedReview.targetPostId },
+        });
+        if (
+          !targetPost ||
+          targetPost.moderationStatus === PostModerationStatus.HIDDEN ||
+          targetPost.visibility === PostVisibility.PRIVATE
+        ) {
+          throw new BadRequestException(
+            'Bài viết gốc hiện không còn khả dụng để chia sẻ lên bảng tin',
+          );
+        }
+
+        sharedTargetAuthorId = targetPost.authorId;
+        const fields = resolveTopicFields(lockedReview.content);
+        const repostTopics =
+          fields?.topicsStatus === PostTopicsStatus.PENDING
+            ? fields
+            : {
+                contentHash: fields?.contentHash ?? null,
+                topics: targetPost.topics ?? [],
+                topicsStatus:
+                  (targetPost.topics ?? []).length > 0
+                    ? PostTopicsStatus.DONE
+                    : PostTopicsStatus.SKIPPED,
+              };
+
+        const savedRepost = await postRepo.save(
+          postRepo.create({
+            authorId: lockedReview.authorId,
+            content: lockedReview.content,
+            visibility: lockedReview.visibility,
+            media: [],
+            sharedPostId: targetPost.id,
+            moderationStatus: PostModerationStatus.ACTIVE,
+            ...repostTopics,
+          }),
+        );
+
+        await shareRepo.save(
+          shareRepo.create({
+            postId: targetPost.id,
+            userId: lockedReview.authorId,
+            shareMode: PostShareMode.FEED,
+            sharedPostCopyId: savedRepost.id,
+          }),
+        );
+        const sharesCount = await shareRepo.count({
+          where: { postId: targetPost.id },
+        });
+        await postRepo.update(targetPost.id, { sharesCount });
+
+        publishedPostId = savedRepost.id;
+      } else {
+        const createdPost = await postRepo.save(
+          postRepo.create({
+            authorId: lockedReview.authorId,
+            content: lockedReview.content,
+            visibility: lockedReview.visibility,
+            media: lockedReview.media ?? [],
+            taggedUserIds: lockedReview.taggedUserIds ?? null,
+            moderationStatus: PostModerationStatus.ACTIVE,
+            ...resolveTopicFields(lockedReview.content),
+          }),
+        );
+        publishedPostId = createdPost.id;
+      }
+
+      lockedReview.status = PostModerationReviewStatus.APPROVED;
+      lockedReview.publishedPostId = publishedPostId;
+      lockedReview.reviewedById = adminUser.id;
+      lockedReview.reviewedAt = new Date();
+      lockedReview.adminNote = adminNote;
+      await reviewRepo.save(lockedReview);
+
+      return {
+        reviewId: lockedReview.id,
+        authorId: lockedReview.authorId,
+        actionType: lockedReview.actionType,
+        content: lockedReview.content,
+        publishedPostId,
+        sharedTargetAuthorId,
+      };
+    });
+
+    if (this.feedRankingService) {
+      try {
+        await this.feedRankingService.invalidate(result.authorId);
+      } catch (err) {
+        this.logger.warn(
+          `Không thể xóa snapshot bảng tin sau khi duyệt bài AI: ${(err as Error).message}`,
+        );
+      }
+    }
+
+    const excerpt = summarizePostExcerpt(
+      result.content,
+      result.actionType === PostModerationReviewActionType.SHARE,
+    );
+    const approveTitle =
+      result.actionType === PostModerationReviewActionType.UPDATE
+        ? 'Bản chỉnh sửa bài viết của bạn đã được duyệt và cập nhật'
+        : result.actionType === PostModerationReviewActionType.SHARE
+          ? 'Bài chia sẻ của bạn đã được duyệt và đăng lên bảng tin'
+          : 'Bài viết của bạn đã được duyệt và đăng lên bảng tin';
+
+    try {
+      await this.notificationsService.createModerationNotice({
+        recipientId: result.authorId,
+        actorId: adminUser.id,
+        type: NotificationType.POST_AI_REVIEW_APPROVED,
+        title: approveTitle,
+        description: adminNote
+          ? `Quản trị viên đã phê duyệt ${excerpt}. Ghi chú: ${adminNote}`
+          : `Quản trị viên đã kiểm duyệt thủ công và cho phép hiển thị ${excerpt}.`,
+        targetPath: `/post/${result.publishedPostId}`,
+      });
+
+      if (
+        result.actionType === PostModerationReviewActionType.SHARE &&
+        result.sharedTargetAuthorId &&
+        result.sharedTargetAuthorId !== result.authorId
+      ) {
+        const sharer = await this.userRepository.findOne({
+          select: { id: true, fullName: true },
+          where: { id: result.authorId },
+        });
+        const sharerName = sharer?.fullName?.trim() || 'Người dùng Lyora';
+        await this.notificationsService.createPostInteractionNotice({
+          recipientId: result.sharedTargetAuthorId,
+          actorId: result.authorId,
+          type: NotificationType.POST_SHARED,
+          title: `${sharerName} đã chia sẻ bài viết của bạn lên bảng tin`,
+          description: `Nội dung: ${excerpt}`,
+          targetPath: `/post/${result.publishedPostId}`,
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi thông báo duyệt bài AI: ${(err as Error).message}`,
+      );
+    }
+
+    const hydrated = await this.postModerationReviewRepository.findOne({
+      where: { id: result.reviewId },
+      relations: { author: true, reviewedBy: true },
+    });
+    const [mappedReview] = await this.mapModerationReviews(
+      hydrated ? [hydrated] : [],
+    );
+
+    return {
+      review: mappedReview,
+      publishedPostId: result.publishedPostId,
+    };
+  }
+
+  async rejectModerationReview(
+    adminUser: AuthenticatedUser,
+    reviewId: string,
+    dto: RejectPostModerationReviewDto,
+  ): Promise<PostModerationReviewItemResponse> {
+    if (!this.postModerationReviewRepository) {
+      throw new NotImplementedException(
+        'Hệ thống hàng chờ duyệt AI hiện chưa sẵn sàng',
+      );
+    }
+    if (!isUUID(reviewId, '4')) {
+      throw new NotFoundException('Không tìm thấy yêu cầu kiểm duyệt bài viết');
+    }
+
+    const trimmedReason = dto.reason.trim();
+
+    const updated = await this.dataSource.transaction(async (manager) => {
+      const reviewRepo = manager.getRepository(PostModerationReview);
+      const lockedReview = await reviewRepo
+        .createQueryBuilder('review')
+        .setLock('pessimistic_write')
+        .where('review.id = :id', { id: reviewId })
+        .getOne();
+
+      if (!lockedReview) {
+        throw new NotFoundException(
+          'Không tìm thấy yêu cầu kiểm duyệt bài viết',
+        );
+      }
+      if (lockedReview.status !== PostModerationReviewStatus.PENDING) {
+        throw new BadRequestException(
+          'Yêu cầu kiểm duyệt này đã được xử lý trước đó',
+        );
+      }
+
+      lockedReview.status = PostModerationReviewStatus.REJECTED;
+      lockedReview.reviewedById = adminUser.id;
+      lockedReview.reviewedAt = new Date();
+      lockedReview.adminNote = trimmedReason;
+      return reviewRepo.save(lockedReview);
+    });
+
+    const excerpt = summarizePostExcerpt(
+      updated.content,
+      updated.actionType === PostModerationReviewActionType.SHARE,
+    );
+    try {
+      await this.notificationsService.createModerationNotice({
+        recipientId: updated.authorId,
+        actorId: adminUser.id,
+        type: NotificationType.POST_AI_REVIEW_REJECTED,
+        title: 'Yêu cầu đăng bài viết chưa được phê duyệt',
+        description: `Bài viết ${excerpt} chưa đạt tiêu chuẩn cộng đồng. Lý do: ${trimmedReason}`,
+        targetPath: '/',
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi thông báo từ chối duyệt bài AI: ${(err as Error).message}`,
+      );
+    }
+
+    const hydrated = await this.postModerationReviewRepository.findOne({
+      where: { id: updated.id },
+      relations: { author: true, reviewedBy: true },
+    });
+    const [mappedReview] = await this.mapModerationReviews(
+      hydrated ? [hydrated] : [updated],
+    );
+    return mappedReview;
+  }
+
+  private async mapModerationReviews(
+    rows: PostModerationReview[],
+  ): Promise<PostModerationReviewItemResponse[]> {
+    if (rows.length === 0) return [];
+
+    const allTaggedIds = [
+      ...new Set(rows.flatMap((row) => row.taggedUserIds ?? [])),
+    ];
+    const targetPostIds = [
+      ...new Set(
+        rows
+          .map((row) => row.targetPostId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    const [taggedUsers, targetPosts] = await Promise.all([
+      allTaggedIds.length > 0
+        ? this.userRepository.find({
+            select: { id: true, fullName: true, avatarUrl: true },
+            where: { id: In(allTaggedIds) },
+          })
+        : Promise.resolve([]),
+      targetPostIds.length > 0 && typeof this.postRepository.find === 'function'
+        ? this.postRepository.find({
+            where: { id: In(targetPostIds) },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const taggedUserMap = new Map<string, PostTaggedUserResponse>();
+    for (const user of taggedUsers) {
+      taggedUserMap.set(user.id, {
+        id: user.id,
+        fullName: user.fullName,
+      });
+    }
+
+    const targetPostMap = new Map<string, PostModerationReviewTargetPreview>();
+    for (const target of targetPosts) {
+      targetPostMap.set(target.id, {
+        id: target.id,
+        content: target.content,
+        visibility: target.visibility,
+        authorName: target.author?.fullName ?? 'Người dùng Lyora',
+        mediaCount: target.media?.length ?? 0,
+      });
+    }
+
+    return rows.map((row) => ({
+      id: row.id,
+      actionType: row.actionType ?? PostModerationReviewActionType.CREATE,
+      targetPostId: row.targetPostId ?? null,
+      targetPostPreview: row.targetPostId
+        ? (targetPostMap.get(row.targetPostId) ?? null)
+        : null,
+      publishedPostId: row.publishedPostId ?? null,
+      author: {
+        id: row.author?.id ?? row.authorId,
+        fullName: row.author?.fullName ?? 'Người dùng Lyora',
+        email: row.author?.email ?? '',
+        avatarUrl: row.author?.avatarUrl ?? null,
+        avatarViolation: buildAvatarViolation(row.author),
+        role: row.author?.role ?? UserRole.CLIENT,
+      },
+      content: row.content,
+      visibility: row.visibility,
+      media: row.media ?? [],
+      taggedUserIds: row.taggedUserIds ?? [],
+      taggedUsers: (row.taggedUserIds ?? [])
+        .map((id) => taggedUserMap.get(id))
+        .filter((u): u is PostTaggedUserResponse => Boolean(u)),
+      authorNote: row.authorNote ?? null,
+      aiSeverity: row.aiSeverity ?? PostAiModerationSeverity.MEDIUM,
+      aiCategories: (row.aiCategories ?? []) as PostAiViolationCategory[],
+      aiSummary: row.aiSummary,
+      aiExplanation: row.aiExplanation,
+      aiModel: row.aiModel ?? null,
+      isTechnicalFallback: Boolean(row.isTechnicalFallback),
+      status: row.status,
+      reviewedBy: row.reviewedBy
+        ? {
+            id: row.reviewedBy.id,
+            fullName: row.reviewedBy.fullName,
+            email: row.reviewedBy.email,
+          }
+        : null,
+      reviewedAt: row.reviewedAt ? row.reviewedAt.toISOString() : null,
+      adminNote: row.adminNote ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
   }
 
   async findOneDetail(id: string): Promise<AdminPostDetailResponse> {

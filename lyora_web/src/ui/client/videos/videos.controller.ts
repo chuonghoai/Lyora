@@ -5,6 +5,7 @@ import { useCreateDirectConversationMutation } from '@/features/conversations';
 import { useAcceptedFriendsQuery } from '@/features/friends';
 import {
   createCommentSchema,
+  parseAiModerationBlockError,
   useCommentReactionsQuery,
   useCreateCommentMutation,
   useDebouncedPostReaction,
@@ -769,6 +770,9 @@ export function useVideosController() {
       setShareTargetPostId(null);
       toast.success('Đã chia sẻ video lên bảng tin cá nhân!');
     } catch (err) {
+      if (parseAiModerationBlockError(err)) {
+        throw err;
+      }
       const message = isApiError(err) ? err.message : 'Không thể chia sẻ video lúc này.';
       toast.error(message);
     }

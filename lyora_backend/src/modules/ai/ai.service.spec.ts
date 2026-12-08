@@ -242,4 +242,60 @@ describe('AiService', () => {
       { type: 'delta', text: 'Phần 1', modelName: 'gemini-3.5-flash-lite' },
     ]);
   });
+
+  it('generateStructuredForModeration sets MODERATION safetyMode, returns modelName, and preserves AiProviderError codes', async () => {
+    const generateStructuredWithMeta = jest
+      .fn()
+      .mockResolvedValueOnce({
+        data: { isViolation: true, severity: 'HIGH' },
+        modelName: 'gemini-3.5-flash-lite',
+      })
+      .mockRejectedValueOnce(
+        new AiProviderError('SAFETY_BLOCKED', 'Blocked by upstream safety'),
+      )
+      .mockRejectedValueOnce(
+        new AiProviderError('RATE_LIMITED', '429 rate limited'),
+      );
+
+    const modProvider: IAiProvider = {
+      providerName: 'gemini',
+      modelName: 'gemini-3.5-flash-lite',
+      isConfigured: true,
+      generateStructured: jest.fn(),
+      generateStructuredWithMeta,
+      generateChatStream: jest.fn(),
+    };
+
+    const moduleRef = await createModuleWithProvider(modProvider);
+    const service = moduleRef.get(AiService);
+
+    await expect(
+      service.generateStructuredForModeration<{
+        isViolation: boolean;
+        severity: string;
+      }>(sampleRequest),
+    ).resolves.toEqual({
+      data: { isViolation: true, severity: 'HIGH' },
+      modelName: 'gemini-3.5-flash-lite',
+    });
+
+    expect(generateStructuredWithMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ safetyMode: 'MODERATION' }),
+      expect.any(AbortSignal),
+    );
+
+    await expect(
+      service.generateStructuredForModeration(sampleRequest),
+    ).rejects.toMatchObject({
+      name: 'AiProviderError',
+      code: 'SAFETY_BLOCKED',
+    });
+
+    await expect(
+      service.generateStructuredForModeration(sampleRequest),
+    ).rejects.toMatchObject({
+      name: 'AiProviderError',
+      code: 'RATE_LIMITED',
+    });
+  });
 });

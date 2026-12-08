@@ -7,13 +7,20 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { User } from '../../users/entities/user.entity';
 import { PostAppeal } from '../entities/post-appeal.entity';
 import { PostComment } from '../entities/post-comment.entity';
+import { PostModerationReview } from '../entities/post-moderation-review.entity';
 import { PostReaction } from '../entities/post-reaction.entity';
+import { PostShare } from '../entities/post-share.entity';
 import { Post } from '../entities/post.entity';
 import {
+  PostAiModerationSeverity,
+  PostAiViolationCategory,
   PostAppealStatus,
+  PostModerationReviewActionType,
+  PostModerationReviewStatus,
   PostModerationStatus,
   PostVisibility,
 } from '../enums/post.enums';
+import { FeedRankingService } from './feed-ranking.service';
 import { AdminPostsService } from './admin-posts.service';
 
 describe('AdminPostsService (Post Supervision & Moderation)', () => {
@@ -113,8 +120,10 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
     } as unknown as DataSource;
 
     const createModerationNotice = jest.fn().mockResolvedValue(undefined);
+    const createPostInteractionNotice = jest.fn().mockResolvedValue(undefined);
     const notificationsService = {
       createModerationNotice,
+      createPostInteractionNotice,
     } as unknown as NotificationsService;
 
     const appealFindOne = jest.fn();
@@ -136,6 +145,35 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       createQueryBuilder: appealCreateQb,
     } as unknown as Repository<PostAppeal>;
 
+    const reviewFindOne = jest.fn();
+    const reviewSave = jest.fn((entity: PostModerationReview) =>
+      Promise.resolve(entity),
+    );
+    const reviewCount = jest.fn().mockResolvedValue(0);
+    const reviewCreateQb = jest.fn();
+    const reviewRepo = {
+      findOne: reviewFindOne,
+      save: reviewSave,
+      count: reviewCount,
+      createQueryBuilder: reviewCreateQb,
+    } as unknown as Repository<PostModerationReview>;
+
+    const shareCreate = jest.fn(
+      (data: Partial<PostShare>) => data as PostShare,
+    );
+    const shareSave = jest.fn((entity: PostShare) => Promise.resolve(entity));
+    const shareCount = jest.fn().mockResolvedValue(1);
+    const shareRepo = {
+      create: shareCreate,
+      save: shareSave,
+      count: shareCount,
+    } as unknown as Repository<PostShare>;
+
+    const feedInvalidate = jest.fn().mockResolvedValue(undefined);
+    const feedRankingService = {
+      invalidate: feedInvalidate,
+    } as unknown as FeedRankingService;
+
     const service = new AdminPostsService(
       postRepo,
       reactionRepo,
@@ -144,6 +182,9 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       dataSource,
       notificationsService,
       appealRepo,
+      reviewRepo,
+      shareRepo,
+      feedRankingService,
     );
 
     return {
@@ -155,9 +196,12 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       createPostQb,
       findComments,
       findOneComment,
+      findUsers,
+      txManager,
       txSoftDelete,
       txUpdateExecute,
       createModerationNotice,
+      createPostInteractionNotice,
       appealFindOne,
       appealFind,
       appealFindAndCount,
@@ -166,6 +210,14 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       appealSoftDelete,
       appealCount,
       appealCreateQb,
+      reviewFindOne,
+      reviewSave,
+      reviewCount,
+      reviewCreateQb,
+      shareCreate,
+      shareSave,
+      shareCount,
+      feedInvalidate,
     };
   }
 
@@ -204,6 +256,7 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       activePosts: 13,
       hiddenPosts: 2,
       pendingAppealsCount: 2,
+      pendingAiReviewsCount: 0,
       postsToday: 3,
       postsThisMonth: 11,
       withMediaCount: 6,
@@ -716,5 +769,205 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
     expect(detailRes.sharedPost?.content).toBe(
       'Nội dung bài viết gốc được chia sẻ',
     );
+  });
+
+  it('approves CREATE moderation review by immediately publishing post, updating status, and notifying author', async () => {
+    const {
+      service,
+      txManager,
+      reviewFindOne,
+      findUsers,
+      createModerationNotice,
+      feedInvalidate,
+    } = setupService();
+
+    const reviewId = 'e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1';
+    const createdPostId = 'f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2';
+    const pendingReview: PostModerationReview = {
+      id: reviewId,
+      actionType: PostModerationReviewActionType.CREATE,
+      targetPostId: null,
+      publishedPostId: null,
+      authorId: memberId,
+      author: {
+        id: memberId,
+        fullName: 'Lê Minh Thư',
+        email: 'minhthu@lyora.vn',
+        avatarUrl: null,
+        role: UserRole.CLIENT,
+      } as User,
+      content: 'Bài viết hợp lệ bị AI đánh nhầm',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: null,
+      authorNote: 'Nhờ Admin kiểm tra',
+      aiSeverity: PostAiModerationSeverity.MEDIUM,
+      aiCategories: [PostAiViolationCategory.OTHER],
+      aiSummary: 'Nghi ngờ nhầm lẫn',
+      aiExplanation: 'Cần Admin xác nhận.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+      status: PostModerationReviewStatus.PENDING,
+      reviewedById: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      adminNote: null,
+      createdAt: new Date('2026-12-08T01:00:00.000Z'),
+      updatedAt: new Date('2026-12-08T01:00:00.000Z'),
+    };
+
+    const lockedQb = {
+      setLock: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue({ ...pendingReview }),
+    };
+    const reviewTxRepo = {
+      createQueryBuilder: jest.fn().mockReturnValue(lockedQb),
+      save: jest.fn((entity: PostModerationReview) => Promise.resolve(entity)),
+    };
+    const postTxRepo = {
+      create: jest.fn((data: Partial<Post>) => data),
+      save: jest.fn((data: Partial<Post>) =>
+        Promise.resolve({ ...data, id: createdPostId }),
+      ),
+    };
+    const shareTxRepo = {
+      create: jest.fn(),
+      save: jest.fn(),
+      count: jest.fn(),
+    };
+
+    (txManager as unknown as { getRepository: jest.Mock }).getRepository =
+      jest.fn((entity: unknown) => {
+        if (entity === PostModerationReview) return reviewTxRepo;
+        if (entity === Post) return postTxRepo;
+        if (entity === PostShare) return shareTxRepo;
+        return {};
+      });
+
+    findUsers.mockResolvedValueOnce([]);
+    reviewFindOne.mockResolvedValueOnce({
+      ...pendingReview,
+      status: PostModerationReviewStatus.APPROVED,
+      publishedPostId: createdPostId,
+      reviewedById: adminUser.id,
+      reviewedBy: {
+        id: adminUser.id,
+        fullName: adminFullName,
+        email: adminUser.email,
+      } as User,
+      reviewedAt: new Date('2026-12-08T01:05:00.000Z'),
+      adminNote: 'Đã xác minh hợp lệ',
+    });
+
+    const result = await service.approveModerationReview(adminUser, reviewId, {
+      adminNote: 'Đã xác minh hợp lệ',
+    });
+
+    expect(result.publishedPostId).toBe(createdPostId);
+    expect(result.review.status).toBe(PostModerationReviewStatus.APPROVED);
+    expect(postTxRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authorId: memberId,
+        content: 'Bài viết hợp lệ bị AI đánh nhầm',
+        moderationStatus: PostModerationStatus.ACTIVE,
+      }),
+    );
+    expect(feedInvalidate).toHaveBeenCalledWith(memberId);
+    expect(createModerationNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: memberId,
+        actorId: adminUser.id,
+        type: NotificationType.POST_AI_REVIEW_APPROVED,
+        targetPath: `/post/${createdPostId}`,
+      }),
+    );
+  });
+
+  it('rejects moderation review with reason, prevents duplicate processing, and notifies author', async () => {
+    const {
+      service,
+      txManager,
+      reviewFindOne,
+      findUsers,
+      createModerationNotice,
+    } = setupService();
+
+    const reviewId = 'e3e3e3e3-e3e3-4e3e-8e3e-e3e3e3e3e3e3';
+    const pendingReview: PostModerationReview = {
+      id: reviewId,
+      actionType: PostModerationReviewActionType.UPDATE,
+      targetPostId: postId,
+      publishedPostId: null,
+      authorId: memberId,
+      author: {
+        id: memberId,
+        fullName: 'Lê Minh Thư',
+        email: 'minhthu@lyora.vn',
+        avatarUrl: null,
+        role: UserRole.CLIENT,
+      } as User,
+      content: 'Nội dung vi phạm khi sửa',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: null,
+      authorNote: null,
+      aiSeverity: PostAiModerationSeverity.HIGH,
+      aiCategories: [PostAiViolationCategory.SPAM_COMMERCIAL],
+      aiSummary: 'Quảng cáo trái phép',
+      aiExplanation: 'Bài viết rao bán thương mại.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+      status: PostModerationReviewStatus.PENDING,
+      reviewedById: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      adminNote: null,
+      createdAt: new Date('2026-12-08T01:00:00.000Z'),
+      updatedAt: new Date('2026-12-08T01:00:00.000Z'),
+    };
+
+    const lockedQb = {
+      setLock: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue({ ...pendingReview }),
+    };
+    const reviewTxRepo = {
+      createQueryBuilder: jest.fn().mockReturnValue(lockedQb),
+      save: jest.fn((entity: PostModerationReview) => Promise.resolve(entity)),
+    };
+    (txManager as unknown as { getRepository: jest.Mock }).getRepository =
+      jest.fn(() => reviewTxRepo);
+
+    findUsers.mockResolvedValueOnce([]);
+    reviewFindOne.mockResolvedValueOnce({
+      ...pendingReview,
+      status: PostModerationReviewStatus.REJECTED,
+      adminNote: 'Nội dung quảng cáo thương mại bị cấm trên Lyora',
+      reviewedById: adminUser.id,
+      reviewedAt: new Date('2026-12-08T01:10:00.000Z'),
+    });
+
+    const rejected = await service.rejectModerationReview(adminUser, reviewId, {
+      reason: 'Nội dung quảng cáo thương mại bị cấm trên Lyora',
+    });
+
+    expect(rejected.status).toBe(PostModerationReviewStatus.REJECTED);
+    expect(createModerationNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: memberId,
+        type: NotificationType.POST_AI_REVIEW_REJECTED,
+        targetPath: '/',
+      }),
+    );
+
+    // Xử lý trùng lần 2 -> BadRequestException
+    lockedQb.getOne.mockResolvedValueOnce({
+      ...pendingReview,
+      status: PostModerationReviewStatus.REJECTED,
+    });
+    await expect(
+      service.approveModerationReview(adminUser, reviewId),
+    ).rejects.toThrow(BadRequestException);
   });
 });

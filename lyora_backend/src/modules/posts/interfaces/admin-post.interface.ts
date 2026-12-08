@@ -19,6 +19,7 @@ export interface AdminPostStatistics {
   activePosts: number;
   hiddenPosts: number;
   pendingAppealsCount: number;
+  pendingAiReviewsCount: number;
   postsToday: number;
   postsThisMonth: number;
   withMediaCount: number;

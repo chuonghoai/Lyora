@@ -6,8 +6,11 @@ import type {
   AdminPostAppealsQueryParams,
   AdminPostDetail,
   AdminPostItem,
+  AdminPostModerationReviewItem,
+  AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
   AdminPostStatistics,
+  ApprovePostModerationReviewResponse,
   CreatePostAppealPayload,
   CreatePostPayload,
   Post,
@@ -25,6 +28,8 @@ import type {
   ReactionType,
   SharePostPayload,
   ReactionUpdateMode,
+  SubmitPostModerationReviewPayload,
+  SubmitPostModerationReviewResponse,
   SuggestPostContentPayload,
   UpdatePostPayload,
 } from '../types/post.types';
@@ -115,6 +120,20 @@ export interface IPostRepository {
     appealId: string,
     evidence: string,
   ): Promise<ApiResponse<AdminPostAppealItem>>;
+  submitModerationReview(
+    payload: SubmitPostModerationReviewPayload,
+  ): Promise<ApiResponse<SubmitPostModerationReviewResponse>>;
+  getAdminModerationReviews(
+    params: AdminPostModerationReviewsQueryParams,
+  ): Promise<ApiResponse<AdminPostModerationReviewItem[]>>;
+  approveAdminModerationReview(
+    reviewId: string,
+    adminNote?: string,
+  ): Promise<ApiResponse<ApprovePostModerationReviewResponse>>;
+  rejectAdminModerationReview(
+    reviewId: string,
+    reason: string,
+  ): Promise<ApiResponse<AdminPostModerationReviewItem>>;
 }
 
 export class PostRepository implements IPostRepository {
@@ -465,6 +484,50 @@ export class PostRepository implements IPostRepository {
     >(
       `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POST_APPEALS}/${encodeURIComponent(appealId)}/reject`,
       { evidence },
+    );
+  }
+
+  async submitModerationReview(
+    payload: SubmitPostModerationReviewPayload,
+  ): Promise<ApiResponse<SubmitPostModerationReviewResponse>> {
+    return apiClient.post<
+      ApiResponse<SubmitPostModerationReviewResponse>,
+      ApiResponse<SubmitPostModerationReviewResponse>
+    >(CORE_CONSTANTS.API_ENDPOINTS.POST_MODERATION_REVIEWS, payload);
+  }
+
+  async getAdminModerationReviews(
+    params: AdminPostModerationReviewsQueryParams,
+  ): Promise<ApiResponse<AdminPostModerationReviewItem[]>> {
+    return apiClient.get<
+      ApiResponse<AdminPostModerationReviewItem[]>,
+      ApiResponse<AdminPostModerationReviewItem[]>
+    >(CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POST_MODERATION_REVIEWS, { params });
+  }
+
+  async approveAdminModerationReview(
+    reviewId: string,
+    adminNote?: string,
+  ): Promise<ApiResponse<ApprovePostModerationReviewResponse>> {
+    return apiClient.patch<
+      ApiResponse<ApprovePostModerationReviewResponse>,
+      ApiResponse<ApprovePostModerationReviewResponse>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POST_MODERATION_REVIEWS}/${encodeURIComponent(reviewId)}/approve`,
+      adminNote ? { adminNote } : {},
+    );
+  }
+
+  async rejectAdminModerationReview(
+    reviewId: string,
+    reason: string,
+  ): Promise<ApiResponse<AdminPostModerationReviewItem>> {
+    return apiClient.patch<
+      ApiResponse<AdminPostModerationReviewItem>,
+      ApiResponse<AdminPostModerationReviewItem>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POST_MODERATION_REVIEWS}/${encodeURIComponent(reviewId)}/reject`,
+      { reason },
     );
   }
 }

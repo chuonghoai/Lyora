@@ -69,6 +69,12 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
     'khieu nai bai viet gui khieu nai cho duyet post appeal submitted review',
   [NotificationType.POST_APPEAL_REJECTED]:
     'tu choi khieu nai bai viet giu nguyen an post appeal rejected denied',
+  [NotificationType.POST_AI_REVIEW_SUBMITTED]:
+    'bai viet ai chan gui admin cho duyet kiem duyet thu cong ai moderation review submitted pending',
+  [NotificationType.POST_AI_REVIEW_APPROVED]:
+    'bai viet da duoc admin duyet dang bai ai moderation review approved published',
+  [NotificationType.POST_AI_REVIEW_REJECTED]:
+    'bai viet khong duoc duyet tu choi ai moderation review rejected denied',
   [NotificationType.SUPPORT_REQUEST_CREATED]:
     'yeu cau ho tro moi tao phieu ho tro nguoi dung support request created ticket',
   [NotificationType.SUPPORT_REQUEST_ACCEPTED]:
@@ -103,6 +109,9 @@ export interface CreateModerationNoticeParams {
     | NotificationType.COMMENT_REMOVED
     | NotificationType.POST_APPEAL_SUBMITTED
     | NotificationType.POST_APPEAL_REJECTED
+    | NotificationType.POST_AI_REVIEW_SUBMITTED
+    | NotificationType.POST_AI_REVIEW_APPROVED
+    | NotificationType.POST_AI_REVIEW_REJECTED
     | NotificationType.POST_VIOLATION_FLAGGED
     | NotificationType.AVATAR_VIOLATION_FLAGGED
     | NotificationType.COVER_VIOLATION_FLAGGED;
@@ -238,18 +247,35 @@ export class NotificationsService {
     description: string;
     targetPath: string | null;
   }): Promise<NotificationResponse> {
-    const notification = await this.notificationRepository.save(
-      this.notificationRepository.create({
-        recipientId: params.recipientId,
-        actorId: params.actorId,
-        type: params.type,
-        title: params.title,
-        description: params.description,
-        targetPath: params.targetPath,
-        isRead: false,
+    const [notification, actors] = await Promise.all([
+      this.notificationRepository.save(
+        this.notificationRepository.create({
+          recipientId: params.recipientId,
+          actorId: params.actorId,
+          type: params.type,
+          title: params.title,
+          description: params.description,
+          targetPath: params.targetPath,
+          isRead: false,
+        }),
+      ),
+      this.userRepository.find({
+        where: { id: In([params.actorId]) },
+        select: ['id', 'fullName', 'avatarUrl'],
       }),
-    );
-    const response = await this.withActor(notification);
+    ]);
+
+    const actorEntity = actors.find((item) => item.id === params.actorId);
+    const response: NotificationResponse = {
+      ...notification,
+      actor: actorEntity
+        ? {
+            id: actorEntity.id,
+            fullName: actorEntity.fullName,
+            avatarUrl: actorEntity.avatarUrl ?? null,
+          }
+        : null,
+    };
     this.realtimeGateway.emitToUser(
       response.recipientId,
       'notification.created',
@@ -351,13 +377,6 @@ export class NotificationsService {
     this.realtimeGateway.emitToUser(recipientId, 'notification.updated', {
       allRead: true,
     });
-  }
-
-  private async withActor(
-    notification: Notification,
-  ): Promise<NotificationResponse> {
-    const [response] = await this.withActors([notification]);
-    return response;
   }
 
   private async withActors(

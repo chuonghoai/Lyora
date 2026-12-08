@@ -32,6 +32,7 @@ import { PostQueryDto } from './dto/post-query.dto';
 import { ReactPostDto } from './dto/react-post.dto';
 import { SharePostDto } from './dto/share-post.dto';
 import { SuggestPostContentDto } from './dto/suggest-post-content.dto';
+import { SubmitPostModerationReviewDto } from './dto/post-moderation-review.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PostsService } from './posts.service';
 import { PostAiSuggestionService } from './services/post-ai-suggestion.service';
@@ -123,6 +124,17 @@ export class PostsController {
     @UploadedFiles() files?: Express.Multer.File[],
   ) {
     return this.postAiSuggestionService.suggest(currentUser, dto, files);
+  }
+
+  @Post('moderation-reviews')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.CREATED)
+  @ResponseMessage('Đã gửi bài viết tới quản trị viên để kiểm duyệt thủ công')
+  async submitModerationReview(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: SubmitPostModerationReviewDto,
+  ) {
+    return this.postsService.submitModerationReview(currentUser, dto);
   }
 
   @Post(':id/reactions')

@@ -26,6 +26,11 @@ import {
   AdminPostAppealsQueryDto,
   RejectPostAppealDto,
 } from './dto/post-appeal.dto';
+import {
+  AdminPostModerationReviewsQueryDto,
+  ApprovePostModerationReviewDto,
+  RejectPostModerationReviewDto,
+} from './dto/post-moderation-review.dto';
 import { AdminPostsService } from './services/admin-posts.service';
 
 @Controller('admin/posts')
@@ -63,6 +68,42 @@ export class AdminPostsController {
     @Body() dto: RejectPostAppealDto,
   ) {
     return this.adminPostsService.rejectAppeal(adminUser, appealId, dto);
+  }
+
+  @Get('moderation-reviews')
+  @ResponseMessage('Lấy danh sách bài viết chờ duyệt AI thành công')
+  async getModerationReviews(
+    @Query() query: AdminPostModerationReviewsQueryDto,
+  ) {
+    return this.adminPostsService.getModerationReviews(query);
+  }
+
+  @Patch('moderation-reviews/:reviewId/approve')
+  @ResponseMessage('Đã duyệt và xuất bản bài viết thành công')
+  async approveModerationReview(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('reviewId', VietnameseParseUUIDPipe) reviewId: string,
+    @Body() dto?: ApprovePostModerationReviewDto,
+  ) {
+    return this.adminPostsService.approveModerationReview(
+      adminUser,
+      reviewId,
+      dto,
+    );
+  }
+
+  @Patch('moderation-reviews/:reviewId/reject')
+  @ResponseMessage('Đã từ chối yêu cầu đăng bài viết')
+  async rejectModerationReview(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('reviewId', VietnameseParseUUIDPipe) reviewId: string,
+    @Body() dto: RejectPostModerationReviewDto,
+  ) {
+    return this.adminPostsService.rejectModerationReview(
+      adminUser,
+      reviewId,
+      dto,
+    );
   }
 
   @Get()
