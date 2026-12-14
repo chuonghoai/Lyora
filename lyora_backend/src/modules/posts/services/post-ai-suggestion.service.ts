@@ -4,6 +4,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -12,10 +13,21 @@ import {
   REDIS_KEYS,
   REDIS_TTL,
 } from '../../../common/constants/redis-keys.constant';
+import { UserRole } from '../../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { RedisService } from '../../../redis/redis.service';
 import { AiService } from '../../ai/ai.service';
-import type { AiMediaPart } from '../../ai/interfaces/ai-provider.interface';
+import {
+  AiActorRole,
+  AiFeatureType,
+  AiUsageStatus,
+} from '../../ai/enums/ai-telemetry.enums';
+import type {
+  AiMediaPart,
+  AiStructuredResult,
+} from '../../ai/interfaces/ai-provider.interface';
+import { AiRuntimeConfigService } from '../../ai/services/ai-runtime-config.service';
+import { AiUsageRecorderService } from '../../ai/services/ai-usage-recorder.service';
 import {
   PostSuggestionTone,
   SuggestPostContentDto,
@@ -195,6 +207,10 @@ export class PostAiSuggestionService {
     private readonly aiService: AiService,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
+    @Optional()
+    private readonly aiRuntimeConfigService?: AiRuntimeConfigService,
+    @Optional()
+    private readonly aiUsageRecorderService?: AiUsageRecorderService,
   ) {}
 
   async suggest(
@@ -228,12 +244,27 @@ export class PostAiSuggestionService {
       );
     }
 
-    const dailyQuota = this.configService.get<number>(
-      'ai.dailyQuotaPerUser',
-      30,
-    );
+    const runtimeSettings = this.aiRuntimeConfigService
+      ? await this.aiRuntimeConfigService.getEffectiveSettings()
+      : null;
+
+    if (runtimeSettings && !runtimeSettings.postSuggestionEnabled) {
+      throw new ServiceUnavailableException(
+        'Tính năng gợi ý nội dung AI hiện đang tạm dừng theo cấu hình hệ thống.',
+      );
+    }
+
+    const dailyQuota =
+      runtimeSettings?.postSuggestionDailyQuotaPerUser ??
+      this.configService.get<number>('ai.dailyQuotaPerUser', 30);
     const dateKey = getVietnamDateKey();
     const quotaKey = REDIS_KEYS.aiDailyQuota(currentUser.id, dateKey);
+    const actorRole =
+      currentUser.role === UserRole.ADMIN
+        ? AiActorRole.ADMIN
+        : AiActorRole.CLIENT;
+    const hasMedia = mediaItems.length > 0 || mediaParts.length > 0;
+    const primaryModelName = this.aiService.modelName || null;
 
     const currentCount = await this.redisService.incrementCounter(
       quotaKey,
@@ -242,37 +273,86 @@ export class PostAiSuggestionService {
 
     if (currentCount > dailyQuota) {
       await this.redisService.decrementCounter(quotaKey);
+      if (this.aiUsageRecorderService) {
+        void this.aiUsageRecorderService.record({
+          feature: AiFeatureType.POST_SUGGESTION,
+          status: AiUsageStatus.RATE_LIMITED,
+          errorCode: 'DAILY_QUOTA_EXCEEDED',
+          provider: this.aiService.providerName || 'gemini',
+          modelName: primaryModelName,
+          isFallback: false,
+          latencyMs: 0,
+          userId: currentUser.id,
+          actorRole,
+          metadata: {
+            tone: dto.tone,
+            hasMedia,
+            dailyQuota,
+          },
+        });
+      }
       throw new HttpException(
         'Bạn đã dùng hết lượt gợi ý AI hôm nay, vui lòng quay lại vào ngày mai.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
+    const startedAt = Date.now();
     try {
-      const rawResponse =
-        await this.aiService.generateStructured<RawAiSuggestionPayload>({
-          systemInstruction: POST_SUGGESTION_SYSTEM_INSTRUCTION,
-          userPrompt: buildPostSuggestionPrompt(
-            topic,
-            currentContent,
-            dto.tone,
-            {
-              visibility: dto.visibility,
-              taggedUserNames,
-              mediaItems,
-              attachedMediaCount: mediaParts.length,
-            },
-          ),
-          responseSchema: POST_SUGGESTION_RESPONSE_SCHEMA,
-          mediaParts: mediaParts.length > 0 ? mediaParts : undefined,
-          temperature: 0.7,
-        });
+      const requestPayload = {
+        systemInstruction: POST_SUGGESTION_SYSTEM_INSTRUCTION,
+        userPrompt: buildPostSuggestionPrompt(topic, currentContent, dto.tone, {
+          visibility: dto.visibility,
+          taggedUserNames,
+          mediaItems,
+          attachedMediaCount: mediaParts.length,
+        }),
+        responseSchema: POST_SUGGESTION_RESPONSE_SCHEMA,
+        mediaParts: mediaParts.length > 0 ? mediaParts : undefined,
+        temperature: 0.7,
+      };
 
-      const suggestions = this.sanitizeSuggestions(rawResponse);
+      const structuredResult: AiStructuredResult<RawAiSuggestionPayload> =
+        typeof this.aiService.generateStructuredWithMeta === 'function'
+          ? await this.aiService.generateStructuredWithMeta<RawAiSuggestionPayload>(
+              requestPayload,
+            )
+          : {
+              data: await this.aiService.generateStructured<RawAiSuggestionPayload>(
+                requestPayload,
+              ),
+              modelName: primaryModelName ?? '',
+            };
+
+      const suggestions = this.sanitizeSuggestions(structuredResult.data);
       if (suggestions.length === 0) {
         throw new BadGatewayException(
           'AI chưa trả về gợi ý phù hợp, vui lòng thử lại.',
         );
+      }
+
+      if (this.aiUsageRecorderService) {
+        const usedModel = structuredResult.modelName || primaryModelName;
+        const isFallback =
+          Boolean(usedModel) &&
+          Boolean(primaryModelName) &&
+          usedModel !== primaryModelName;
+        void this.aiUsageRecorderService.record({
+          feature: AiFeatureType.POST_SUGGESTION,
+          status: AiUsageStatus.SUCCESS,
+          provider: this.aiService.providerName || 'gemini',
+          modelName: usedModel,
+          isFallback,
+          latencyMs: Date.now() - startedAt,
+          usage: structuredResult.usage ?? null,
+          userId: currentUser.id,
+          actorRole,
+          metadata: {
+            tone: dto.tone,
+            hasMedia,
+            suggestionsCount: suggestions.length,
+          },
+        });
       }
 
       return {
@@ -284,6 +364,36 @@ export class PostAiSuggestionService {
       };
     } catch (error) {
       await this.redisService.decrementCounter(quotaKey);
+      if (this.aiUsageRecorderService) {
+        const status =
+          error instanceof HttpException &&
+          error.getStatus() === Number(HttpStatus.TOO_MANY_REQUESTS)
+            ? AiUsageStatus.RATE_LIMITED
+            : error instanceof Error &&
+                error.message.toLowerCase().includes('quá thời gian')
+              ? AiUsageStatus.TIMEOUT
+              : AiUsageStatus.ERROR;
+        void this.aiUsageRecorderService.record({
+          feature: AiFeatureType.POST_SUGGESTION,
+          status,
+          errorCode:
+            status === AiUsageStatus.RATE_LIMITED
+              ? 'RATE_LIMITED'
+              : status === AiUsageStatus.TIMEOUT
+                ? 'TIMEOUT'
+                : 'UPSTREAM_ERROR',
+          provider: this.aiService.providerName || 'gemini',
+          modelName: primaryModelName,
+          isFallback: false,
+          latencyMs: Date.now() - startedAt,
+          userId: currentUser.id,
+          actorRole,
+          metadata: {
+            tone: dto.tone,
+            hasMedia,
+          },
+        });
+      }
       throw error;
     }
   }

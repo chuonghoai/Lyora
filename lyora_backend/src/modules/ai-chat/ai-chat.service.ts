@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleDestroy,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -16,7 +18,17 @@ import { Brackets, DataSource, In, IsNull, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { AiService } from '../ai/ai.service';
-import type { AiChatTurn } from '../ai/interfaces/ai-provider.interface';
+import {
+  AiActorRole,
+  AiFeatureType,
+  AiUsageStatus,
+} from '../ai/enums/ai-telemetry.enums';
+import type {
+  AiChatTurn,
+  AiTokenUsage,
+} from '../ai/interfaces/ai-provider.interface';
+import { AiRuntimeConfigService } from '../ai/services/ai-runtime-config.service';
+import { AiUsageRecorderService } from '../ai/services/ai-usage-recorder.service';
 import type {
   MessageAttachment,
   MessageSharedPostPreview,
@@ -147,7 +159,19 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
     private readonly realtimeGateway: RealtimeGateway,
     private readonly configService: ConfigService,
     private readonly dataSource: DataSource,
+    @Optional()
+    private readonly aiRuntimeConfigService?: AiRuntimeConfigService,
+    @Optional()
+    private readonly aiUsageRecorderService?: AiUsageRecorderService,
   ) {}
+
+  private async isAiChatEnabled(): Promise<boolean> {
+    if (!this.aiRuntimeConfigService) {
+      return true;
+    }
+    const settings = await this.aiRuntimeConfigService.getEffectiveSettings();
+    return settings.aiChatEnabled;
+  }
 
   onModuleDestroy(): void {
     for (const active of this.activeStreams.values()) {
@@ -185,13 +209,15 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
         }
       : null;
 
+    const chatEnabled = await this.isAiChatEnabled();
+
     return {
       id: conversation.id,
       assistantId: LYORA_AI_ASSISTANT_ID,
       assistantName: LYORA_AI_ASSISTANT_NAME,
       assistantRoleLabel: getAssistantRoleLabel(user.role),
       userRole: user.role,
-      isAiAvailable: this.aiService.isAvailable,
+      isAiAvailable: this.aiService.isAvailable && chatEnabled,
       quickPrompts: getQuickPromptsByRole(user.role),
       lastMessage,
       createdAt: conversation.createdAt.toISOString(),
@@ -424,6 +450,12 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
       );
     }
 
+    if (!(await this.isAiChatEnabled())) {
+      throw new ServiceUnavailableException(
+        'Trợ lý Lyora AI hiện đang tạm dừng theo cấu hình hệ thống.',
+      );
+    }
+
     if (this.activeStreams.has(user.id)) {
       throw new BadRequestException(
         'Lyora AI đang phản hồi câu hỏi trước đó. Vui lòng đợi xong hoặc nhấn Dừng tạo.',
@@ -649,6 +681,12 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
         'Trợ lý Lyora AI hiện chưa khả dụng. Vui lòng thử lại sau.',
       );
     }
+
+    if (!(await this.isAiChatEnabled())) {
+      throw new ServiceUnavailableException(
+        'Trợ lý Lyora AI hiện đang tạm dừng theo cấu hình hệ thống.',
+      );
+    }
     if (this.activeStreams.has(user.id)) {
       throw new BadRequestException(
         'Lyora AI đang phản hồi câu hỏi trước đó. Vui lòng đợi xong hoặc nhấn Dừng tạo.',
@@ -768,8 +806,45 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
     let pendingDelta = '';
     let seq = 0;
     let resolvedModelName: string | null = null;
+    let resolvedUsage: AiTokenUsage | undefined;
     let blockedBySafety = false;
     let flushTimer: NodeJS.Timeout | null = null;
+    const actorRole =
+      user.role === UserRole.ADMIN ? AiActorRole.ADMIN : AiActorRole.CLIENT;
+    const hasMedia =
+      userMessage.type === AiMessageType.IMAGE ||
+      userMessage.type === AiMessageType.AUDIO ||
+      (Array.isArray(userMessage.attachments) &&
+        userMessage.attachments.length > 0);
+    const primaryModelName = this.aiService.modelName || null;
+    const recordChatUsage = (
+      status: AiUsageStatus,
+      latencyMs: number,
+      errorCode?: string | null,
+    ) => {
+      if (!this.aiUsageRecorderService) return;
+      const modelName = resolvedModelName || primaryModelName;
+      const isFallback =
+        Boolean(resolvedModelName) &&
+        Boolean(primaryModelName) &&
+        resolvedModelName !== primaryModelName;
+      void this.aiUsageRecorderService.record({
+        feature: AiFeatureType.AI_CHAT,
+        status,
+        errorCode: errorCode ?? null,
+        provider: this.aiService.providerName || 'gemini',
+        modelName,
+        isFallback,
+        latencyMs,
+        usage: resolvedUsage ?? null,
+        userId: user.id,
+        actorRole,
+        metadata: {
+          messageType: userMessage.type,
+          hasMedia,
+        },
+      });
+    };
 
     const flushPendingDelta = () => {
       if (flushTimer) {
@@ -793,10 +868,15 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
     };
 
     try {
-      const historyLimit = this.configService.get<number>(
-        'ai.chatHistoryLimit',
-        14,
-      );
+      const runtimeSettings = this.aiRuntimeConfigService
+        ? await this.aiRuntimeConfigService.getEffectiveSettings()
+        : null;
+      const historyLimit =
+        runtimeSettings?.aiChatHistoryLimit ??
+        this.configService.get<number>('ai.chatHistoryLimit', 14);
+      const maxOutputTokens =
+        runtimeSettings?.aiChatMaxOutputTokens ??
+        this.configService.get<number>('ai.chatMaxOutputTokens', 1536);
       const recentHistoryRows = await this.loadRecentHistoryBefore(
         conversationId,
         userMessage,
@@ -911,12 +991,16 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
             mediaParts:
               currentMediaParts.length > 0 ? currentMediaParts : undefined,
           },
+          maxOutputTokens,
           temperature: 0.2,
           topP: 0.85,
         },
         activeStream.abortController.signal,
       )) {
         resolvedModelName = chunk.modelName || resolvedModelName;
+        if (chunk.usage) {
+          resolvedUsage = chunk.usage;
+        }
 
         if (chunk.type === 'delta' && chunk.text) {
           accumulatedText += chunk.text;
@@ -943,6 +1027,11 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
       const latencyMs = Date.now() - startedAt;
 
       if (blockedBySafety) {
+        recordChatUsage(
+          AiUsageStatus.BLOCKED_SAFETY,
+          latencyMs,
+          'SAFETY_BLOCKED',
+        );
         const savedRefusal = await this.persistAssistantMessage({
           conversationId,
           content: AI_CHAT_SAFETY_REFUSAL_MESSAGE,
@@ -970,6 +1059,7 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
       const finalText = accumulatedText.trim();
 
       if (activeStream.stoppedByUser) {
+        recordChatUsage(AiUsageStatus.STOPPED, latencyMs);
         let savedStopped: AiChatMessageResponse | null = null;
         if (finalText.length > 0) {
           const entity = await this.persistAssistantMessage({
@@ -999,6 +1089,7 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
       }
 
       if (finalText.length === 0) {
+        recordChatUsage(AiUsageStatus.ERROR, latencyMs, 'EMPTY_RESPONSE');
         const errPayload: AiChatStreamErrorPayload = {
           conversationId,
           streamId,
@@ -1015,6 +1106,7 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
         return;
       }
 
+      recordChatUsage(AiUsageStatus.SUCCESS, latencyMs);
       const savedAssistant = await this.persistAssistantMessage({
         conversationId,
         content: finalText,
@@ -1043,6 +1135,7 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
       flushPendingDelta();
 
       if (activeStream.stoppedByUser) {
+        recordChatUsage(AiUsageStatus.STOPPED, Date.now() - startedAt);
         const partial = accumulatedText.trim();
         let savedStopped: AiChatMessageResponse | null = null;
         if (partial.length > 0) {
@@ -1072,6 +1165,20 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
       }
 
       const errorMessage = this.extractSafeErrorMessage(error);
+      const failureStatus =
+        error instanceof HttpException &&
+        error.getStatus() === Number(HttpStatus.TOO_MANY_REQUESTS)
+          ? AiUsageStatus.RATE_LIMITED
+          : errorMessage.toLowerCase().includes('quá thời gian')
+            ? AiUsageStatus.TIMEOUT
+            : AiUsageStatus.ERROR;
+      const failureCode =
+        failureStatus === AiUsageStatus.RATE_LIMITED
+          ? 'RATE_LIMITED'
+          : failureStatus === AiUsageStatus.TIMEOUT
+            ? 'TIMEOUT'
+            : 'UPSTREAM_ERROR';
+      recordChatUsage(failureStatus, Date.now() - startedAt, failureCode);
       this.logger.warn(
         `AI chat stream failed for user=${user.id}: ${errorMessage}`,
       );

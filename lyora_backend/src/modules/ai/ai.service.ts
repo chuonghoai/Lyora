@@ -31,7 +31,29 @@ export class AiService {
     return this.provider.isConfigured;
   }
 
+  get providerName(): string {
+    return this.provider.providerName;
+  }
+
+  get modelName(): string {
+    return this.provider.modelName;
+  }
+
+  get fallbackModelName(): string {
+    return (
+      this.provider.fallbackModelName ??
+      this.configService.get<string>('ai.fallbackModel', 'gemma-4-31b-it')
+    );
+  }
+
   async generateStructured<T>(request: AiStructuredRequest): Promise<T> {
+    const result = await this.generateStructuredWithMeta<T>(request);
+    return result.data;
+  }
+
+  async generateStructuredWithMeta<T>(
+    request: AiStructuredRequest,
+  ): Promise<AiStructuredResult<T>> {
     if (!this.provider.isConfigured) {
       throw new ServiceUnavailableException(
         'Tính năng gợi ý AI hiện chưa khả dụng',
@@ -51,12 +73,20 @@ export class AiService {
     const startedAt = Date.now();
 
     try {
-      const result = await this.provider.generateStructured<T>(
-        request,
-        abortController.signal,
-      );
+      const result = this.provider.generateStructuredWithMeta
+        ? await this.provider.generateStructuredWithMeta<T>(
+            request,
+            abortController.signal,
+          )
+        : {
+            data: await this.provider.generateStructured<T>(
+              request,
+              abortController.signal,
+            ),
+            modelName: this.provider.modelName,
+          };
       this.logger.log(
-        `AI request succeeded: provider=${this.provider.providerName} model=${this.provider.modelName} durationMs=${Date.now() - startedAt}`,
+        `AI request succeeded: provider=${this.provider.providerName} model=${result.modelName} durationMs=${Date.now() - startedAt}`,
       );
       return result;
     } catch (error) {
@@ -110,6 +140,102 @@ export class AiService {
       throw new BadGatewayException(
         'Không thể tạo gợi ý lúc này, vui lòng thử lại.',
       );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async pingConnection(): Promise<{
+    ok: boolean;
+    provider: string;
+    modelName: string | null;
+    isFallback: boolean;
+    latencyMs: number;
+    errorCode?: string;
+    message: string;
+  }> {
+    const startedAt = Date.now();
+    if (!this.provider.isConfigured) {
+      return {
+        ok: false,
+        provider: this.provider.providerName,
+        modelName: null,
+        isFallback: false,
+        latencyMs: Math.max(1, Date.now() - startedAt),
+        errorCode: 'NOT_CONFIGURED',
+        message: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ backend.',
+      };
+    }
+
+    const timeoutMs = Math.min(
+      15000,
+      this.configService.get<number>('ai.timeoutMs', 15000),
+    );
+    const abortController = new AbortController();
+    const timer = setTimeout(() => abortController.abort(), timeoutMs);
+
+    try {
+      const request: AiStructuredRequest = {
+        systemInstruction: 'Trả về JSON {"ok": true} để xác nhận kết nối.',
+        userPrompt: 'ping',
+        responseSchema: {
+          type: 'object',
+          properties: { ok: { type: 'boolean' } },
+          required: ['ok'],
+        },
+        maxOutputTokens: 32,
+        temperature: 0,
+      };
+      const result = this.provider.generateStructuredWithMeta
+        ? await this.provider.generateStructuredWithMeta<{ ok?: boolean }>(
+            request,
+            abortController.signal,
+          )
+        : {
+            data: await this.provider.generateStructured<{ ok?: boolean }>(
+              request,
+              abortController.signal,
+            ),
+            modelName: this.provider.modelName,
+          };
+
+      const latencyMs = Math.max(1, Date.now() - startedAt);
+      const isFallback =
+        Boolean(result.modelName) &&
+        result.modelName !== this.provider.modelName;
+
+      return {
+        ok: true,
+        provider: this.provider.providerName,
+        modelName: result.modelName || this.provider.modelName,
+        isFallback,
+        latencyMs,
+        message: isFallback
+          ? `Kết nối thành công qua model dự phòng (${result.modelName}) trong ${latencyMs} ms.`
+          : `Kết nối ổn định với ${result.modelName || this.provider.modelName} trong ${latencyMs} ms.`,
+      };
+    } catch (error) {
+      const latencyMs = Math.max(1, Date.now() - startedAt);
+      const errorCode =
+        error instanceof AiProviderError
+          ? error.code
+          : abortController.signal.aborted
+            ? 'TIMEOUT'
+            : 'UPSTREAM_ERROR';
+      return {
+        ok: false,
+        provider: this.provider.providerName,
+        modelName: this.provider.modelName,
+        isFallback: false,
+        latencyMs,
+        errorCode,
+        message:
+          errorCode === 'RATE_LIMITED'
+            ? 'Nhà cung cấp AI đang quá tải (429), vui lòng kiểm tra hạn mức API.'
+            : errorCode === 'TIMEOUT'
+              ? 'Kết nối tới nhà cung cấp AI bị quá thời gian chờ.'
+              : 'Không thể kết nối tới nhà cung cấp AI. Vui lòng kiểm tra khóa API và mạng máy chủ.',
+      };
     } finally {
       clearTimeout(timer);
     }

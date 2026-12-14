@@ -2,6 +2,8 @@ import * as dotenv from 'dotenv';
 import * as path from 'path';
 import { DataSource } from 'typeorm';
 import { parsePostgresConnectionConfig } from './postgres-connection.util';
+import { AiFeatureSetting } from '../modules/ai/entities/ai-feature-setting.entity';
+import { AiUsageLog } from '../modules/ai/entities/ai-usage-log.entity';
 import { AiConversation } from '../modules/ai-chat/entities/ai-conversation.entity';
 import { AiMessage } from '../modules/ai-chat/entities/ai-message.entity';
 import { ConversationMember } from '../modules/conversations/entities/conversation-member.entity';
@@ -51,6 +53,8 @@ export const AppDataSource = new DataSource({
     PostAppeal,
     PostFeedback,
     PostModerationReview,
+    AiFeatureSetting,
+    AiUsageLog,
     AiConversation,
     AiMessage,
     SupportConversation,

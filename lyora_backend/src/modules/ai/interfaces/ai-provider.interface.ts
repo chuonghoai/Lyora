@@ -13,9 +13,16 @@ export interface AiStructuredRequest {
   safetyMode?: 'STANDARD' | 'MODERATION';
 }
 
+export interface AiTokenUsage {
+  promptTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+}
+
 export interface AiStructuredResult<T> {
   data: T;
   modelName: string;
+  usage?: AiTokenUsage;
 }
 
 export interface AiChatTurn {
@@ -39,6 +46,7 @@ export interface AiChatStreamChunk {
   modelName: string;
   finishReason?: string;
   blockedBySafety?: boolean;
+  usage?: AiTokenUsage;
 }
 
 export type AiProviderErrorCode =
@@ -62,6 +70,7 @@ export class AiProviderError extends Error {
 export interface IAiProvider {
   readonly providerName: string;
   readonly modelName: string;
+  readonly fallbackModelName?: string;
   readonly isConfigured: boolean;
   generateStructured<T>(
     request: AiStructuredRequest,

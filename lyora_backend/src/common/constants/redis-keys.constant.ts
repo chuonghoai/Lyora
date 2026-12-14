@@ -17,6 +17,7 @@ export const REDIS_KEYS = {
   feedSeen: (userId: string): string => `feed:seen:${userId}`,
   postTaggingLock: (): string => 'lock:post-tagging',
   postAiBlockToken: (token: string): string => `post:ai:block:${token}`,
+  aiRuntimeSettings: (): string => 'ai:settings:global',
 } as const;
 
 export const REDIS_TTL = {
@@ -31,4 +32,5 @@ export const REDIS_TTL = {
   FEED_SEEN_SECONDS: 3 * 24 * 3600,
   POST_TAGGING_LOCK_SECONDS: 110,
   POST_AI_BLOCK_TOKEN_SECONDS: 30 * 60,
+  AI_RUNTIME_SETTINGS_SECONDS: 60,
 } as const;

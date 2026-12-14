@@ -1,0 +1,31 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AiModule } from '../ai/ai.module';
+import { AiUsageLog } from '../ai/entities/ai-usage-log.entity';
+import { AiConversation } from '../ai-chat/entities/ai-conversation.entity';
+import { AiMessage } from '../ai-chat/entities/ai-message.entity';
+import { PostFeedback } from '../posts/entities/post-feedback.entity';
+import { PostModerationReview } from '../posts/entities/post-moderation-review.entity';
+import { Post } from '../posts/entities/post.entity';
+import { PostsModule } from '../posts/posts.module';
+import { AdminAiController } from './admin-ai.controller';
+import { AdminAiService } from './admin-ai.service';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([
+      AiUsageLog,
+      AiConversation,
+      AiMessage,
+      PostModerationReview,
+      Post,
+      PostFeedback,
+    ]),
+    AiModule,
+    PostsModule,
+  ],
+  controllers: [AdminAiController],
+  providers: [AdminAiService],
+  exports: [AdminAiService],
+})
+export class AdminAiModule {}

@@ -404,7 +404,7 @@ export class PostsService {
       };
     }
 
-    if (this.shouldUseRecommendedFeed(query)) {
+    if (await this.shouldUseRecommendedFeed(query)) {
       return this.findRecommendedPaginated(currentUser, query, friendIds);
     }
 
@@ -428,17 +428,25 @@ export class PostsService {
    * Bảng tin đề xuất chỉ dùng cho trang chủ: filter all/friends và không có bộ lọc
    * nào khác. Mọi trường hợp còn lại (hồ sơ, tìm kiếm, video, admin) giữ thứ tự mới nhất.
    */
-  private shouldUseRecommendedFeed(query: PostQueryDto): boolean {
+  private async shouldUseRecommendedFeed(
+    query: PostQueryDto,
+  ): Promise<boolean> {
     const filter = query.filter ?? 'all';
-    return (
-      Boolean(this.feedRankingService?.isEnabled) &&
-      query.sort === 'recommended' &&
-      (filter === 'all' || filter === 'friends') &&
-      !query.authorId &&
-      !query.search?.trim() &&
-      !query.visibility &&
-      !query.mediaType
-    );
+    if (
+      !this.feedRankingService ||
+      query.sort !== 'recommended' ||
+      (filter !== 'all' && filter !== 'friends') ||
+      query.authorId ||
+      query.search?.trim() ||
+      query.visibility ||
+      query.mediaType
+    ) {
+      return false;
+    }
+    if (typeof this.feedRankingService.isRankingEnabled === 'function') {
+      return this.feedRankingService.isRankingEnabled();
+    }
+    return Boolean(this.feedRankingService.isEnabled);
   }
 
   /**
@@ -1686,6 +1694,8 @@ export class PostsService {
       targetPostContext: params.targetPostContext,
       content: params.content,
       media: params.media,
+      authorId: params.currentUser.id,
+      actorRole: params.currentUser.role,
     });
 
     if (evaluation.allowed) {

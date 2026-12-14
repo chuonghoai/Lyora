@@ -11,10 +11,19 @@ import {
   REDIS_KEYS,
   REDIS_TTL,
 } from '../../../common/constants/redis-keys.constant';
+import { UserRole } from '../../../common/enums/role.enum';
 import { RedisService } from '../../../redis/redis.service';
 import { AiService } from '../../ai/ai.service';
+import {
+  AiActorRole,
+  AiFeatureType,
+  AiUsageStatus,
+  type PostModerationFailMode,
+} from '../../ai/enums/ai-telemetry.enums';
 import { AiProviderError } from '../../ai/interfaces/ai-provider.interface';
 import { AiMediaFetcherService } from '../../ai/services/ai-media-fetcher.service';
+import { AiRuntimeConfigService } from '../../ai/services/ai-runtime-config.service';
+import { AiUsageRecorderService } from '../../ai/services/ai-usage-recorder.service';
 import {
   PostAiModerationSeverity,
   PostAiViolationCategory,
@@ -29,6 +38,8 @@ export interface EvaluatePostSubmissionInput {
   targetPostContext?: string | null;
   content: string;
   media: PostMediaItem[];
+  authorId?: string | null;
+  actorRole?: UserRole | null;
 }
 
 export type EvaluatePostSubmissionResult =
@@ -183,6 +194,10 @@ export class PostAiModerationService {
     private readonly redisService?: RedisService,
     @Optional()
     private readonly configService?: ConfigService,
+    @Optional()
+    private readonly aiRuntimeConfigService?: AiRuntimeConfigService,
+    @Optional()
+    private readonly aiUsageRecorderService?: AiUsageRecorderService,
   ) {}
 
   private get isEnabled(): boolean {
@@ -191,7 +206,7 @@ export class PostAiModerationService {
     );
   }
 
-  private get failMode(): 'FAIL_CLOSED' | 'FAIL_OPEN' {
+  private get failMode(): PostModerationFailMode {
     const raw = this.configService?.get<string>(
       'ai.postModerationFailMode',
       'FAIL_CLOSED',
@@ -199,12 +214,39 @@ export class PostAiModerationService {
     return raw === 'FAIL_OPEN' ? 'FAIL_OPEN' : 'FAIL_CLOSED';
   }
 
+  private async resolveModerationRuntime(): Promise<{
+    enabled: boolean;
+    failMode: PostModerationFailMode;
+  }> {
+    if (this.aiRuntimeConfigService) {
+      const settings = await this.aiRuntimeConfigService.getEffectiveSettings();
+      return {
+        enabled: settings.postModerationEnabled,
+        failMode: settings.postModerationFailMode,
+      };
+    }
+    return {
+      enabled: this.isEnabled,
+      failMode: this.failMode,
+    };
+  }
+
   async evaluateSubmission(
     input: EvaluatePostSubmissionInput,
   ): Promise<EvaluatePostSubmissionResult> {
-    if (!this.isEnabled) {
+    const runtime = await this.resolveModerationRuntime();
+    if (!runtime.enabled) {
       return { allowed: true };
     }
+
+    const startedAt = Date.now();
+    const actorRole =
+      input.actorRole === UserRole.ADMIN
+        ? AiActorRole.ADMIN
+        : input.actorRole === UserRole.CLIENT
+          ? AiActorRole.CLIENT
+          : null;
+    const primaryModelName = this.aiService.modelName || null;
 
     const sanitizedContent = sanitizeUntrustedTagText(input.content, 4000);
     const mediaList = input.media ?? [];
@@ -259,7 +301,31 @@ export class PostAiModerationService {
         );
 
       const parsed = result.data;
+      const latencyMs = Date.now() - startedAt;
+      const isFallback =
+        Boolean(result.modelName) &&
+        Boolean(primaryModelName) &&
+        result.modelName !== primaryModelName;
+
       if (parsed?.isViolation !== true) {
+        if (this.aiUsageRecorderService) {
+          void this.aiUsageRecorderService.record({
+            feature: AiFeatureType.POST_MODERATION,
+            status: AiUsageStatus.SUCCESS,
+            provider: this.aiService.providerName || 'gemini',
+            modelName: result.modelName || primaryModelName,
+            isFallback,
+            latencyMs,
+            usage: result.usage ?? null,
+            userId: input.authorId ?? null,
+            actorRole,
+            metadata: {
+              actionType: input.actionType,
+              allowed: true,
+              hasMedia: mediaList.length > 0,
+            },
+          });
+        }
         return { allowed: true };
       }
 
@@ -273,19 +339,64 @@ export class PostAiModerationService {
         parsed.explanation,
         'Hệ thống AI phát hiện nội dung hoặc phương tiện có khả năng không phù hợp với tiêu chuẩn cộng đồng. Bạn có thể chỉnh sửa lại hoặc gửi cho quản trị viên xem xét thủ công.',
       );
+      const resolvedCategories =
+        categories.length > 0 ? categories : [PostAiViolationCategory.OTHER];
+
+      if (this.aiUsageRecorderService) {
+        void this.aiUsageRecorderService.record({
+          feature: AiFeatureType.POST_MODERATION,
+          status: AiUsageStatus.SUCCESS,
+          provider: this.aiService.providerName || 'gemini',
+          modelName: result.modelName || primaryModelName,
+          isFallback,
+          latencyMs,
+          usage: result.usage ?? null,
+          userId: input.authorId ?? null,
+          actorRole,
+          metadata: {
+            actionType: input.actionType,
+            allowed: false,
+            severity,
+            categories: resolvedCategories,
+            isTechnicalFallback: false,
+            hasMedia: mediaList.length > 0,
+          },
+        });
+      }
 
       return {
         allowed: false,
         severity,
-        categories:
-          categories.length > 0 ? categories : [PostAiViolationCategory.OTHER],
+        categories: resolvedCategories,
         summary,
         explanation,
         aiModel: result.modelName || null,
         isTechnicalFallback: false,
       };
     } catch (error) {
+      const latencyMs = Date.now() - startedAt;
       if (error instanceof AiProviderError && error.code === 'SAFETY_BLOCKED') {
+        if (this.aiUsageRecorderService) {
+          void this.aiUsageRecorderService.record({
+            feature: AiFeatureType.POST_MODERATION,
+            status: AiUsageStatus.BLOCKED_SAFETY,
+            errorCode: 'SAFETY_BLOCKED',
+            provider: this.aiService.providerName || 'gemini',
+            modelName: primaryModelName,
+            isFallback: false,
+            latencyMs,
+            userId: input.authorId ?? null,
+            actorRole,
+            metadata: {
+              actionType: input.actionType,
+              allowed: false,
+              severity: PostAiModerationSeverity.HIGH,
+              categories: [PostAiViolationCategory.SAFETY_POLICY],
+              isTechnicalFallback: false,
+              hasMedia: mediaList.length > 0,
+            },
+          });
+        }
         return {
           allowed: false,
           severity: PostAiModerationSeverity.HIGH,
@@ -302,10 +413,40 @@ export class PostAiModerationService {
       const errorMessage =
         error instanceof Error ? error.message : 'Unknown error';
       this.logger.warn(
-        `Kiểm duyệt AI gặp lỗi kỹ thuật (${errorMessage}), failMode=${this.failMode}`,
+        `Kiểm duyệt AI gặp lỗi kỹ thuật (${errorMessage}), failMode=${runtime.failMode}`,
       );
 
-      if (this.failMode === 'FAIL_OPEN') {
+      const errorStatus =
+        error instanceof AiProviderError && error.code === 'RATE_LIMITED'
+          ? AiUsageStatus.RATE_LIMITED
+          : error instanceof AiProviderError && error.code === 'TIMEOUT'
+            ? AiUsageStatus.TIMEOUT
+            : AiUsageStatus.ERROR;
+      const errorCode =
+        error instanceof AiProviderError ? error.code : 'UPSTREAM_ERROR';
+
+      if (this.aiUsageRecorderService) {
+        void this.aiUsageRecorderService.record({
+          feature: AiFeatureType.POST_MODERATION,
+          status: errorStatus,
+          errorCode,
+          provider: this.aiService.providerName || 'gemini',
+          modelName: primaryModelName,
+          isFallback: false,
+          latencyMs,
+          userId: input.authorId ?? null,
+          actorRole,
+          metadata: {
+            actionType: input.actionType,
+            allowed: runtime.failMode === 'FAIL_OPEN',
+            isTechnicalFallback: true,
+            failMode: runtime.failMode,
+            hasMedia: mediaList.length > 0,
+          },
+        });
+      }
+
+      if (runtime.failMode === 'FAIL_OPEN') {
         return { allowed: true };
       }
 

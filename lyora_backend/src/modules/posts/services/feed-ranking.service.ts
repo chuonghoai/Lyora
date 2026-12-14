@@ -7,6 +7,7 @@ import {
   REDIS_TTL,
 } from '../../../common/constants/redis-keys.constant';
 import { RedisService } from '../../../redis/redis.service';
+import { AiRuntimeConfigService } from '../../ai/services/ai-runtime-config.service';
 import { PostComment } from '../entities/post-comment.entity';
 import { PostFeedback } from '../entities/post-feedback.entity';
 import { PostReaction } from '../entities/post-reaction.entity';
@@ -306,12 +307,22 @@ export class FeedRankingService {
     private readonly postFeedbackRepository?: Repository<PostFeedback>,
     @Optional()
     private readonly configService?: ConfigService,
+    @Optional()
+    private readonly aiRuntimeConfigService?: AiRuntimeConfigService,
   ) {}
 
   get isEnabled(): boolean {
     return (
       this.configService?.get<boolean>('feed.rankingEnabled', true) ?? true
     );
+  }
+
+  async isRankingEnabled(): Promise<boolean> {
+    if (this.aiRuntimeConfigService) {
+      const settings = await this.aiRuntimeConfigService.getEffectiveSettings();
+      return settings.feedRankingEnabled;
+    }
+    return this.isEnabled;
   }
 
   get weights(): FeedRankingWeights {

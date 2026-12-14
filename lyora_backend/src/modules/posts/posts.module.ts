@@ -56,6 +56,7 @@ import { PostTaggingService } from './services/post-tagging.service';
     AdminPostsService,
     CloudinaryService,
     PostAiModerationService,
+    PostTaggingService,
   ],
 })
 export class PostsModule {}

@@ -11,6 +11,14 @@ import {
 import { RedisService } from '../../../redis/redis.service';
 import { AiService } from '../../ai/ai.service';
 import {
+  AiActorRole,
+  AiFeatureType,
+  AiUsageStatus,
+} from '../../ai/enums/ai-telemetry.enums';
+import type { AiStructuredResult } from '../../ai/interfaces/ai-provider.interface';
+import { AiRuntimeConfigService } from '../../ai/services/ai-runtime-config.service';
+import { AiUsageRecorderService } from '../../ai/services/ai-usage-recorder.service';
+import {
   isPostTopic,
   MAX_TOPICS_PER_POST,
   MIN_TAGGABLE_CONTENT_LENGTH,
@@ -134,6 +142,10 @@ export class PostTaggingService {
     private readonly configService?: ConfigService,
     @Optional()
     private readonly redisService?: RedisService,
+    @Optional()
+    private readonly aiRuntimeConfigService?: AiRuntimeConfigService,
+    @Optional()
+    private readonly aiUsageRecorderService?: AiUsageRecorderService,
   ) {}
 
   private get enabled(): boolean {
@@ -150,9 +162,27 @@ export class PostTaggingService {
     );
   }
 
+  private async resolveRuntimeConfig(): Promise<{
+    enabled: boolean;
+    batchSize: number;
+  }> {
+    if (this.aiRuntimeConfigService) {
+      const settings = await this.aiRuntimeConfigService.getEffectiveSettings();
+      return {
+        enabled: settings.postTaggingEnabled && this.aiService.isAvailable,
+        batchSize: settings.postTaggingBatchSize,
+      };
+    }
+    return {
+      enabled: this.enabled,
+      batchSize: this.batchSize,
+    };
+  }
+
   @Cron('0 */2 * * * *', { name: 'post-topic-tagging' })
   async handleCron(): Promise<void> {
-    if (!this.enabled || this.running) return;
+    const runtime = await this.resolveRuntimeConfig();
+    if (!runtime.enabled || this.running) return;
 
     // Khi chạy nhiều instance backend, chỉ một instance được gọi AI mỗi lượt.
     if (this.redisService) {
@@ -166,7 +196,10 @@ export class PostTaggingService {
 
     this.running = true;
     try {
-      const result = await this.tagPendingBatch();
+      const result = await this.tagPendingBatch({
+        batchSize: runtime.batchSize,
+        actorRole: AiActorRole.SYSTEM,
+      });
       if (result.processed > 0) {
         this.logger.log(
           `Gắn chủ đề: ${result.processed} bài (thành công ${result.tagged}, thử lại ${result.retried}, thất bại ${result.failed})`,
@@ -181,7 +214,74 @@ export class PostTaggingService {
     }
   }
 
-  async tagPendingBatch(): Promise<TaggingRunResult> {
+  async triggerManualBatch(
+    adminUserId?: string,
+  ): Promise<TaggingRunResult & { remainingPending: number; busy?: boolean }> {
+    if (this.running) {
+      const remainingPending = await this.postRepository.count({
+        where: {
+          topicsStatus: PostTopicsStatus.PENDING,
+          moderationStatus: PostModerationStatus.ACTIVE,
+        },
+      });
+      return {
+        processed: 0,
+        tagged: 0,
+        retried: 0,
+        failed: 0,
+        remainingPending,
+        busy: true,
+      };
+    }
+
+    const runtime = await this.resolveRuntimeConfig();
+    this.running = true;
+    try {
+      const result = await this.tagPendingBatch({
+        batchSize: runtime.batchSize,
+        actorRole: AiActorRole.ADMIN,
+        userId: adminUserId ?? null,
+      });
+      const remainingPending = await this.postRepository.count({
+        where: {
+          topicsStatus: PostTopicsStatus.PENDING,
+          moderationStatus: PostModerationStatus.ACTIVE,
+        },
+      });
+      return {
+        ...result,
+        remainingPending,
+      };
+    } finally {
+      this.running = false;
+    }
+  }
+
+  async resetFailedPosts(): Promise<number> {
+    const updateResult = await this.postRepository
+      .createQueryBuilder()
+      .update(Post)
+      .set({
+        topicsStatus: PostTopicsStatus.PENDING,
+        topicsAttempts: 0,
+      })
+      .where('"topicsStatus" = :failedStatus', {
+        failedStatus: PostTopicsStatus.FAILED,
+      })
+      .andWhere('"moderationStatus" = :activeStatus', {
+        activeStatus: PostModerationStatus.ACTIVE,
+      })
+      .andWhere('"deletedAt" IS NULL')
+      .execute();
+    return updateResult.affected ?? 0;
+  }
+
+  async tagPendingBatch(options?: {
+    batchSize?: number;
+    actorRole?: AiActorRole;
+    userId?: string | null;
+  }): Promise<TaggingRunResult> {
+    const effectiveBatchSize = options?.batchSize ?? this.batchSize;
     const posts = await this.postRepository.find({
       select: {
         id: true,
@@ -194,7 +294,7 @@ export class PostTaggingService {
         moderationStatus: PostModerationStatus.ACTIVE,
       },
       order: { createdAt: 'DESC' },
-      take: this.batchSize,
+      take: effectiveBatchSize,
     });
 
     const result: TaggingRunResult = {
@@ -206,16 +306,35 @@ export class PostTaggingService {
     if (posts.length === 0) return result;
 
     let topicsByIndex = new Map<number, PostTopic[]>();
+    const startedAt = Date.now();
+    const primaryModelName = this.aiService.modelName || null;
+    let usedModel: string | null = primaryModelName;
+    let usedTokens: AiStructuredResult<RawTaggingResponse>['usage'];
+    let callError: unknown = null;
+
     try {
-      const response =
-        await this.aiService.generateStructured<RawTaggingResponse>({
-          systemInstruction: POST_TAGGING_SYSTEM_INSTRUCTION,
-          userPrompt: buildPostTaggingPrompt(posts),
-          responseSchema: POST_TAGGING_RESPONSE_SCHEMA,
-          temperature: 0,
-        });
-      topicsByIndex = this.parseResponse(response, posts.length);
+      const requestPayload = {
+        systemInstruction: POST_TAGGING_SYSTEM_INSTRUCTION,
+        userPrompt: buildPostTaggingPrompt(posts),
+        responseSchema: POST_TAGGING_RESPONSE_SCHEMA,
+        temperature: 0,
+      };
+      const structuredResult: AiStructuredResult<RawTaggingResponse> =
+        typeof this.aiService.generateStructuredWithMeta === 'function'
+          ? await this.aiService.generateStructuredWithMeta<RawTaggingResponse>(
+              requestPayload,
+            )
+          : {
+              data: await this.aiService.generateStructured<RawTaggingResponse>(
+                requestPayload,
+              ),
+              modelName: primaryModelName ?? '',
+            };
+      usedModel = structuredResult.modelName || primaryModelName;
+      usedTokens = structuredResult.usage;
+      topicsByIndex = this.parseResponse(structuredResult.data, posts.length);
     } catch (error) {
+      callError = error;
       this.logger.warn(
         `AI gắn chủ đề lỗi, sẽ thử lại lượt sau: ${(error as Error).message}`,
       );
@@ -242,6 +361,32 @@ export class PostTaggingService {
       });
       if (failed) result.failed += 1;
       else result.retried += 1;
+    }
+
+    if (this.aiUsageRecorderService) {
+      const isFallback =
+        Boolean(usedModel) &&
+        Boolean(primaryModelName) &&
+        usedModel !== primaryModelName;
+      const isFailedCall = Boolean(callError);
+      void this.aiUsageRecorderService.record({
+        feature: AiFeatureType.POST_TAGGING,
+        status: isFailedCall ? AiUsageStatus.ERROR : AiUsageStatus.SUCCESS,
+        errorCode: isFailedCall ? 'UPSTREAM_ERROR' : null,
+        provider: this.aiService.providerName || 'gemini',
+        modelName: usedModel,
+        isFallback,
+        latencyMs: Date.now() - startedAt,
+        usage: usedTokens ?? null,
+        userId: options?.userId ?? null,
+        actorRole: options?.actorRole ?? AiActorRole.SYSTEM,
+        metadata: {
+          batchSize: posts.length,
+          taggedCount: result.tagged,
+          retriedCount: result.retried,
+          failedCount: result.failed,
+        },
+      });
     }
 
     return result;

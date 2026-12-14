@@ -2,7 +2,7 @@ import { Repository } from 'typeorm';
 import { RedisService } from '../../../redis/redis.service';
 import { AiService } from '../../ai/ai.service';
 import { Post } from '../entities/post.entity';
-import { PostTopicsStatus } from '../enums/post.enums';
+import { PostModerationStatus, PostTopicsStatus } from '../enums/post.enums';
 import {
   buildPostTaggingPrompt,
   hashPostContent,
@@ -134,5 +134,42 @@ describe('PostTaggingService', () => {
     );
     await service.handleCron();
     expect(postRepo.find).not.toHaveBeenCalled();
+  });
+
+  it('resetFailedPosts chỉ đưa bài FAILED đang ACTIVE và chưa xóa về PENDING', async () => {
+    const whereMock = jest.fn().mockReturnThis();
+    const andWhereMock = jest.fn().mockReturnThis();
+    const setMock = jest.fn().mockReturnThis();
+    const executeMock = jest.fn().mockResolvedValue({ affected: 3 });
+    const qb = {
+      update: jest.fn().mockReturnThis(),
+      set: setMock,
+      where: whereMock,
+      andWhere: andWhereMock,
+      execute: executeMock,
+    };
+    const postRepo = {
+      createQueryBuilder: jest.fn().mockReturnValue(qb),
+    };
+    const service = new PostTaggingService(
+      postRepo as unknown as Repository<Post>,
+      { isAvailable: true } as unknown as AiService,
+    );
+
+    const resetCount = await service.resetFailedPosts();
+
+    expect(resetCount).toBe(3);
+    expect(setMock).toHaveBeenCalledWith({
+      topicsStatus: PostTopicsStatus.PENDING,
+      topicsAttempts: 0,
+    });
+    expect(whereMock).toHaveBeenCalledWith('"topicsStatus" = :failedStatus', {
+      failedStatus: PostTopicsStatus.FAILED,
+    });
+    expect(andWhereMock).toHaveBeenCalledWith(
+      '"moderationStatus" = :activeStatus',
+      { activeStatus: PostModerationStatus.ACTIVE },
+    );
+    expect(andWhereMock).toHaveBeenCalledWith('"deletedAt" IS NULL');
   });
 });

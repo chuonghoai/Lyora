@@ -1,0 +1,24 @@
+export enum AiFeatureType {
+  AI_CHAT = 'AI_CHAT',
+  POST_MODERATION = 'POST_MODERATION',
+  POST_SUGGESTION = 'POST_SUGGESTION',
+  POST_TAGGING = 'POST_TAGGING',
+  HEALTH_CHECK = 'HEALTH_CHECK',
+}
+
+export enum AiUsageStatus {
+  SUCCESS = 'SUCCESS',
+  STOPPED = 'STOPPED',
+  BLOCKED_SAFETY = 'BLOCKED_SAFETY',
+  RATE_LIMITED = 'RATE_LIMITED',
+  TIMEOUT = 'TIMEOUT',
+  ERROR = 'ERROR',
+}
+
+export enum AiActorRole {
+  CLIENT = 'CLIENT',
+  ADMIN = 'ADMIN',
+  SYSTEM = 'SYSTEM',
+}
+
+export type PostModerationFailMode = 'FAIL_CLOSED' | 'FAIL_OPEN';

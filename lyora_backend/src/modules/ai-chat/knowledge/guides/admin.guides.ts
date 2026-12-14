@@ -10,9 +10,9 @@ export const ADMIN_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
     uiEntryPoint:
       'Thanh điều hướng trái AdminSidebar và trang "Bảng điều khiển" (/admin)',
     steps: [
-      '5 phân hệ quản trị đã hoạt động đầy đủ: "Bảng điều khiển" (/admin), "Quản lý người dùng" (/admin/users), "Quản lý bài viết" (/admin/posts), "Hỗ trợ người dùng" (/admin/support) và "Tin nhắn" (/admin/messages).',
-      'Tại "Bảng điều khiển" (/admin), quản trị viên theo dõi các khối thống kê người dùng và thống kê bài viết của nền tảng.',
-      'Lưu ý 5 mục trên thanh điều hướng hiện đang ở trạng thái "Sắp ra mắt" (chưa triển khai): "Quản lý bình luận", "Báo cáo & Kiểm duyệt", "Quản lý tính năng AI", "Báo cáo & Phân tích" và "Cài đặt hệ thống".',
+      '7 phân hệ quản trị đã hoạt động đầy đủ: "Bảng điều khiển" (/admin), "Quản lý người dùng" (/admin/users), "Quản lý bài viết" (/admin/posts), "Hỗ trợ người dùng" (/admin/support), "Tin nhắn" (/admin/messages), "Quản lý tính năng AI" (/admin/ai) và "Báo cáo & Phân tích" (/admin/analytics).',
+      'Tại "Bảng điều khiển" (/admin), quản trị viên theo dõi các khối thống kê người dùng, bài viết và tình hình sử dụng AI của nền tảng.',
+      'Lưu ý 3 mục trên thanh điều hướng hiện đang ở trạng thái "Chưa mở" (chưa triển khai): "Quản lý bình luận", "Báo cáo & Kiểm duyệt" và "Cài đặt hệ thống".',
     ],
     exactUiLabels: [
       'Bảng điều khiển',
@@ -307,5 +307,49 @@ export const ADMIN_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
       'lyora_web/src/ui/admin/messages/AdminConversationDetailPanel.tsx',
     ],
     lastVerifiedAt: '2026-12-05',
+  },
+  {
+    id: 'admin-ai-management-and-analytics',
+    audience: 'ADMIN',
+    category: 'ADMIN_USERS',
+    title:
+      'Quản lý tính năng AI (/admin/ai) và Báo cáo & Phân tích AI (/admin/analytics)',
+    routePath: '/admin/ai',
+    uiEntryPoint:
+      'Mục "Quản lý tính năng AI" (/admin/ai) và mục "Báo cáo & Phân tích" (/admin/analytics)',
+    steps: [
+      'Mở mục "Quản lý tính năng AI" (/admin/ai) để xem trạng thái hạ tầng AI (model chính/dự phòng), bấm "Kiểm tra kết nối AI", bật/tắt 4 tính năng AI (Trợ lý Lyora AI, AI Kiểm duyệt bài viết, AI Gợi ý nội dung, AI Gắn chủ đề & Bảng tin đề xuất) và điều chỉnh tham số vận hành rồi bấm "Lưu cấu hình".',
+      'Tại /admin/ai, quản trị viên cũng có thể bấm "Chạy gắn chủ đề ngay" để xử lý 1 lô bài viết đang chờ hoặc "Đưa bài lỗi về hàng đợi" khi có bài gắn chủ đề thất bại.',
+      'Mở mục "Báo cáo & Phân tích" (/admin/analytics) để theo dõi biểu đồ xu hướng lượt gọi AI, phân bổ theo 4 tính năng, phân tích chuyên sâu (Chủ đề bài viết, Trợ lý Lyora AI, Gợi ý soạn bài), nhật ký vận hành AI và xuất báo cáo CSV.',
+    ],
+    exactUiLabels: [
+      'Quản lý tính năng AI',
+      'Báo cáo & Phân tích',
+      'Kiểm tra kết nối AI',
+      'Lưu cấu hình',
+      'Chạy gắn chủ đề ngay',
+      'Xuất báo cáo tổng hợp (CSV)',
+    ],
+    keywords: [
+      'quan ly ai',
+      'tinh nang ai',
+      'bao cao ai',
+      'phan tich ai',
+      'bieu do ai',
+      'kiem tra ket noi ai',
+      'xuat bao cao csv',
+      'gan chu de',
+      'fail closed',
+      'fail open',
+    ],
+    relatedGuideIds: [
+      'admin-navigation-and-dashboard',
+      'admin-posts-moderation',
+    ],
+    sourceFiles: [
+      'lyora_web/src/ui/admin/ai/AdminAiView.tsx',
+      'lyora_web/src/ui/admin/analytics/AdminAnalyticsView.tsx',
+    ],
+    lastVerifiedAt: '2026-12-14',
   },
 ];

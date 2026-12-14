@@ -1,12 +1,18 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { AI_PROVIDER } from './ai.constants';
 import { AiService } from './ai.service';
+import { AiFeatureSetting } from './entities/ai-feature-setting.entity';
+import { AiUsageLog } from './entities/ai-usage-log.entity';
 import type { IAiProvider } from './interfaces/ai-provider.interface';
 import { GeminiProvider } from './providers/gemini.provider';
 import { AiMediaFetcherService } from './services/ai-media-fetcher.service';
+import { AiRuntimeConfigService } from './services/ai-runtime-config.service';
+import { AiUsageRecorderService } from './services/ai-usage-recorder.service';
 
 @Module({
+  imports: [TypeOrmModule.forFeature([AiFeatureSetting, AiUsageLog])],
   providers: [
     GeminiProvider,
     {
@@ -34,7 +40,14 @@ import { AiMediaFetcherService } from './services/ai-media-fetcher.service';
     },
     AiService,
     AiMediaFetcherService,
+    AiRuntimeConfigService,
+    AiUsageRecorderService,
   ],
-  exports: [AiService, AiMediaFetcherService],
+  exports: [
+    AiService,
+    AiMediaFetcherService,
+    AiRuntimeConfigService,
+    AiUsageRecorderService,
+  ],
 })
 export class AiModule {}

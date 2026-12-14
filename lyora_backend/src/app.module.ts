@@ -22,6 +22,7 @@ import redisConfig from './config/redis.config';
 import { DatabaseModule } from './database/database.module';
 
 import { AiModule } from './modules/ai/ai.module';
+import { AdminAiModule } from './modules/admin-ai/admin-ai.module';
 import { AiChatModule } from './modules/ai-chat/ai-chat.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ConversationsModule } from './modules/conversations/conversations.module';
@@ -88,6 +89,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     MessagesModule,
     AiChatModule,
     PostsModule,
+    AdminAiModule,
     SupportModule,
   ],
   controllers: [AppController],

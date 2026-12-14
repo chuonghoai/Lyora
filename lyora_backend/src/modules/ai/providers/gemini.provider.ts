@@ -13,8 +13,46 @@ import {
   type AiChatTurn,
   type AiStructuredRequest,
   type AiStructuredResult,
+  type AiTokenUsage,
   type IAiProvider,
 } from '../interfaces/ai-provider.interface';
+
+function extractTokenUsage(raw: unknown): AiTokenUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const meta = (raw as { usageMetadata?: Record<string, unknown> })
+    .usageMetadata;
+  if (!meta || typeof meta !== 'object') return undefined;
+
+  const promptTokens =
+    typeof meta.promptTokenCount === 'number' &&
+    Number.isFinite(meta.promptTokenCount)
+      ? Math.round(meta.promptTokenCount)
+      : undefined;
+  const outputTokens =
+    typeof meta.candidatesTokenCount === 'number' &&
+    Number.isFinite(meta.candidatesTokenCount)
+      ? Math.round(meta.candidatesTokenCount)
+      : undefined;
+  const totalTokens =
+    typeof meta.totalTokenCount === 'number' &&
+    Number.isFinite(meta.totalTokenCount)
+      ? Math.round(meta.totalTokenCount)
+      : undefined;
+
+  if (
+    promptTokens === undefined &&
+    outputTokens === undefined &&
+    totalTokens === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    ...(promptTokens !== undefined ? { promptTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(totalTokens !== undefined ? { totalTokens } : {}),
+  };
+}
 
 const SAFETY_FINISH_REASONS = new Set<string>([
   'SAFETY',
@@ -393,10 +431,16 @@ export class GeminiProvider implements IAiProvider {
     });
 
     let lastFinishReason: string | undefined;
+    let lastUsage: AiTokenUsage | undefined;
 
     for await (const chunk of stream) {
       if (signal?.aborted) {
         throw new AiProviderError('TIMEOUT', 'Gemini chat stream aborted');
+      }
+
+      const chunkUsage = extractTokenUsage(chunk);
+      if (chunkUsage) {
+        lastUsage = chunkUsage;
       }
 
       const candidate = chunk.candidates?.[0];
@@ -419,6 +463,7 @@ export class GeminiProvider implements IAiProvider {
           modelName: model,
           finishReason: finishReason ?? blockReason,
           blockedBySafety: true,
+          ...(lastUsage ? { usage: lastUsage } : {}),
         };
         return;
       }
@@ -438,6 +483,7 @@ export class GeminiProvider implements IAiProvider {
       modelName: model,
       finishReason: lastFinishReason,
       blockedBySafety: false,
+      ...(lastUsage ? { usage: lastUsage } : {}),
     };
   }
 
@@ -551,10 +597,13 @@ export class GeminiProvider implements IAiProvider {
       throw new AiProviderError('INVALID_RESPONSE', 'Empty AI response');
     }
 
+    const usage = extractTokenUsage(response);
+
     try {
       return {
         data: JSON.parse(rawText) as T,
         modelName: model,
+        ...(usage ? { usage } : {}),
       };
     } catch {
       const finishReason = response.candidates?.[0]?.finishReason;
