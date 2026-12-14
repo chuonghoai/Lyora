@@ -97,16 +97,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       {
         id: 'ai',
         label: 'Quản lý tính năng AI',
-        path: '/admin/ai',
+        path: ROUTES.ADMIN.AI,
         icon: 'ai',
-        implemented: false,
+        implemented: true,
       },
       {
         id: 'analytics',
         label: 'Báo cáo & Phân tích',
-        path: '/admin/analytics',
+        path: ROUTES.ADMIN.ANALYTICS,
         icon: 'analytics',
-        implemented: false,
+        implemented: true,
       },
       {
         id: 'settings',

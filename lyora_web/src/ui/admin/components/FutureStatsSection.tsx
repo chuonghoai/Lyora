@@ -29,12 +29,6 @@ const FUTURE_STAT_MODULES: FutureStatModule[] = [
     plannedEndpoint: '/messages/statistics',
   },
   {
-    id: 'ai',
-    title: 'Sử dụng tính năng AI',
-    description: 'Tần suất gọi trợ lý AI, gợi ý nội dung và hỗ trợ kiểm duyệt tự động.',
-    plannedEndpoint: '/ai/statistics',
-  },
-  {
     id: 'activity',
     title: 'Hoạt động nền tảng',
     description: 'Phiên truy cập đồng thời và nhịp tương tác theo khung giờ cao điểm.',

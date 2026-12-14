@@ -18,6 +18,8 @@ export const ROUTES = {
     POSTS: '/admin/posts',
     SUPPORT: '/admin/support',
     MESSAGES: '/admin/messages',
+    AI: '/admin/ai',
+    ANALYTICS: '/admin/analytics',
   },
   AUTH: {
     LOGIN: '/login',

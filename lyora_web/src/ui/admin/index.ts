@@ -27,3 +27,7 @@ export * from './messages/AdminConversationDetailPanel';
 export * from './messages/CreateAdminGroupModal';
 export * from './messages/RenameAdminGroupModal';
 export * from './messages/TransferAdminGroupOwnerModal';
+export * from './ai/admin-ai.controller';
+export * from './ai/AdminAiView';
+export * from './analytics/admin-analytics.controller';
+export * from './analytics/AdminAnalyticsView';

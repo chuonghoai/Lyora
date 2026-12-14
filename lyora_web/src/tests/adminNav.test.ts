@@ -30,11 +30,21 @@ describe('adminNav feature search & active path helpers', () => {
     const dashboardItem = getAllAdminNavItems().find((i) => i.id === 'dashboard')!;
     const usersItem = getAllAdminNavItems().find((i) => i.id === 'users')!;
     const postsItem = getAllAdminNavItems().find((i) => i.id === 'posts')!;
+    const aiItem = getAllAdminNavItems().find((i) => i.id === 'ai')!;
+    const analyticsItem = getAllAdminNavItems().find((i) => i.id === 'analytics')!;
 
     expect(postsItem.implemented).toBe(true);
     expect(postsItem.path).toBe('/admin/posts');
     expect(isAdminNavActive('/admin/posts', postsItem)).toBe(true);
     expect(isAdminNavActive('/admin/posts', dashboardItem)).toBe(false);
+
+    expect(aiItem.implemented).toBe(true);
+    expect(aiItem.path).toBe('/admin/ai');
+    expect(isAdminNavActive('/admin/ai', aiItem)).toBe(true);
+
+    expect(analyticsItem.implemented).toBe(true);
+    expect(analyticsItem.path).toBe('/admin/analytics');
+    expect(isAdminNavActive('/admin/analytics', analyticsItem)).toBe(true);
 
     expect(usersItem.implemented).toBe(true);
     expect(usersItem.path).toBe('/admin/users');

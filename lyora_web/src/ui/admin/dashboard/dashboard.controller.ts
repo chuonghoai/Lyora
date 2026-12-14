@@ -2,6 +2,10 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDebounce, toast } from '@/core';
 import {
+  useAdminAiOverviewQuery,
+  type AdminAiOverview,
+} from '@/features/admin-ai';
+import {
   useAdminPostStatisticsQuery,
   type AdminPostStatistics,
 } from '@/features/posts';
@@ -33,6 +37,7 @@ export function useDashboardController() {
   const healthQuery = useSystemHealthQuery();
   const userStatsQuery = useUserStatisticsQuery(activeRoleFilter);
   const postStatsQuery = useAdminPostStatisticsQuery();
+  const aiOverviewQuery = useAdminAiOverviewQuery('7d');
 
   const debouncedFilter = useDebounce(filterQuery, 350);
   const appTitle = import.meta.env.VITE_APP_TITLE || 'Lyora';
@@ -44,14 +49,17 @@ export function useDashboardController() {
   const handleRefreshStats = async () => {
     setIsStatsRefreshing(true);
     try {
-      const [statsRes, postStatsRes, healthRes] = await Promise.all([
-        userStatsQuery.refetch(),
-        postStatsQuery.refetch(),
-        healthQuery.refetch(),
-      ]);
+      const [statsRes, postStatsRes, aiOverviewRes, healthRes] =
+        await Promise.all([
+          userStatsQuery.refetch(),
+          postStatsQuery.refetch(),
+          aiOverviewQuery.refetch(),
+          healthQuery.refetch(),
+        ]);
       if (
         statsRes.isError ||
         postStatsRes.isError ||
+        aiOverviewRes.isError ||
         healthRes.isError ||
         healthRes.data?.status !== 'ok'
       ) {
@@ -90,6 +98,25 @@ export function useDashboardController() {
 
   const handleNavigateAdminPosts = () => {
     navigate(ROUTES.ADMIN.POSTS);
+  };
+
+  const handleRetryAiOverview = async () => {
+    try {
+      const result = await aiOverviewQuery.refetch();
+      if (result.isError) {
+        toast.error('Không thể tải lại thống kê tính năng AI.');
+      }
+    } catch {
+      toast.error('Không thể tải lại thống kê tính năng AI.');
+    }
+  };
+
+  const handleNavigateAdminAi = () => {
+    navigate(ROUTES.ADMIN.AI);
+  };
+
+  const handleNavigateAdminAnalytics = () => {
+    navigate(ROUTES.ADMIN.ANALYTICS);
   };
 
   const handleSelectRoleFilter = (filter: UserRoleFilter) => {
@@ -166,12 +193,18 @@ export function useDashboardController() {
     postStats: (postStatsQuery.data as AdminPostStatistics | undefined) ?? null,
     isPostStatsLoading: postStatsQuery.isLoading,
     isPostStatsError: postStatsQuery.isError,
+    aiOverview: (aiOverviewQuery.data as AdminAiOverview | undefined) ?? null,
+    isAiOverviewLoading: aiOverviewQuery.isLoading,
+    isAiOverviewError: aiOverviewQuery.isError,
     appTitle,
     handleFilterChange,
     handleRefreshStats,
     handleRetryStats,
     handleRetryPostStats,
+    handleRetryAiOverview,
     handleNavigateAdminPosts,
+    handleNavigateAdminAi,
+    handleNavigateAdminAnalytics,
     handleCheckHealth,
     handleSelectRoleFilter,
     handleViewAllUsers,

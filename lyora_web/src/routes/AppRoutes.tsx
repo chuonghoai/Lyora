@@ -47,6 +47,10 @@ const AdminSupportView = lazy(
 const AdminMessagesView = lazy(
   () => import('@/ui/admin/messages/AdminMessagesView'),
 );
+const AdminAiView = lazy(() => import('@/ui/admin/ai/AdminAiView'));
+const AdminAnalyticsView = lazy(
+  () => import('@/ui/admin/analytics/AdminAnalyticsView'),
+);
 const LoginView = lazy(
   () => import('@/ui/auth/login/LoginView'),
 );
@@ -253,6 +257,22 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <AdminMessagesView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'ai',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminAiView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'analytics',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminAnalyticsView />
               </Suspense>
             ),
           },

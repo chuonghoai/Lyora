@@ -2,6 +2,7 @@ import React from 'react';
 import { Button, formatDateTime } from '@/core';
 import { useDashboardController } from './dashboard.controller';
 import { RefreshIcon } from '../components/AdminIcons';
+import { AiStatsSection } from '../components/AiStatsSection';
 import { PostStatsSection } from '../components/PostStatsSection';
 import { UserStatsSection } from '../components/UserStatsSection';
 import { FutureStatsSection } from '../components/FutureStatsSection';
@@ -65,6 +66,15 @@ export const DashboardView: React.FC = () => {
         isError={ctrl.isPostStatsError}
         onRetry={ctrl.handleRetryPostStats}
         onNavigateAdminPosts={ctrl.handleNavigateAdminPosts}
+      />
+
+      <AiStatsSection
+        overview={ctrl.aiOverview}
+        isLoading={ctrl.isAiOverviewLoading}
+        isError={ctrl.isAiOverviewError}
+        onRetry={ctrl.handleRetryAiOverview}
+        onNavigateAdminAi={ctrl.handleNavigateAdminAi}
+        onNavigateAdminAnalytics={ctrl.handleNavigateAdminAnalytics}
       />
 
       <FutureStatsSection />

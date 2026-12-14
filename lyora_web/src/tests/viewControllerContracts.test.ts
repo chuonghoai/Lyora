@@ -8,6 +8,8 @@ import type { DashboardController } from '@/ui/admin/dashboard/dashboard.control
 import type { AdminUsersController } from '@/ui/admin/users/admin-users.controller';
 import type { AdminUserDetailController } from '@/ui/admin/users/admin-user-detail.controller';
 import type { AdminPostsController } from '@/ui/admin/posts/admin-posts.controller';
+import type { AdminAiController } from '@/ui/admin/ai/admin-ai.controller';
+import type { AdminAnalyticsController } from '@/ui/admin/analytics/admin-analytics.controller';
 import type { ClientLayoutController } from '@/ui/client/client-layout.controller';
 import type { ClientPostDetailController } from '@/ui/client/post-detail/post-detail.controller';
 import type { AdminLayoutController } from '@/ui/admin/admin-layout.controller';
@@ -856,6 +858,99 @@ describe('View-Controller Contract & Integration Types', () => {
 
     type HasKey<T, K extends string> = K extends keyof T ? true : false;
     type Check = HasKey<VideosController, ExpectedKeys>;
+    const isContractValid: Check = true;
+    expect(isContractValid).toBe(true);
+  });
+
+  it('AdminAiController contract has all required unified properties and handlers', () => {
+    type ExpectedKeys =
+      | 'overview'
+      | 'savedRuntime'
+      | 'infrastructure'
+      | 'formValues'
+      | 'validationErrors'
+      | 'isDirty'
+      | 'isLoading'
+      | 'isError'
+      | 'isSaving'
+      | 'isCheckingHealth'
+      | 'isRunningTagging'
+      | 'isRetryingFailedTagging'
+      | 'isManualRefreshing'
+      | 'isRiskySaveConfirmOpen'
+      | 'riskySaveWarningText'
+      | 'lastHealthCheck'
+      | 'lastTaggingRun'
+      | 'handleToggleBooleanField'
+      | 'handleNumberFieldChange'
+      | 'handleFailModeChange'
+      | 'handleUpdatedNoteChange'
+      | 'handleResetForm'
+      | 'handleSubmitSettings'
+      | 'handleConfirmRiskySave'
+      | 'handleCancelRiskySave'
+      | 'handleRunHealthCheck'
+      | 'handleRunTaggingNow'
+      | 'handleRetryFailedTagging'
+      | 'handleRefreshAll'
+      | 'handleRetryLoad'
+      | 'handleNavigateAnalytics'
+      | 'handleNavigateAiReviewsQueue';
+
+    type HasKey<T, K extends string> = K extends keyof T ? true : false;
+    type Check = HasKey<AdminAiController, ExpectedKeys>;
+    const isContractValid: Check = true;
+    expect(isContractValid).toBe(true);
+  });
+
+  it('AdminAnalyticsController contract has all required unified properties and handlers', () => {
+    type ExpectedKeys =
+      | 'activeTab'
+      | 'range'
+      | 'featureFilter'
+      | 'trendMetric'
+      | 'domainInsightTab'
+      | 'overview'
+      | 'isOverviewLoading'
+      | 'isOverviewError'
+      | 'analytics'
+      | 'isAnalyticsLoading'
+      | 'isAnalyticsError'
+      | 'reportSummary'
+      | 'isReportSummaryLoading'
+      | 'isReportSummaryError'
+      | 'logs'
+      | 'logsMeta'
+      | 'isLogsLoading'
+      | 'isLogsFetching'
+      | 'isLogsError'
+      | 'logFeatureFilter'
+      | 'logStatusFilter'
+      | 'logSearchQuery'
+      | 'hasActiveLogFilters'
+      | 'isManualRefreshing'
+      | 'isExportingCsv'
+      | 'handleSelectTab'
+      | 'handleSelectRange'
+      | 'handleSelectFeatureFilter'
+      | 'handleSelectTrendMetric'
+      | 'handleSelectDomainInsightTab'
+      | 'handleLogFeatureFilterChange'
+      | 'handleLogStatusFilterChange'
+      | 'handleLogSearchChange'
+      | 'handleClearLogSearch'
+      | 'handleResetLogFilters'
+      | 'handleLogPageChange'
+      | 'handleExportCsv'
+      | 'handleRefreshAll'
+      | 'handleRetryOverview'
+      | 'handleRetryAnalytics'
+      | 'handleRetryReports'
+      | 'handleNavigateAiManagement'
+      | 'handleNavigateAiReviewsQueue';
+
+    type HasKey<T, K extends string> = K extends keyof T ? true : false;
+    type Check = HasKey<AdminAnalyticsController, ExpectedKeys>;
     const isContractValid: Check = true;
     expect(isContractValid).toBe(true);
   });
