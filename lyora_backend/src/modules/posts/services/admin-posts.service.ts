@@ -23,6 +23,7 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { buildAvatarViolation } from '../../users/dto/flag-profile-media-violation.dto';
 import { User } from '../../users/entities/user.entity';
 import { AdminPostQueryDto } from '../dto/admin-post-query.dto';
+import { AdminTopLikedPostsQueryDto } from '../dto/admin-top-liked-posts-query.dto';
 import {
   FlagPostViolationDto,
   HidePostModerationDto,
@@ -47,6 +48,7 @@ import {
   PostAiModerationSeverity,
   PostAiViolationCategory,
   PostAppealStatus,
+  PostMediaType,
   PostModerationReviewActionType,
   PostModerationReviewStatus,
   PostModerationStatus,
@@ -63,6 +65,8 @@ import {
   AdminPostItemResponse,
   AdminPostModeratorSummary,
   AdminPostStatistics,
+  AdminTopLikedPostItemResponse,
+  AdminTopLikedPostsResponse,
   PaginatedAdminPostAppealHistory,
   PaginatedAdminPostAppeals,
   PaginatedAdminPosts,
@@ -252,6 +256,213 @@ export class AdminPostsService {
         [PostVisibility.FRIENDS]: toCount(raw?.friendsCount),
         [PostVisibility.PRIVATE]: toCount(raw?.privateCount),
       },
+    };
+  }
+
+  async getTopLikedPosts(
+    query: AdminTopLikedPostsQueryDto,
+  ): Promise<AdminTopLikedPostsResponse> {
+    const page = query.page ?? 1;
+    const limit = Math.min(Math.max(query.limit ?? 10, 1), 50);
+
+    const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const defaultMonth = `${nowVn.getUTCFullYear()}-${String(
+      nowVn.getUTCMonth() + 1,
+    ).padStart(2, '0')}`;
+    const targetMonth = query.month?.trim() || defaultMonth;
+    const monthMatch = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(targetMonth);
+    if (!monthMatch) {
+      throw new BadRequestException('Tháng thống kê phải có định dạng YYYY-MM');
+    }
+
+    const year = Number(monthMatch[1]);
+    const monthIndex = Number(monthMatch[2]) - 1;
+    const vnOffsetMs = 7 * 60 * 60 * 1000;
+    const startAt = new Date(
+      Date.UTC(year, monthIndex, 1, 0, 0, 0) - vnOffsetMs,
+    );
+    const endAt = new Date(
+      Date.UTC(year, monthIndex + 1, 1, 0, 0, 0) - vnOffsetMs,
+    );
+
+    const applyBaseFilters = (
+      qb: ReturnType<Repository<PostReaction>['createQueryBuilder']>,
+    ) => {
+      qb.innerJoin(
+        Post,
+        'post',
+        'post.id = pr.postId AND post.deletedAt IS NULL',
+      )
+        .innerJoin(
+          User,
+          'author',
+          'author.id = post.authorId AND author.deletedAt IS NULL',
+        )
+        .where('pr.createdAt >= :startAt', { startAt: startAt.toISOString() })
+        .andWhere('pr.createdAt < :endAt', { endAt: endAt.toISOString() });
+
+      if (query.reactionType && query.reactionType !== 'ALL') {
+        qb.andWhere('pr.type = :reactionType', {
+          reactionType: query.reactionType,
+        });
+      }
+      if (query.visibility) {
+        qb.andWhere('post.visibility = :visibility', {
+          visibility: query.visibility,
+        });
+      }
+      if (query.status && query.status !== 'ALL') {
+        qb.andWhere('post.moderationStatus = :status', {
+          status: query.status,
+        });
+      }
+
+      const keyword = query.search?.trim();
+      if (keyword) {
+        const pattern = `%${keyword}%`;
+        qb.andWhere(
+          new Brackets((searchScope) => {
+            searchScope
+              .where('post.content ILIKE :pattern', { pattern })
+              .orWhere('author.fullName ILIKE :pattern', { pattern })
+              .orWhere('author.email ILIKE :pattern', { pattern });
+          }),
+        );
+      }
+      return qb;
+    };
+
+    const summaryQb = applyBaseFilters(
+      this.postReactionRepository.createQueryBuilder('pr'),
+    )
+      .select('COUNT(pr.id)', 'totalMonthlyReactions')
+      .addSelect('COUNT(DISTINCT post.id)', 'rankedPostsCount');
+
+    const rankedQb = applyBaseFilters(
+      this.postReactionRepository.createQueryBuilder('pr'),
+    )
+      .select('post.id', 'postId')
+      .addSelect('COUNT(pr.id)', 'monthlyReactionCount')
+      .groupBy('post.id')
+      .orderBy('COUNT(pr.id)', 'DESC')
+      .addOrderBy('MAX(post.reactionsCount)', 'DESC')
+      .addOrderBy('MAX(post.commentsCount)', 'DESC')
+      .addOrderBy('MAX(post.createdAt)', 'DESC')
+      .offset((page - 1) * limit)
+      .limit(limit);
+
+    const [summaryRaw, rankedRows] = await Promise.all([
+      summaryQb.getRawOne<{
+        totalMonthlyReactions?: string | number;
+        rankedPostsCount?: string | number;
+      }>(),
+      rankedQb.getRawMany<{
+        postId: string;
+        monthlyReactionCount: string | number;
+      }>(),
+    ]);
+
+    const totalMonthlyReactions = toCount(summaryRaw?.totalMonthlyReactions);
+    const rankedPostsCount = toCount(summaryRaw?.rankedPostsCount);
+
+    if (rankedRows.length === 0) {
+      return {
+        month: targetMonth,
+        summary: {
+          totalMonthlyReactions,
+          rankedPostsCount,
+        },
+        items: [],
+        meta: new PaginationMetaDto(page, limit, rankedPostsCount),
+      };
+    }
+
+    const postIds = rankedRows.map((row) => row.postId);
+
+    const breakdownQb = this.postReactionRepository
+      .createQueryBuilder('pr')
+      .select('pr.postId', 'postId')
+      .addSelect('pr.type', 'type')
+      .addSelect('COUNT(pr.id)', 'cnt')
+      .where('pr.postId IN (:...postIds)', { postIds })
+      .andWhere('pr.createdAt >= :startAt', { startAt: startAt.toISOString() })
+      .andWhere('pr.createdAt < :endAt', { endAt: endAt.toISOString() });
+
+    if (query.reactionType && query.reactionType !== 'ALL') {
+      breakdownQb.andWhere('pr.type = :reactionType', {
+        reactionType: query.reactionType,
+      });
+    }
+
+    const [posts, breakdownRows] = await Promise.all([
+      this.postRepository.find({
+        where: { id: In(postIds) },
+        relations: ['author'],
+      }),
+      breakdownQb.groupBy('pr.postId').addGroupBy('pr.type').getRawMany<{
+        postId: string;
+        type: PostReactionType;
+        cnt: string | number;
+      }>(),
+    ]);
+
+    const postMap = new Map<string, Post>();
+    for (const post of posts) {
+      postMap.set(post.id, post);
+    }
+
+    const breakdownMap = new Map<string, Record<PostReactionType, number>>();
+    for (const row of breakdownRows) {
+      const current =
+        breakdownMap.get(row.postId) ?? createEmptyReactionBreakdown();
+      current[row.type] = toCount(row.cnt);
+      breakdownMap.set(row.postId, current);
+    }
+
+    const items: AdminTopLikedPostItemResponse[] = [];
+    for (let idx = 0; idx < rankedRows.length; idx += 1) {
+      const ranked = rankedRows[idx];
+      const post = postMap.get(ranked.postId);
+      if (!post) continue;
+
+      const mediaList = Array.isArray(post.media) ? post.media : [];
+      const firstImage = mediaList.find((m) => m.type === PostMediaType.IMAGE);
+      const thumbnailUrl = firstImage ? firstImage.url : null;
+
+      items.push({
+        rank: (page - 1) * limit + idx + 1,
+        id: post.id,
+        author: {
+          id: post.author?.id ?? post.authorId,
+          fullName: post.author?.fullName ?? 'Người dùng Lyora',
+          email: post.author?.email ?? '',
+          avatarUrl: post.author?.avatarUrl ?? null,
+          avatarViolation: buildAvatarViolation(post.author),
+          role: post.author?.role ?? UserRole.CLIENT,
+        },
+        content: post.content ?? '',
+        visibility: post.visibility,
+        moderationStatus: post.moderationStatus,
+        mediaCount: mediaList.length,
+        thumbnailUrl,
+        monthlyReactionCount: toCount(ranked.monthlyReactionCount),
+        totalReactionCount: post.reactionsCount ?? 0,
+        reactionBreakdown:
+          breakdownMap.get(post.id) ?? createEmptyReactionBreakdown(),
+        commentCount: post.commentsCount ?? 0,
+        shareCount: post.sharesCount ?? 0,
+        createdAt: post.createdAt.toISOString(),
+      });
+    }
+
+    return {
+      month: targetMonth,
+      summary: {
+        totalMonthlyReactions,
+        rankedPostsCount,
+      },
+      items,
+      meta: new PaginationMetaDto(page, limit, rankedPostsCount),
     };
   }
 

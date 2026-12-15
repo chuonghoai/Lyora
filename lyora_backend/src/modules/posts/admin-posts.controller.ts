@@ -17,6 +17,7 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
 import { AdminPostQueryDto } from './dto/admin-post-query.dto';
+import { AdminTopLikedPostsQueryDto } from './dto/admin-top-liked-posts-query.dto';
 import {
   FlagPostViolationDto,
   HidePostModerationDto,
@@ -43,6 +44,12 @@ export class AdminPostsController {
   @ResponseMessage('Lấy thống kê bài viết thành công')
   async getStatistics() {
     return this.adminPostsService.getStatistics();
+  }
+
+  @Get('top-liked')
+  @ResponseMessage('Lấy bảng xếp hạng lượt thích bài viết thành công')
+  async getTopLikedPosts(@Query() query: AdminTopLikedPostsQueryDto) {
+    return this.adminPostsService.getTopLikedPosts(query);
   }
 
   @Get('appeals')

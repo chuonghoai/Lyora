@@ -1,15 +1,22 @@
-import { HttpException, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  HttpException,
+  Logger,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import {
   OnGatewayConnection,
+  OnGatewayDisconnect,
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
 import type { JwtPayload } from '../../common/interfaces/authenticated-user.interface';
 import { UserRole } from '../../common/enums/role.enum';
+import { PlatformActivityService } from '../platform-activity/platform-activity.service';
 import {
   REALTIME_AI_CHAT_SERVICE,
   REALTIME_FRIENDS_SERVICE,
@@ -94,7 +101,9 @@ function validateRealtimeCorsOrigin(
     credentials: true,
   },
 })
-export class RealtimeGateway implements OnGatewayConnection {
+export class RealtimeGateway
+  implements OnGatewayConnection, OnGatewayDisconnect
+{
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly sendRateTimestamps = new Map<string, number[]>();
   private readonly typingRateTimestamps = new Map<string, number[]>();
@@ -107,6 +116,8 @@ export class RealtimeGateway implements OnGatewayConnection {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly moduleRef: ModuleRef,
+    @Optional()
+    private readonly platformActivityService?: PlatformActivityService,
   ) {}
 
   async handleConnection(client: Socket): Promise<void> {
@@ -131,6 +142,11 @@ export class RealtimeGateway implements OnGatewayConnection {
       clientData.userId = payload.sub;
       clientData.role = payload.role;
       await client.join(this.userRoom(payload.sub));
+      this.platformActivityService?.registerConnection(
+        client.id,
+        payload.sub,
+        payload.role,
+      );
       this.registerMessageActionHandlers(client, payload.sub, payload.role);
       this.registerAiChatActionHandlers(client, payload.sub, payload.role);
       if (payload.role === UserRole.CLIENT) {
@@ -140,6 +156,10 @@ export class RealtimeGateway implements OnGatewayConnection {
       this.logger.warn(`Từ chối kết nối realtime không hợp lệ: ${client.id}`);
       client.disconnect(true);
     }
+  }
+
+  handleDisconnect(client: Socket): void {
+    this.platformActivityService?.unregisterConnection(client.id);
   }
 
   emitToUser<T>(userId: string, event: string, payload: T): void {
@@ -227,6 +247,7 @@ export class RealtimeGateway implements OnGatewayConnection {
         { id: currentUserId, role },
         payload,
       );
+      this.platformActivityService?.recordRealtimeEvent(currentUserId);
       respond?.({ success: true, data });
     } catch (error) {
       respond?.({
@@ -299,6 +320,7 @@ export class RealtimeGateway implements OnGatewayConnection {
         { id: currentUserId, role },
         payload,
       );
+      this.platformActivityService?.recordRealtimeEvent(currentUserId);
       respond?.({ success: true, data });
     } catch (error) {
       respond?.({
@@ -372,6 +394,7 @@ export class RealtimeGateway implements OnGatewayConnection {
         { id: currentUserId, role },
         payload,
       );
+      this.platformActivityService?.recordRealtimeEvent(currentUserId);
       respond?.({ success: true, data });
     } catch (error) {
       respond?.({
@@ -482,6 +505,7 @@ export class RealtimeGateway implements OnGatewayConnection {
         { strict: false },
       );
       await action(friends, targetUserId);
+      this.platformActivityService?.recordRealtimeEvent(currentUserId);
       respond?.({ success: true });
     } catch (error) {
       respond?.({

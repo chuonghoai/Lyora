@@ -2,6 +2,7 @@ import type {
   AdminPostAppealsQueryParams,
   AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
+  AdminTopLikedPostsQueryParams,
   PostReactionsQueryParams,
   PostSharesQueryParams,
   PostsQueryParams,
@@ -34,6 +35,9 @@ export const postKeys = {
   detail: (id: string) => [...postKeys.details(), id] as const,
   adminAll: () => [...postKeys.all, 'admin'] as const,
   adminStats: () => [...postKeys.adminAll(), 'statistics'] as const,
+  adminTopLikedRoot: () => [...postKeys.adminAll(), 'top-liked'] as const,
+  adminTopLiked: (params: AdminTopLikedPostsQueryParams = {}) =>
+    [...postKeys.adminTopLikedRoot(), params] as const,
   adminLists: () => [...postKeys.adminAll(), 'list'] as const,
   adminList: (params: AdminPostsQueryParams = {}) =>
     [...postKeys.adminLists(), params] as const,

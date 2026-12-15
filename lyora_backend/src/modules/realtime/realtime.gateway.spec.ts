@@ -299,4 +299,43 @@ describe('RealtimeGateway', () => {
     expect(resolvedGateway).toBeInstanceOf(RealtimeGateway);
     await moduleRef.close();
   });
+
+  it('ghi nhận kết nối và hủy kết nối với PlatformActivityService khi có socket kết nối/ngắt kết nối', async () => {
+    const registerConnection = jest.fn();
+    const unregisterConnection = jest.fn();
+    const configService = {
+      get: jest.fn().mockReturnValue('test-secret'),
+    } as unknown as ConfigService;
+    const trackedGateway = new RealtimeGateway(
+      jwtService as JwtService,
+      configService,
+      moduleRef as ModuleRef,
+      { registerConnection, unregisterConnection } as never,
+    );
+
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-track-1',
+      email: 'track@example.com',
+      role: UserRole.CLIENT,
+    });
+
+    const client = {
+      id: 'socket-track-1',
+      handshake: { auth: { token: 'valid-token' } },
+      data: {},
+      join: jest.fn(),
+      on: jest.fn(),
+      disconnect: jest.fn(),
+    };
+
+    await trackedGateway.handleConnection(client as never);
+    expect(registerConnection).toHaveBeenCalledWith(
+      'socket-track-1',
+      'user-track-1',
+      UserRole.CLIENT,
+    );
+
+    trackedGateway.handleDisconnect(client as never);
+    expect(unregisterConnection).toHaveBeenCalledWith('socket-track-1');
+  });
 });

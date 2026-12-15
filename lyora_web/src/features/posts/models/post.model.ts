@@ -393,6 +393,7 @@ export const adminPostStatisticsSchema = z.object({
 });
 
 export const postAiModerationBlockDetailsSchema = z.object({
+  reviewId: z.string().nullable().optional(),
   reviewToken: z.string().uuid('Mã phiên kiểm duyệt không hợp lệ'),
   expiresInSeconds: z.number().int().positive(),
   actionType: z.enum(['CREATE', 'UPDATE', 'SHARE']),

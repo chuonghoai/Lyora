@@ -25,6 +25,7 @@ import {
 import { FeedRankingService } from './feed-ranking.service';
 import { HashtagsService } from '../../hashtags/hashtags.service';
 import { AdminPostQueryDto } from '../dto/admin-post-query.dto';
+import { AdminTopLikedPostsQueryDto } from '../dto/admin-top-liked-posts-query.dto';
 import { AdminPostsService } from './admin-posts.service';
 
 describe('AdminPostsService (Post Supervision & Moderation)', () => {
@@ -82,8 +83,10 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
     } as unknown as Repository<Post>;
 
     const findReactions = jest.fn().mockResolvedValue([]);
+    const reactionCreateQb = jest.fn();
     const reactionRepo = {
       find: findReactions,
+      createQueryBuilder: reactionCreateQb,
     } as unknown as Repository<PostReaction>;
 
     const findComments = jest.fn().mockResolvedValue([]);
@@ -212,6 +215,7 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       savePost,
       softDeletePost,
       createPostQb,
+      reactionCreateQb,
       findComments,
       findOneComment,
       findUsers,
@@ -1223,5 +1227,95 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
     });
     const tooManyErrors = await validate(tooManyDto);
     expect(tooManyErrors.length).toBeGreaterThan(0);
+  });
+
+  it('getTopLikedPosts ranks posts by monthly reactions with breakdown and summary', async () => {
+    const { service, findPosts, reactionCreateQb } = setupService();
+    const fixture = createFixture();
+    const post2 = {
+      ...createFixture(),
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      content: 'Bài viết đứng hạng nhì trong tháng',
+      reactionsCount: 10,
+      commentsCount: 1,
+      sharesCount: 0,
+    };
+
+    const summaryQbMock = {
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      getRawOne: jest.fn().mockResolvedValue({
+        totalMonthlyReactions: '15',
+        rankedPostsCount: '2',
+      }),
+    };
+
+    const rankedQbMock = {
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      offset: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([
+        { postId: postId, monthlyReactionCount: '9' },
+        { postId: post2.id, monthlyReactionCount: '6' },
+      ]),
+    };
+
+    const breakdownQbMock = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      addGroupBy: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([
+        { postId: postId, type: 'LIKE', cnt: '7' },
+        { postId: postId, type: 'LOVE', cnt: '2' },
+        { postId: post2.id, type: 'LIKE', cnt: '6' },
+      ]),
+    };
+
+    reactionCreateQb
+      .mockReturnValueOnce(summaryQbMock)
+      .mockReturnValueOnce(rankedQbMock)
+      .mockReturnValueOnce(breakdownQbMock);
+
+    findPosts.mockResolvedValueOnce([post2, fixture]);
+
+    const dto = plainToInstance(AdminTopLikedPostsQueryDto, {
+      month: '2026-12',
+      limit: 5,
+    });
+    expect(await validate(dto)).toHaveLength(0);
+
+    const result = await service.getTopLikedPosts(dto);
+    expect(result.month).toBe('2026-12');
+    expect(result.summary).toEqual({
+      totalMonthlyReactions: 15,
+      rankedPostsCount: 2,
+    });
+    expect(result.items).toHaveLength(2);
+    expect(result.items[0]).toMatchObject({
+      rank: 1,
+      id: postId,
+      monthlyReactionCount: 9,
+    });
+    expect(result.items[0]?.reactionBreakdown.LIKE).toBe(7);
+    expect(result.items[0]?.reactionBreakdown.LOVE).toBe(2);
+    expect(result.items[1]).toMatchObject({
+      rank: 2,
+      id: post2.id,
+      monthlyReactionCount: 6,
+    });
+    expect(result.meta.totalItems).toBe(2);
   });
 });

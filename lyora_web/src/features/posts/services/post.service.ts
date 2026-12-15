@@ -21,6 +21,8 @@ import type {
   AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
   AdminPostStatistics,
+  AdminTopLikedPostsQueryParams,
+  AdminTopLikedPostsResponse,
   ApprovePostModerationReviewResponse,
   CreatePostAppealPayload,
   CreatePostPayload,
@@ -441,6 +443,28 @@ export class PostService implements IPostService {
 
   async getAdminPostStatistics(): Promise<AdminPostStatistics> {
     const response = await this.repository.getAdminPostStatistics();
+    return response.data;
+  }
+
+  async getAdminTopLikedPosts(
+    params: AdminTopLikedPostsQueryParams = {},
+  ): Promise<AdminTopLikedPostsResponse> {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 10;
+    const cleanParams: AdminTopLikedPostsQueryParams = {
+      page,
+      limit,
+      ...(params.month ? { month: params.month } : {}),
+      ...(params.reactionType && params.reactionType !== 'ALL'
+        ? { reactionType: params.reactionType }
+        : {}),
+      ...(params.visibility ? { visibility: params.visibility } : {}),
+      ...(params.status && params.status !== 'ALL'
+        ? { status: params.status }
+        : {}),
+      ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+    };
+    const response = await this.repository.getAdminTopLikedPosts(cleanParams);
     return response.data;
   }
 

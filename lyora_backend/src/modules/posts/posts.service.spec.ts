@@ -2425,6 +2425,137 @@ describe('PostsService — AI Pre-Publication Moderation & Admin Escalation', ()
     );
   });
 
+  it('tự động ghi nhận báo cáo vào tab Chờ duyệt AI và thông báo Admin khi CLIENT bị AI chặn do vi phạm, và không tạo trùng khi gửi authorNote', async () => {
+    const {
+      service,
+      userRepo,
+      reviewRepo,
+      createModerationNotice,
+      evaluateSubmission,
+      saveBlockedSubmissionSnapshot,
+      consumeBlockedSubmissionSnapshot,
+    } = setupModerationService();
+
+    const findOneReview = jest.fn();
+    (reviewRepo as unknown as { findOne: jest.Mock }).findOne = findOneReview;
+    (userRepo.find as jest.Mock).mockResolvedValueOnce([{ id: adminUser.id }]);
+
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: false,
+      severity: PostAiModerationSeverity.HIGH,
+      categories: [PostAiViolationCategory.HARASSMENT],
+      summary: 'Ngôn từ công kích',
+      explanation: 'Nội dung chứa từ ngữ xúc phạm.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    await expect(
+      service.create(clientUser, {
+        content: 'Bài viết vi phạm bị chặn tự động',
+        visibility: PostVisibility.PUBLIC,
+        media: [],
+      }),
+    ).rejects.toMatchObject({
+      constructor: UnprocessableEntityException,
+      response: {
+        code: 'POST_AI_MODERATION_BLOCKED',
+        details: {
+          reviewId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          reviewToken: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        },
+      },
+    });
+
+    expect(reviewRepo.save).toHaveBeenCalledTimes(1);
+    expect(createModerationNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: adminUser.id,
+        type: NotificationType.POST_AI_REVIEW_SUBMITTED,
+        targetPath: '/admin/posts?tab=ai-reviews',
+      }),
+    );
+    expect(saveBlockedSubmissionSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reviewId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      }),
+    );
+
+    const existingReview = {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      authorId: clientUser.id,
+      status: PostModerationReviewStatus.PENDING,
+      actionType: PostModerationReviewActionType.CREATE,
+      authorNote: null,
+      createdAt: new Date('2026-12-08T02:00:00.000Z'),
+    } as unknown as PostModerationReview;
+
+    findOneReview.mockResolvedValueOnce(existingReview);
+    consumeBlockedSubmissionSnapshot.mockResolvedValueOnce({
+      reviewId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      authorId: clientUser.id,
+      actionType: PostModerationReviewActionType.CREATE,
+      targetPostId: null,
+      content: 'Bài viết vi phạm bị chặn tự động',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: null,
+      aiSeverity: PostAiModerationSeverity.HIGH,
+      aiCategories: [PostAiViolationCategory.HARASSMENT],
+      aiSummary: 'Ngôn từ công kích',
+      aiExplanation: 'Nội dung chứa từ ngữ xúc phạm.',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+    });
+
+    const submitted = await service.submitModerationReview(clientUser, {
+      reviewToken: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      authorNote: 'Đây là trích dẫn phục vụ phân tích',
+    });
+
+    expect(submitted.id).toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    expect(existingReview.authorNote).toBe(
+      'Đây là trích dẫn phục vụ phân tích',
+    );
+    expect(reviewRepo.create).toHaveBeenCalledTimes(1);
+    expect(reviewRepo.save).toHaveBeenCalledTimes(2);
+    expect(createModerationNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('không tự động tạo báo cáo kiểm duyệt khi AI gặp lỗi kỹ thuật fallback', async () => {
+    const { service, reviewRepo, createModerationNotice, evaluateSubmission } =
+      setupModerationService();
+
+    evaluateSubmission.mockResolvedValueOnce({
+      allowed: false,
+      severity: PostAiModerationSeverity.MEDIUM,
+      categories: [PostAiViolationCategory.AI_UNAVAILABLE],
+      summary: 'Hệ thống kiểm duyệt AI đang tạm bận',
+      explanation: 'AI tạm gián đoạn.',
+      aiModel: null,
+      isTechnicalFallback: true,
+    });
+
+    await expect(
+      service.create(clientUser, {
+        content: 'Bài viết bình thường khi AI tạm bận',
+        visibility: PostVisibility.PUBLIC,
+        media: [],
+      }),
+    ).rejects.toMatchObject({
+      constructor: UnprocessableEntityException,
+      response: {
+        code: 'POST_AI_MODERATION_BLOCKED',
+        details: {
+          isTechnicalFallback: true,
+        },
+      },
+    });
+
+    expect(reviewRepo.save).not.toHaveBeenCalled();
+    expect(createModerationNotice).not.toHaveBeenCalled();
+  });
+
   it('vẫn kiểm duyệt AI và chặn ADMIN khi bài viết có dấu hiệu vi phạm, chỉ cho đăng khi AI duyệt hợp lệ', async () => {
     const {
       service,

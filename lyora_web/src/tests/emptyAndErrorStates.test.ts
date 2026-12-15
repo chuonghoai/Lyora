@@ -21,6 +21,7 @@ describe('Empty, Error States & Real Failure Propagation', () => {
     };
     const mockRepo: ISystemRepository = {
       checkHealth: vi.fn().mockRejectedValue(networkError),
+      getPlatformActivity: vi.fn().mockRejectedValue(networkError),
     };
 
     const service = new SystemService(mockRepo);

@@ -14,6 +14,7 @@ import type {
   AdminPostModerationReviewItem,
   AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
+  AdminTopLikedPostsQueryParams,
   ApprovePostModerationReviewPayload,
   ApprovePostModerationReviewResponse,
   FlagAdminPostViolationPayload,
@@ -29,6 +30,32 @@ export function useAdminPostStatisticsQuery() {
   return useQuery({
     queryKey: postKeys.adminStats(),
     queryFn: () => postService.getAdminPostStatistics(),
+    staleTime: 60 * 1000,
+  });
+}
+
+export function useAdminTopLikedPostsQuery(
+  params: AdminTopLikedPostsQueryParams = {},
+  options?: { enabled?: boolean },
+) {
+  const normalized: AdminTopLikedPostsQueryParams = {
+    page: params.page ?? 1,
+    limit: params.limit ?? 10,
+    month: params.month?.trim() || undefined,
+    reactionType:
+      params.reactionType && params.reactionType !== 'ALL'
+        ? params.reactionType
+        : undefined,
+    visibility: params.visibility,
+    status: params.status && params.status !== 'ALL' ? params.status : undefined,
+    search: params.search?.trim() || undefined,
+  };
+
+  return useQuery({
+    queryKey: postKeys.adminTopLiked(normalized),
+    queryFn: () => postService.getAdminTopLikedPosts(normalized),
+    placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
     staleTime: 60 * 1000,
   });
 }
@@ -95,6 +122,7 @@ export function useHideAdminPostMutation() {
       );
       void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminTopLikedRoot() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
@@ -117,6 +145,7 @@ export function useRestoreAdminPostMutation() {
       );
       void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminTopLikedRoot() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
@@ -178,6 +207,7 @@ export function useRemoveAdminPostMutation() {
       queryClient.removeQueries({ queryKey: postKeys.comments(postId) });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminTopLikedRoot() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
@@ -252,6 +282,7 @@ export function useRestoreAdminPostAppealMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminTopLikedRoot() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({
@@ -319,6 +350,7 @@ export function useApproveAdminPostModerationReviewMutation() {
       });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.adminTopLikedRoot() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
       void queryClient.invalidateQueries({

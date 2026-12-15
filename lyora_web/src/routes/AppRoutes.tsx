@@ -44,6 +44,9 @@ const AdminUserDetailView = lazy(
 const AdminPostsView = lazy(
   () => import('@/ui/admin/posts/AdminPostsView'),
 );
+const AdminPostLikesLeaderboardView = lazy(
+  () => import('@/ui/admin/posts/AdminPostLikesLeaderboardView'),
+);
 const AdminSupportView = lazy(
   () => import('@/ui/admin/support/AdminSupportView'),
 );
@@ -252,6 +255,14 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <AdminPostsView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'posts/likes-leaderboard',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminPostLikesLeaderboardView />
               </Suspense>
             ),
           },

@@ -79,6 +79,8 @@ export const PostAiModerationAlert: React.FC<PostAiModerationAlertProps> = ({
   onSubmitToAdmin,
 }) => {
   const isTechnicalFallback = blockDetails.isTechnicalFallback;
+  const isAutoReportedToAdmin =
+    !isTechnicalFallback && Boolean(blockDetails.reviewId);
 
   const containerClass = isTechnicalFallback
     ? 'border-warning/40 bg-warning/10'
@@ -153,6 +155,12 @@ export const PostAiModerationAlert: React.FC<PostAiModerationAlertProps> = ({
         {blockDetails.explanation}
       </div>
 
+      {isAutoReportedToAdmin && (
+        <p className="rounded-xl border border-info/30 bg-info/10 px-3 py-2 text-xs text-foreground">
+          Bài viết bị chặn đã được hệ thống AI báo cáo tới quản trị viên tại hàng chờ duyệt AI. Bạn có thể chỉnh sửa lại nội dung hoặc gửi thêm lời giải thích bên dưới.
+        </p>
+      )}
+
       <div className="space-y-1.5">
         <label
           htmlFor={`ai-moderation-note-${blockDetails.reviewToken}`}
@@ -191,7 +199,11 @@ export const PostAiModerationAlert: React.FC<PostAiModerationAlertProps> = ({
           className="gap-1.5 text-xs sm:text-sm"
         >
           <AlertSendIcon className="w-3.5 h-3.5" />
-          <span>Gửi bài viết cho Admin</span>
+          <span>
+            {isAutoReportedToAdmin
+              ? 'Gửi lời giải thích cho Admin'
+              : 'Gửi bài viết cho Admin'}
+          </span>
         </Button>
       </div>
     </section>

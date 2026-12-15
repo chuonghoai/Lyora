@@ -11,6 +11,8 @@ import type {
   AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
   AdminPostStatistics,
+  AdminTopLikedPostsQueryParams,
+  AdminTopLikedPostsResponse,
   ApprovePostModerationReviewResponse,
   CreatePostAppealPayload,
   CreatePostPayload,
@@ -93,6 +95,9 @@ export interface IPostRepository {
     mentions?: TextMentionInput[],
   ): Promise<ApiResponse<PostComment>>;
   getAdminPostStatistics(): Promise<ApiResponse<AdminPostStatistics>>;
+  getAdminTopLikedPosts(
+    params: AdminTopLikedPostsQueryParams,
+  ): Promise<ApiResponse<AdminTopLikedPostsResponse>>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<ApiResponse<AdminPostItem[]>>;
   getAdminPostDetail(postId: string): Promise<ApiResponse<AdminPostDetail>>;
   hideAdminPost(postId: string, reason: string): Promise<ApiResponse<AdminPostDetail>>;
@@ -356,6 +361,15 @@ export class PostRepository implements IPostRepository {
       ApiResponse<AdminPostStatistics>,
       ApiResponse<AdminPostStatistics>
     >(CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS_STATISTICS);
+  }
+
+  async getAdminTopLikedPosts(
+    params: AdminTopLikedPostsQueryParams,
+  ): Promise<ApiResponse<AdminTopLikedPostsResponse>> {
+    return apiClient.get<
+      ApiResponse<AdminTopLikedPostsResponse>,
+      ApiResponse<AdminTopLikedPostsResponse>
+    >(CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS_TOP_LIKED, { params });
   }
 
   async getAdminPosts(

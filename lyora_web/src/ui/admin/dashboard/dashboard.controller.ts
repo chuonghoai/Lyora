@@ -6,10 +6,20 @@ import {
   type AdminAiOverview,
 } from '@/features/admin-ai';
 import {
+  useAdminPostModerationReviewsQuery,
   useAdminPostStatisticsQuery,
+  useAdminTopLikedPostsQuery,
+  type AdminPostModerationReviewItem,
   type AdminPostStatistics,
+  type AdminTopLikedPostsResponse,
 } from '@/features/posts';
-import { useSystemHealthQuery, type HealthStatus } from '@/features/system';
+import {
+  useAdminPlatformActivityQuery,
+  useSystemHealthQuery,
+  type AdminPlatformActivity,
+  type HealthStatus,
+} from '@/features/system';
+import type { PlatformActivityChartMetric } from '../components/PlatformActivitySection';
 import {
   useUserStatisticsQuery,
   type UserRoleFilter,
@@ -33,11 +43,20 @@ export function useDashboardController() {
   const [isCheckingHealth, setIsCheckingHealth] = useState(false);
   const [lastHealthReport, setLastHealthReport] = useState<HealthCheckReport | null>(null);
   const [activeRoleFilter, setActiveRoleFilter] = useState<UserRoleFilter>('ALL');
+  const [activityMetric, setActivityMetric] =
+    useState<PlatformActivityChartMetric>('concurrent');
 
   const healthQuery = useSystemHealthQuery();
   const userStatsQuery = useUserStatisticsQuery(activeRoleFilter);
   const postStatsQuery = useAdminPostStatisticsQuery();
   const aiOverviewQuery = useAdminAiOverviewQuery('7d');
+  const topLikedPostsQuery = useAdminTopLikedPostsQuery({ page: 1, limit: 5 });
+  const platformActivityQuery = useAdminPlatformActivityQuery();
+  const pendingAiReviewsQuery = useAdminPostModerationReviewsQuery({
+    status: 'PENDING',
+    page: 1,
+    limit: 5,
+  });
 
   const debouncedFilter = useDebounce(filterQuery, 350);
   const appTitle = import.meta.env.VITE_APP_TITLE || 'Lyora';
@@ -49,19 +68,32 @@ export function useDashboardController() {
   const handleRefreshStats = async () => {
     setIsStatsRefreshing(true);
     try {
-      const [statsRes, postStatsRes, aiOverviewRes, healthRes] =
-        await Promise.all([
-          userStatsQuery.refetch(),
-          postStatsQuery.refetch(),
-          aiOverviewQuery.refetch(),
-          healthQuery.refetch(),
-        ]);
+      const [
+        statsRes,
+        postStatsRes,
+        aiOverviewRes,
+        healthRes,
+        topLikedRes,
+        platformActivityRes,
+        pendingReviewsRes,
+      ] = await Promise.all([
+        userStatsQuery.refetch(),
+        postStatsQuery.refetch(),
+        aiOverviewQuery.refetch(),
+        healthQuery.refetch(),
+        topLikedPostsQuery.refetch(),
+        platformActivityQuery.refetch(),
+        pendingAiReviewsQuery.refetch(),
+      ]);
       if (
         statsRes.isError ||
         postStatsRes.isError ||
         aiOverviewRes.isError ||
         healthRes.isError ||
-        healthRes.data?.status !== 'ok'
+        healthRes.data?.status !== 'ok' ||
+        topLikedRes.isError ||
+        platformActivityRes.isError ||
+        pendingReviewsRes.isError
       ) {
         toast.error('Không thể làm mới đầy đủ số liệu. Vui lòng thử lại.');
         return;
@@ -117,6 +149,55 @@ export function useDashboardController() {
 
   const handleNavigateAdminAnalytics = () => {
     navigate(ROUTES.ADMIN.ANALYTICS);
+  };
+
+  const handleRetryTopLikedPosts = async () => {
+    try {
+      const result = await topLikedPostsQuery.refetch();
+      if (result.isError) {
+        toast.error('Không thể tải lại bảng xếp hạng lượt thích bài viết.');
+      }
+    } catch {
+      toast.error('Không thể tải lại bảng xếp hạng lượt thích bài viết.');
+    }
+  };
+
+  const handleRetryPlatformActivity = async () => {
+    try {
+      const result = await platformActivityQuery.refetch();
+      if (result.isError) {
+        toast.error('Không thể tải lại thống kê hoạt động nền tảng.');
+      }
+    } catch {
+      toast.error('Không thể tải lại thống kê hoạt động nền tảng.');
+    }
+  };
+
+  const handleRetryPendingAiReviews = async () => {
+    try {
+      const result = await pendingAiReviewsQuery.refetch();
+      if (result.isError) {
+        toast.error('Không thể tải lại danh sách bài viết bị AI chặn.');
+      }
+    } catch {
+      toast.error('Không thể tải lại danh sách bài viết bị AI chặn.');
+    }
+  };
+
+  const handleSelectActivityMetric = (metric: PlatformActivityChartMetric) => {
+    setActivityMetric(metric);
+  };
+
+  const handleNavigateLikesLeaderboard = () => {
+    navigate(ROUTES.ADMIN.POST_LIKES_LEADERBOARD);
+  };
+
+  const handleNavigateAiReviews = () => {
+    navigate(`${ROUTES.ADMIN.POSTS}?tab=ai-reviews`);
+  };
+
+  const handleOpenAdminPost = (postId: string) => {
+    navigate(`${ROUTES.ADMIN.POSTS}?postId=${encodeURIComponent(postId)}`);
   };
 
   const handleSelectRoleFilter = (filter: UserRoleFilter) => {
@@ -196,15 +277,39 @@ export function useDashboardController() {
     aiOverview: (aiOverviewQuery.data as AdminAiOverview | undefined) ?? null,
     isAiOverviewLoading: aiOverviewQuery.isLoading,
     isAiOverviewError: aiOverviewQuery.isError,
+    topLikedPosts:
+      (topLikedPostsQuery.data as AdminTopLikedPostsResponse | undefined) ??
+      null,
+    isTopLikedPostsLoading: topLikedPostsQuery.isLoading,
+    isTopLikedPostsError: topLikedPostsQuery.isError,
+    platformActivity:
+      (platformActivityQuery.data as AdminPlatformActivity | undefined) ?? null,
+    isPlatformActivityLoading: platformActivityQuery.isLoading,
+    isPlatformActivityError: platformActivityQuery.isError,
+    activityMetric,
+    pendingAiReviews:
+      (pendingAiReviewsQuery.data?.items as
+        | AdminPostModerationReviewItem[]
+        | undefined) ?? [],
+    pendingAiReviewsTotal: pendingAiReviewsQuery.data?.meta.totalItems ?? 0,
+    isPendingAiReviewsLoading: pendingAiReviewsQuery.isLoading,
+    isPendingAiReviewsError: pendingAiReviewsQuery.isError,
     appTitle,
     handleFilterChange,
     handleRefreshStats,
     handleRetryStats,
     handleRetryPostStats,
     handleRetryAiOverview,
+    handleRetryTopLikedPosts,
+    handleRetryPlatformActivity,
+    handleRetryPendingAiReviews,
+    handleSelectActivityMetric,
     handleNavigateAdminPosts,
     handleNavigateAdminAi,
     handleNavigateAdminAnalytics,
+    handleNavigateLikesLeaderboard,
+    handleNavigateAiReviews,
+    handleOpenAdminPost,
     handleCheckHealth,
     handleSelectRoleFilter,
     handleViewAllUsers,

@@ -187,6 +187,7 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       unhidePost: vi.fn(),
       addComment: vi.fn(),
       getAdminPostStatistics: vi.fn(),
+      getAdminTopLikedPosts: vi.fn(),
       getAdminPosts: vi.fn(),
       getAdminPostDetail: vi.fn(),
       hideAdminPost: vi.fn(),
@@ -241,6 +242,7 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       unhidePost: vi.fn().mockRejectedValue(notFoundError),
       addComment: vi.fn().mockRejectedValue(notFoundError),
       getAdminPostStatistics: vi.fn().mockRejectedValue(notFoundError),
+      getAdminTopLikedPosts: vi.fn().mockRejectedValue(notFoundError),
       getAdminPosts: vi.fn().mockRejectedValue(notFoundError),
       getAdminPostDetail: vi.fn().mockRejectedValue(notFoundError),
       hideAdminPost: vi.fn().mockRejectedValue(notFoundError),
@@ -321,6 +323,7 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       unhidePost: vi.fn(),
       addComment: vi.fn(),
       getAdminPostStatistics: vi.fn(),
+      getAdminTopLikedPosts: vi.fn(),
       getAdminPosts: vi.fn(),
       getAdminPostDetail: vi.fn(),
       hideAdminPost: vi.fn(),
@@ -1522,5 +1525,106 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       queryClient.getQueryData<InfiniteData<PaginatedPostsResult>>(keyFriends)?.pages[0]
         ?.items,
     ).toHaveLength(0);
+  });
+
+  it('supports parseAiModerationBlockError with reviewId and fetches monthly top-liked posts leaderboard', async () => {
+    const validToken = '22222222-2222-4222-8222-222222222222';
+    const reviewId = '33333333-3333-4333-8333-333333333333';
+    const parsed = parseAiModerationBlockError({
+      statusCode: 422,
+      message: 'Bài viết chưa thể đăng',
+      error: 'Unprocessable Entity',
+      code: 'POST_AI_MODERATION_BLOCKED',
+      details: {
+        reviewId,
+        reviewToken: validToken,
+        expiresInSeconds: 1800,
+        actionType: 'CREATE',
+        targetPostId: null,
+        severity: 'HIGH',
+        categories: ['HARASSMENT'],
+        summary: 'Ngôn từ công kích',
+        explanation: 'Nội dung vi phạm.',
+        isTechnicalFallback: false,
+      },
+    });
+    expect(parsed?.reviewId).toBe(reviewId);
+
+    expect(
+      postKeys.adminTopLiked({ page: 1, limit: 5, month: '2026-12' }),
+    ).toEqual([
+      'posts',
+      'admin',
+      'top-liked',
+      { page: 1, limit: 5, month: '2026-12' },
+    ]);
+
+    const repoMock = {
+      getAdminTopLikedPosts: vi.fn().mockResolvedValue({
+        success: true,
+        data: {
+          month: '2026-12',
+          summary: { totalMonthlyReactions: 42, rankedPostsCount: 3 },
+          items: [
+            {
+              rank: 1,
+              id: 'post-top-1',
+              author: {
+                id: 'u1',
+                fullName: 'Trần Minh Khôi',
+                email: 'khoi@lyora.vn',
+                avatarUrl: null,
+                role: 'CLIENT',
+              },
+              content: 'Bài viết nhiều lượt thích nhất tháng',
+              visibility: 'PUBLIC',
+              moderationStatus: 'ACTIVE',
+              mediaCount: 0,
+              thumbnailUrl: null,
+              monthlyReactionCount: 20,
+              totalReactionCount: 25,
+              reactionBreakdown: {
+                LIKE: 15,
+                LOVE: 5,
+                HAHA: 0,
+                WOW: 0,
+                SAD: 0,
+                ANGRY: 0,
+              },
+              commentCount: 4,
+              shareCount: 2,
+              createdAt: '2026-12-02T08:00:00.000Z',
+            },
+          ],
+          meta: {
+            page: 1,
+            limit: 5,
+            totalItems: 3,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPrevPage: false,
+          },
+        },
+      }),
+    } as unknown as IPostRepository;
+
+    const service = new PostService(repoMock);
+    const res = await service.getAdminTopLikedPosts({
+      page: 1,
+      limit: 5,
+      month: '2026-12',
+      reactionType: 'ALL',
+      status: 'ALL',
+      search: '  khôi  ',
+    });
+
+    expect(repoMock.getAdminTopLikedPosts).toHaveBeenCalledWith({
+      page: 1,
+      limit: 5,
+      month: '2026-12',
+      search: 'khôi',
+    });
+    expect(res.month).toBe('2026-12');
+    expect(res.items[0]?.rank).toBe(1);
   });
 });

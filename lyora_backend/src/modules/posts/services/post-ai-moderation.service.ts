@@ -58,6 +58,7 @@ export type EvaluatePostSubmissionResult =
     };
 
 export interface BlockedSubmissionSnapshot {
+  reviewId?: string | null;
   authorId: string;
   actionType: PostModerationReviewActionType;
   targetPostId: string | null;

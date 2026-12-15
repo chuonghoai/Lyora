@@ -3,9 +3,11 @@ import { Button, formatDateTime } from '@/core';
 import { useDashboardController } from './dashboard.controller';
 import { RefreshIcon } from '../components/AdminIcons';
 import { AiStatsSection } from '../components/AiStatsSection';
+import { ContentModerationSection } from '../components/ContentModerationSection';
+import { PlatformActivitySection } from '../components/PlatformActivitySection';
+import { PostEngagementSection } from '../components/PostEngagementSection';
 import { PostStatsSection } from '../components/PostStatsSection';
 import { UserStatsSection } from '../components/UserStatsSection';
-import { FutureStatsSection } from '../components/FutureStatsSection';
 
 export const DashboardView: React.FC = () => {
   const ctrl = useDashboardController();
@@ -77,7 +79,34 @@ export const DashboardView: React.FC = () => {
         onNavigateAdminAnalytics={ctrl.handleNavigateAdminAnalytics}
       />
 
-      <FutureStatsSection />
+      <PlatformActivitySection
+        activity={ctrl.platformActivity}
+        isLoading={ctrl.isPlatformActivityLoading}
+        isError={ctrl.isPlatformActivityError}
+        metric={ctrl.activityMetric}
+        onChangeMetric={ctrl.handleSelectActivityMetric}
+        onRetry={ctrl.handleRetryPlatformActivity}
+      />
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+        <PostEngagementSection
+          data={ctrl.topLikedPosts}
+          isLoading={ctrl.isTopLikedPostsLoading}
+          isError={ctrl.isTopLikedPostsError}
+          onRetry={ctrl.handleRetryTopLikedPosts}
+          onViewAll={ctrl.handleNavigateLikesLeaderboard}
+          onOpenPost={ctrl.handleOpenAdminPost}
+        />
+
+        <ContentModerationSection
+          items={ctrl.pendingAiReviews}
+          pendingTotal={ctrl.pendingAiReviewsTotal}
+          isLoading={ctrl.isPendingAiReviewsLoading}
+          isError={ctrl.isPendingAiReviewsError}
+          onRetry={ctrl.handleRetryPendingAiReviews}
+          onViewAll={ctrl.handleNavigateAiReviews}
+        />
+      </div>
     </div>
   );
 };
