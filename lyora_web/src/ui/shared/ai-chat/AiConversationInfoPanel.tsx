@@ -51,7 +51,7 @@ export const AiConversationInfoPanel: React.FC<AiConversationInfoPanelProps> = (
           'Chỉ hỗ trợ phạm vi web Lyora, từ chối nội dung ngoài phạm vi hoặc vi phạm tiêu chuẩn cộng đồng.',
         ]
       : [
-          'Hướng dẫn chi tiết cách thao tác trên web Lyora: đăng bài, dùng #hashtag và @mention, tìm bài viết theo hashtag, kết bạn, nhắn tin 1-1/nhóm, hồ sơ, khiếu nại và gửi yêu cầu hỗ trợ.',
+          'Hướng dẫn chi tiết cách thao tác trên web Lyora: đăng bài, dùng #hashtag và @mention, tìm bài viết theo hashtag, hội nhóm cộng đồng, kết bạn, nhắn tin 1-1/nhóm chat, hồ sơ, khiếu nại và gửi yêu cầu hỗ trợ.',
           'Phân tích ảnh chụp màn hình lỗi/giao diện Lyora và trả lời câu hỏi qua tin nhắn thoại.',
           'Tóm tắt nội dung hoặc gợi ý bình luận văn minh cho bài viết Lyora bạn chia sẻ vào chat.',
           'Chỉ hỗ trợ phạm vi web Lyora, từ chối câu hỏi ngoài phạm vi hoặc vi phạm tiêu chuẩn cộng đồng.',

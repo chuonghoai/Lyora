@@ -153,6 +153,7 @@ export function getQuickPromptsByRole(role: UserRole): string[] {
   if (role === UserRole.ADMIN) {
     return [
       'Hướng dẫn quy trình duyệt khiếu nại bài viết bị ẩn trên /admin/posts',
+      'Cách tạm khóa, gỡ bài viết và quản lý hội nhóm cộng đồng trên /admin/groups',
       'Cách khóa tài khoản và gắn cờ vi phạm ảnh đại diện người dùng',
       'Cách tạo và quản lý nhóm Admin nội bộ trong mục Tin nhắn',
       'Những phân hệ quản trị nào hiện đã hoạt động và mục nào đang sắp ra mắt?',
@@ -160,6 +161,7 @@ export function getQuickPromptsByRole(role: UserRole): string[] {
   }
 
   return [
+    'Làm sao tạo hội nhóm cộng đồng, duyệt thành viên và kiểm duyệt bài viết?',
     'Làm sao để tạo nhóm chat và chia sẻ bài viết trên Lyora?',
     'Bài viết của mình bị ẩn thì gửi khiếu nại ở đâu?',
     'Cách đổi ảnh đại diện, cỡ chữ và gửi yêu cầu Liên hệ hỗ trợ',

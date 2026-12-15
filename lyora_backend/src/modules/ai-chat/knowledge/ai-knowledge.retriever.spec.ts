@@ -7,7 +7,7 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
 
   it('validates schema integrity across all playbooks (unique IDs, non-empty steps/keywords, valid relatedGuideIds)', () => {
     const guides = retriever.getAllGuides();
-    expect(guides.length).toBeGreaterThanOrEqual(24);
+    expect(guides.length).toBeGreaterThanOrEqual(28);
 
     const ids = new Set<string>();
     for (const guide of guides) {
@@ -41,6 +41,8 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
       'Cách ghim và cấm hashtag trên /admin/posts',
       'Xem biểu đồ hoạt động nền tảng 24 giờ và bảng xếp hạng lượt thích ở đâu?',
       'Bài viết bị AI chặn trong mục Kiểm duyệt nội dung trên /admin duyệt thế nào?',
+      'Cách tạm khóa, mở khóa hoặc giải tán hội nhóm trên /admin/groups?',
+      'Làm sao gỡ bài viết trong trang Quản lý hội nhóm cộng đồng của admin?',
     ];
 
     for (const query of adminQueries) {
@@ -55,6 +57,8 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
       expect(prompt).not.toContain('Tạo nhóm Admin');
       expect(prompt).not.toContain('Quản lý Hashtag');
       expect(prompt).not.toContain('/admin/posts/likes-leaderboard');
+      expect(prompt).not.toContain('/admin/groups');
+      expect(prompt).not.toContain('Quản lý hội nhóm cộng đồng');
     }
   });
 
@@ -166,6 +170,52 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
         query:
           'cách ghim, cấm hashtag và lọc bài viết theo nhiều hashtag trên /admin/posts',
         expectedId: 'admin-hashtags-management-and-filter',
+      },
+      {
+        role: UserRole.CLIENT,
+        query:
+          'cách tạo hội nhóm cộng đồng mới và chọn chế độ trả lời câu hỏi xét duyệt',
+        expectedId: 'client-groups-discover-create-join',
+      },
+      {
+        role: UserRole.CLIENT,
+        query:
+          'làm sao mời bạn bè vào group và rời hội nhóm khi là quản trị viên chính',
+        expectedId: 'client-groups-discover-create-join',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'xem bài viết bị từ chối và lý do từ chối trong hội nhóm ở đâu',
+        expectedId: 'client-groups-posts-and-my-profile',
+      },
+      {
+        role: UserRole.CLIENT,
+        query:
+          'đăng bài trong nhóm có kiểm duyệt bài viết và chia sẻ bài nhóm riêng tư',
+        expectedId: 'client-groups-posts-and-my-profile',
+      },
+      {
+        role: UserRole.CLIENT,
+        query:
+          'cách duyệt thành viên, duyệt bài viết, ghim bài lên đầu nhóm và thêm nội quy nhóm',
+        expectedId: 'client-groups-admin-management',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'bổ nhiệm quản trị viên nhóm hoặc giải tán hội nhóm ở đâu',
+        expectedId: 'client-groups-admin-management',
+      },
+      {
+        role: UserRole.ADMIN,
+        query:
+          'cách tạm khóa, mở khóa hoặc giải tán hội nhóm vi phạm trên /admin/groups',
+        expectedId: 'admin-groups-management',
+      },
+      {
+        role: UserRole.ADMIN,
+        query:
+          'xem chi tiết hội nhóm, đổi quyền riêng tư và gỡ bài viết trong nhóm trên trang quản trị',
+        expectedId: 'admin-groups-management',
       },
     ];
 

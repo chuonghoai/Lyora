@@ -8,11 +8,17 @@ export const COMMON_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
     title: 'Giới thiệu nền tảng Lyora và tiêu chuẩn cộng đồng',
     uiEntryPoint: 'Áp dụng xuyên suốt toàn bộ nền tảng web Lyora',
     steps: [
-      'Lyora là nền tảng mạng xã hội cộng đồng số phi thương mại, dùng để đăng bài viết, chia sẻ nội dung, xem video, kết nối bạn bè, nhắn tin thời gian thực và trao đổi hỗ trợ.',
+      'Lyora là nền tảng mạng xã hội cộng đồng số phi thương mại, dùng để đăng bài viết, chia sẻ nội dung, xem video, kết nối bạn bè, tham gia hội nhóm cộng đồng, nhắn tin thời gian thực và trao đổi hỗ trợ.',
       'Người dùng cần tuân thủ tiêu chuẩn cộng đồng: ứng xử văn minh, tôn trọng người khác, không đăng tải nội dung thù ghét, bạo lực, quấy rối, nhạy cảm 18+, lừa đảo, spam hoặc mạo danh.',
       'Lyora không hỗ trợ các hoạt động mua bán, thương mại điện tử, giỏ hàng, thanh toán hay giao dịch tài chính.',
     ],
-    exactUiLabels: ['Lyora', 'Bảng tin', 'Tin nhắn', 'Liên hệ hỗ trợ'],
+    exactUiLabels: [
+      'Lyora',
+      'Bảng tin',
+      'Hội nhóm',
+      'Tin nhắn',
+      'Liên hệ hỗ trợ',
+    ],
     limitations: [
       'Không có chức năng bán hàng, đơn hàng, giỏ hàng hay thanh toán.',
     ],
@@ -29,7 +35,7 @@ export const COMMON_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
       'thanh toan',
     ],
     sourceFiles: ['PRODUCT.md', 'DESIGN.md'],
-    lastVerifiedAt: '2026-12-05',
+    lastVerifiedAt: '2026-12-15',
   },
   {
     id: 'common-auth-login-register-forgot',
