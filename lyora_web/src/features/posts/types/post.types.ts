@@ -481,6 +481,7 @@ export type PostAiViolationCategory =
   | 'OTHER';
 
 export interface PostAiModerationBlockDetails {
+  reviewId?: string | null;
   reviewToken: string;
   expiresInSeconds: number;
   actionType: PostModerationReviewActionType;
@@ -566,4 +567,45 @@ export interface ApprovePostModerationReviewResponse {
 export interface RejectPostModerationReviewPayload {
   reviewId: string;
   reason: string;
+}
+
+export type AdminTopLikedReactionFilter = 'ALL' | ReactionType;
+
+export interface AdminTopLikedPostItem {
+  rank: number;
+  id: string;
+  author: AdminPostAuthor;
+  content: string;
+  visibility: PostVisibility;
+  moderationStatus: PostModerationStatus;
+  mediaCount: number;
+  thumbnailUrl: string | null;
+  monthlyReactionCount: number;
+  totalReactionCount: number;
+  reactionBreakdown: ReactionBreakdown;
+  commentCount: number;
+  shareCount: number;
+  createdAt: string;
+}
+
+export interface AdminTopLikedPostsSummary {
+  totalMonthlyReactions: number;
+  rankedPostsCount: number;
+}
+
+export interface AdminTopLikedPostsQueryParams {
+  page?: number;
+  limit?: number;
+  month?: string;
+  reactionType?: AdminTopLikedReactionFilter;
+  visibility?: PostVisibility;
+  status?: AdminPostStatusFilter;
+  search?: string;
+}
+
+export interface AdminTopLikedPostsResponse {
+  month: string;
+  summary: AdminTopLikedPostsSummary;
+  items: AdminTopLikedPostItem[];
+  meta: PaginationMeta;
 }

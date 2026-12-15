@@ -138,3 +138,32 @@ export interface PaginatedAdminPostAppealHistory {
   items: AdminPostAppealHistoryItemResponse[];
   meta: PaginationMetaDto;
 }
+
+export interface AdminTopLikedPostItemResponse {
+  rank: number;
+  id: string;
+  author: AdminPostAuthorResponse;
+  content: string;
+  visibility: PostVisibility;
+  moderationStatus: PostModerationStatus;
+  mediaCount: number;
+  thumbnailUrl: string | null;
+  monthlyReactionCount: number;
+  totalReactionCount: number;
+  reactionBreakdown: Record<PostReactionType, number>;
+  commentCount: number;
+  shareCount: number;
+  createdAt: string;
+}
+
+export interface AdminTopLikedPostsSummaryResponse {
+  totalMonthlyReactions: number;
+  rankedPostsCount: number;
+}
+
+export interface AdminTopLikedPostsResponse {
+  month: string;
+  summary: AdminTopLikedPostsSummaryResponse;
+  items: AdminTopLikedPostItemResponse[];
+  meta: PaginationMetaDto;
+}

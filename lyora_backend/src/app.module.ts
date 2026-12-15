@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
@@ -32,6 +32,8 @@ import { HealthModule } from './modules/health/health.module';
 import { MailModule } from './modules/mail/mail.module';
 import { MessagesModule } from './modules/messages/messages.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { PlatformActivityInterceptor } from './modules/platform-activity/platform-activity.interceptor';
+import { PlatformActivityModule } from './modules/platform-activity/platform-activity.module';
 import { PostsModule } from './modules/posts/posts.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
 import { SupportModule } from './modules/support/support.module';
@@ -86,6 +88,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     FriendsModule,
     HashtagsModule,
     NotificationsModule,
+    PlatformActivityModule,
     RealtimeModule,
     ConversationsModule,
     MessagesModule,
@@ -108,6 +111,10 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     {
       provide: APP_GUARD,
       useClass: RolesGuard,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: PlatformActivityInterceptor,
     },
   ],
 })

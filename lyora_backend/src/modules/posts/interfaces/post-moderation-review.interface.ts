@@ -14,6 +14,7 @@ import type {
 import type { PostTaggedUserResponse } from './post-response.interface';
 
 export interface PostAiModerationBlockDetails {
+  reviewId?: string | null;
   reviewToken: string;
   expiresInSeconds: number;
   actionType: PostModerationReviewActionType;

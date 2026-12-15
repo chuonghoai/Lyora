@@ -709,7 +709,7 @@ export class AdminAiService {
     }
 
     const [rows, total] = await qb
-      .orderBy('log."createdAt"', 'DESC')
+      .orderBy('log.createdAt', 'DESC')
       .addOrderBy('log.id', 'DESC')
       .skip((page - 1) * limit)
       .take(limit)
@@ -878,7 +878,8 @@ export class AdminAiService {
       }
 
       const logs = await qb
-        .orderBy('log."createdAt"', 'DESC')
+        .orderBy('log.createdAt', 'DESC')
+        .addOrderBy('log.id', 'DESC')
         .take(MAX_CSV_LOG_EXPORT_ROWS)
         .getMany();
 

@@ -7,6 +7,7 @@ export interface AiStatsSectionProps {
   overview: AdminAiOverview | null;
   isLoading: boolean;
   isError: boolean;
+  compactGrid?: boolean;
   onRetry: () => void;
   onNavigateAdminAi: () => void;
   onNavigateAdminAnalytics: () => void;
@@ -16,20 +17,44 @@ export const AiStatsSection: React.FC<AiStatsSectionProps> = ({
   overview,
   isLoading,
   isError,
+  compactGrid = false,
   onRetry,
   onNavigateAdminAi,
   onNavigateAdminAnalytics,
 }) => {
+  const gridContainerClass = compactGrid
+    ? 'grid grid-cols-1 sm:grid-cols-2 flex-1 rounded-xl border border-border bg-card overflow-hidden'
+    : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border';
+
+  const getCompactCellClass = (index: number) => {
+    if (!compactGrid) {
+      return index >= 2
+        ? 'p-5 space-y-1.5 sm:border-t xl:border-t-0 border-border'
+        : 'p-5 space-y-1.5';
+    }
+    const base = 'p-5 space-y-1.5';
+    if (index === 0) return `${base} border-b border-border sm:border-r`;
+    if (index === 1) return `${base} border-b border-border`;
+    if (index === 2) return `${base} border-b sm:border-b-0 border-border sm:border-r`;
+    return base;
+  };
+
   if (isLoading) {
     return (
-      <section aria-label="Đang tải thống kê tính năng AI" className="space-y-4">
+      <section
+        aria-label="Đang tải thống kê tính năng AI"
+        className={compactGrid ? 'flex flex-col gap-4 h-full' : 'space-y-4'}
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="h-5 w-44 rounded bg-secondary/50 animate-pulse" />
           <div className="h-4 w-36 rounded bg-border/70 animate-pulse" />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border">
+        <div className={gridContainerClass}>
           {[0, 1, 2, 3].map((slot) => (
-            <div key={slot} className="p-5 space-y-2.5 animate-pulse">
+            <div
+              key={slot}
+              className={`${getCompactCellClass(slot)} animate-pulse`}
+            >
               <div className="h-3.5 w-28 rounded-lg bg-secondary/50" />
               <div className="h-8 w-20 rounded-lg bg-secondary/50" />
               <div className="h-3 w-36 rounded-lg bg-border/70" />
@@ -42,7 +67,10 @@ export const AiStatsSection: React.FC<AiStatsSectionProps> = ({
 
   if (isError || !overview) {
     return (
-      <section aria-labelledby="ai-stats-heading" className="space-y-4">
+      <section
+        aria-labelledby="ai-stats-heading"
+        className={compactGrid ? 'flex flex-col gap-4 h-full' : 'space-y-4'}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2
             id="ai-stats-heading"
@@ -74,7 +102,10 @@ export const AiStatsSection: React.FC<AiStatsSectionProps> = ({
   const { kpis, queues, infrastructure } = overview;
 
   return (
-    <section aria-labelledby="ai-stats-heading" className="space-y-4">
+    <section
+      aria-labelledby="ai-stats-heading"
+      className={compactGrid ? 'flex flex-col gap-4 h-full' : 'space-y-4'}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <h2
@@ -119,8 +150,8 @@ export const AiStatsSection: React.FC<AiStatsSectionProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border">
-        <div className="p-5 space-y-1.5">
+      <div className={gridContainerClass}>
+        <div className={getCompactCellClass(0)}>
           <p className="text-xs font-medium text-muted">Tổng lượt xử lý AI</p>
           <p className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
             {kpis.totalCalls.toLocaleString('vi-VN')}
@@ -131,7 +162,7 @@ export const AiStatsSection: React.FC<AiStatsSectionProps> = ({
           </p>
         </div>
 
-        <div className="p-5 space-y-1.5">
+        <div className={getCompactCellClass(1)}>
           <p className="text-xs font-medium text-muted">Tỷ lệ thành công</p>
           <div className="flex items-baseline gap-2">
             <p className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
@@ -153,7 +184,7 @@ export const AiStatsSection: React.FC<AiStatsSectionProps> = ({
           </p>
         </div>
 
-        <div className="p-5 space-y-1.5 sm:border-t xl:border-t-0 border-border">
+        <div className={getCompactCellClass(2)}>
           <p className="text-xs font-medium text-muted">Độ trễ phản hồi TB</p>
           <p className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
             {formatAiLatency(kpis.avgLatencyMs)}
@@ -163,7 +194,7 @@ export const AiStatsSection: React.FC<AiStatsSectionProps> = ({
           </p>
         </div>
 
-        <div className="p-5 space-y-1.5 sm:border-t xl:border-t-0 border-border">
+        <div className={getCompactCellClass(3)}>
           <p className="text-xs font-medium text-muted">Hàng đợi AI tồn đọng</p>
           <p
             className={`text-2xl font-bold tracking-tight tabular-nums ${

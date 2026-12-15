@@ -11,12 +11,14 @@ import {
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { ApiResponseDto } from '../../common/dto/api-response.dto';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
 import { AdminPostQueryDto } from './dto/admin-post-query.dto';
+import { AdminTopLikedPostsQueryDto } from './dto/admin-top-liked-posts-query.dto';
 import {
   FlagPostViolationDto,
   HidePostModerationDto,
@@ -43,6 +45,18 @@ export class AdminPostsController {
   @ResponseMessage('Lấy thống kê bài viết thành công')
   async getStatistics() {
     return this.adminPostsService.getStatistics();
+  }
+
+  @Get('top-liked')
+  @ResponseMessage('Lấy bảng xếp hạng lượt thích bài viết thành công')
+  async getTopLikedPosts(@Query() query: AdminTopLikedPostsQueryDto) {
+    const result = await this.adminPostsService.getTopLikedPosts(query);
+    return new ApiResponseDto(
+      true,
+      'Lấy bảng xếp hạng lượt thích bài viết thành công',
+      result,
+      result.meta,
+    );
   }
 
   @Get('appeals')

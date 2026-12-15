@@ -1819,6 +1819,44 @@ export class PostsService {
         currentUser.id,
       );
 
+    const trimmedAuthorNote = dto.authorNote?.trim() || null;
+
+    if (
+      snapshot.reviewId &&
+      typeof this.postModerationReviewRepository.findOne === 'function'
+    ) {
+      const existing = await this.postModerationReviewRepository.findOne({
+        where: { id: snapshot.reviewId, authorId: currentUser.id },
+      });
+
+      if (existing) {
+        if (existing.status !== PostModerationReviewStatus.PENDING) {
+          throw new BadRequestException(
+            'Yêu cầu kiểm duyệt này đã được quản trị viên xử lý trước đó.',
+          );
+        }
+
+        if (trimmedAuthorNote) {
+          existing.authorNote = trimmedAuthorNote;
+          const updated =
+            await this.postModerationReviewRepository.save(existing);
+          return {
+            id: updated.id,
+            status: updated.status,
+            actionType: updated.actionType,
+            createdAt: updated.createdAt.toISOString(),
+          };
+        }
+
+        return {
+          id: existing.id,
+          status: existing.status,
+          actionType: existing.actionType,
+          createdAt: existing.createdAt.toISOString(),
+        };
+      }
+    }
+
     const saved = await this.postModerationReviewRepository.save(
       this.postModerationReviewRepository.create({
         actionType: snapshot.actionType,
@@ -1830,7 +1868,7 @@ export class PostsService {
         media: snapshot.media,
         taggedUserIds: snapshot.taggedUserIds,
         mentions: snapshot.mentions ?? null,
-        authorNote: dto.authorNote?.trim() || null,
+        authorNote: trimmedAuthorNote,
         aiSeverity: snapshot.aiSeverity,
         aiCategories: snapshot.aiCategories,
         aiSummary: snapshot.aiSummary,
@@ -1841,46 +1879,12 @@ export class PostsService {
       }),
     );
 
-    if (this.notificationsService) {
-      try {
-        const [author, admins] = await Promise.all([
-          this.userRepository.findOne({
-            select: { id: true, fullName: true },
-            where: { id: currentUser.id },
-          }),
-          this.userRepository.find({
-            select: { id: true },
-            where: { role: UserRole.ADMIN, isActive: true },
-          }),
-        ]);
-        const authorName =
-          author?.fullName?.trim() || currentUser.email || 'Người dùng Lyora';
-        const excerpt = summarizeAppealPostExcerpt(snapshot.content);
-        const actionLabel =
-          snapshot.actionType === PostModerationReviewActionType.UPDATE
-            ? 'chỉnh sửa bài viết'
-            : snapshot.actionType === PostModerationReviewActionType.SHARE
-              ? 'chia sẻ bài viết'
-              : 'đăng bài viết mới';
-
-        await Promise.all(
-          admins.map((admin) =>
-            this.notificationsService!.createModerationNotice({
-              recipientId: admin.id,
-              actorId: currentUser.id,
-              type: NotificationType.POST_AI_REVIEW_SUBMITTED,
-              title: 'Có bài viết bị AI chặn cần kiểm duyệt thủ công',
-              description: `${authorName} đã gửi yêu cầu duyệt (${actionLabel}): ${excerpt}.`,
-              targetPath: '/admin/posts?tab=ai-reviews',
-            }),
-          ),
-        );
-      } catch (err) {
-        this.logger.warn(
-          `Không thể gửi thông báo kiểm duyệt AI cho quản trị viên: ${(err as Error).message}`,
-        );
-      }
-    }
+    await this.notifyAdminsAboutAiModerationReview({
+      currentUser,
+      actionType: snapshot.actionType,
+      content: snapshot.content,
+      isAutoBlocked: false,
+    });
 
     return {
       id: saved.id,
@@ -1888,6 +1892,65 @@ export class PostsService {
       actionType: saved.actionType,
       createdAt: saved.createdAt.toISOString(),
     };
+  }
+
+  private async notifyAdminsAboutAiModerationReview(params: {
+    currentUser: AuthenticatedUser;
+    actionType: PostModerationReviewActionType;
+    content: string;
+    isAutoBlocked: boolean;
+  }): Promise<void> {
+    if (!this.notificationsService) {
+      return;
+    }
+
+    try {
+      const [author, admins] = await Promise.all([
+        this.userRepository.findOne({
+          select: { id: true, fullName: true },
+          where: { id: params.currentUser.id },
+        }),
+        this.userRepository.find({
+          select: { id: true },
+          where: { role: UserRole.ADMIN, isActive: true },
+        }),
+      ]);
+      const authorName =
+        author?.fullName?.trim() ||
+        params.currentUser.email ||
+        'Người dùng Lyora';
+      const excerpt = summarizeAppealPostExcerpt(params.content);
+      const actionLabel =
+        params.actionType === PostModerationReviewActionType.UPDATE
+          ? 'chỉnh sửa bài viết'
+          : params.actionType === PostModerationReviewActionType.SHARE
+            ? 'chia sẻ bài viết'
+            : 'đăng bài viết mới';
+
+      const title = params.isAutoBlocked
+        ? 'AI đã chặn một bài viết vi phạm'
+        : 'Có bài viết bị AI chặn cần kiểm duyệt thủ công';
+      const description = params.isAutoBlocked
+        ? `Hệ thống AI đã chặn thao tác ${actionLabel} của ${authorName}: ${excerpt}.`
+        : `${authorName} đã gửi yêu cầu duyệt (${actionLabel}): ${excerpt}.`;
+
+      await Promise.all(
+        admins.map((admin) =>
+          this.notificationsService!.createModerationNotice({
+            recipientId: admin.id,
+            actorId: params.currentUser.id,
+            type: NotificationType.POST_AI_REVIEW_SUBMITTED,
+            title,
+            description,
+            targetPath: '/admin/posts?tab=ai-reviews',
+          }),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi thông báo kiểm duyệt AI cho quản trị viên: ${(err as Error).message}`,
+      );
+    }
   }
 
   private async enforceAiPostModeration(params: {
@@ -1919,8 +1982,56 @@ export class PostsService {
       return;
     }
 
+    let autoReviewId: string | null = null;
+    if (
+      this.postModerationReviewRepository &&
+      params.currentUser.role === UserRole.CLIENT &&
+      !evaluation.isTechnicalFallback
+    ) {
+      try {
+        const savedReview = await this.postModerationReviewRepository.save(
+          this.postModerationReviewRepository.create({
+            actionType: params.actionType,
+            targetPostId: params.targetPostId,
+            publishedPostId: null,
+            authorId: params.currentUser.id,
+            content: params.content,
+            visibility: params.visibility,
+            media: params.media,
+            taggedUserIds:
+              params.taggedUserIds.length > 0 ? params.taggedUserIds : null,
+            mentions:
+              params.mentions && params.mentions.length > 0
+                ? params.mentions
+                : null,
+            authorNote: null,
+            aiSeverity: evaluation.severity,
+            aiCategories: evaluation.categories,
+            aiSummary: evaluation.summary,
+            aiExplanation: evaluation.explanation,
+            aiModel: evaluation.aiModel,
+            isTechnicalFallback: false,
+            status: PostModerationReviewStatus.PENDING,
+          }),
+        );
+        autoReviewId = savedReview.id ?? null;
+
+        await this.notifyAdminsAboutAiModerationReview({
+          currentUser: params.currentUser,
+          actionType: params.actionType,
+          content: params.content,
+          isAutoBlocked: true,
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Không thể tự động lưu báo cáo kiểm duyệt AI: ${(err as Error).message}`,
+        );
+      }
+    }
+
     const { reviewToken, expiresInSeconds } =
       await this.postAiModerationService.saveBlockedSubmissionSnapshot({
+        reviewId: autoReviewId,
         authorId: params.currentUser.id,
         actionType: params.actionType,
         targetPostId: params.targetPostId,
@@ -1942,6 +2053,7 @@ export class PostsService {
       });
 
     const details: PostAiModerationBlockDetails = {
+      ...(autoReviewId ? { reviewId: autoReviewId } : {}),
       reviewToken,
       expiresInSeconds,
       actionType: params.actionType,

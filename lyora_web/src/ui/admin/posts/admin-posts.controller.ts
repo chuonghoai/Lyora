@@ -616,6 +616,12 @@ export function useAdminPostsController() {
     );
   };
 
+  const handleNavigateLikesLeaderboard = () => {
+    navigate(`${ROUTES.ADMIN.POST_LIKES_LEADERBOARD}?from=posts`, {
+      state: { from: 'posts' },
+    });
+  };
+
   // Hashtags Tab Handlers
   const handleHashtagStatusFilterChange = (
     status: AdminHashtagStatusFilter,
@@ -1972,6 +1978,7 @@ export function useAdminPostsController() {
     handleSelectRejectAiReviewPreset,
     handleConfirmRejectAiReview,
     handleRefreshAll,
+    handleNavigateLikesLeaderboard,
     handleRetryLoad,
     handleOpenDetail,
     handleCloseDetail,

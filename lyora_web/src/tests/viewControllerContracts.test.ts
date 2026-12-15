@@ -8,6 +8,7 @@ import type { DashboardController } from '@/ui/admin/dashboard/dashboard.control
 import type { AdminUsersController } from '@/ui/admin/users/admin-users.controller';
 import type { AdminUserDetailController } from '@/ui/admin/users/admin-user-detail.controller';
 import type { AdminPostsController } from '@/ui/admin/posts/admin-posts.controller';
+import type { AdminPostLikesLeaderboardController } from '@/ui/admin/posts/admin-post-likes-leaderboard.controller';
 import type { AdminAiController } from '@/ui/admin/ai/admin-ai.controller';
 import type { AdminAnalyticsController } from '@/ui/admin/analytics/admin-analytics.controller';
 import type { ClientLayoutController } from '@/ui/client/client-layout.controller';
@@ -226,12 +227,40 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'postStats'
       | 'isPostStatsLoading'
       | 'isPostStatsError'
+      | 'topLikedPosts'
+      | 'isTopLikedPostsLoading'
+      | 'isTopLikedPostsError'
+      | 'platformActivity'
+      | 'isPlatformActivityLoading'
+      | 'isPlatformActivityFetching'
+      | 'isPlatformActivityError'
+      | 'activityMetric'
+      | 'activityDate'
+      | 'activityMaxDate'
+      | 'activityDateError'
+      | 'isViewingTodayActivity'
+      | 'canGoNextActivityDay'
+      | 'pendingAiReviews'
+      | 'pendingAiReviewsTotal'
+      | 'isPendingAiReviewsLoading'
+      | 'isPendingAiReviewsError'
       | 'appTitle'
       | 'handleFilterChange'
       | 'handleRefreshStats'
       | 'handleRetryStats'
       | 'handleRetryPostStats'
+      | 'handleRetryTopLikedPosts'
+      | 'handleRetryPlatformActivity'
+      | 'handleRetryPendingAiReviews'
+      | 'handleSelectActivityMetric'
+      | 'handleActivityDateChange'
+      | 'handleActivityPreviousDay'
+      | 'handleActivityNextDay'
+      | 'handleActivityResetToday'
       | 'handleNavigateAdminPosts'
+      | 'handleNavigateLikesLeaderboard'
+      | 'handleNavigateAiReviews'
+      | 'handleOpenAdminPost'
       | 'handleCheckHealth'
       | 'handleSelectRoleFilter'
       | 'handleViewAllUsers'
@@ -240,6 +269,48 @@ describe('View-Controller Contract & Integration Types', () => {
 
     type HasKey<T, K extends string> = K extends keyof T ? true : false;
     type Check = HasKey<DashboardController, ExpectedKeys>;
+    const isContractValid: Check = true;
+    expect(isContractValid).toBe(true);
+  });
+
+  it('AdminPostLikesLeaderboardController contract has all required properties and handlers', () => {
+    type ExpectedKeys =
+      | 'activeMonth'
+      | 'currentMonth'
+      | 'canGoNextMonth'
+      | 'monthLabel'
+      | 'reactionType'
+      | 'visibility'
+      | 'status'
+      | 'searchQuery'
+      | 'page'
+      | 'items'
+      | 'summary'
+      | 'meta'
+      | 'hasActiveFilters'
+      | 'isInitialLoading'
+      | 'isFetching'
+      | 'isError'
+      | 'isManualRefreshing'
+      | 'backSource'
+      | 'backLabel'
+      | 'setReactionType'
+      | 'setVisibility'
+      | 'setStatus'
+      | 'setSearchQuery'
+      | 'setPage'
+      | 'handlePreviousMonth'
+      | 'handleNextMonth'
+      | 'handleMonthInputChange'
+      | 'handleRefresh'
+      | 'handleResetFilters'
+      | 'handleBackToDashboard'
+      | 'handleNavigateBack'
+      | 'handleNavigatePosts'
+      | 'handleOpenPostDetail';
+
+    type HasKey<T, K extends string> = K extends keyof T ? true : false;
+    type Check = HasKey<AdminPostLikesLeaderboardController, ExpectedKeys>;
     const isContractValid: Check = true;
     expect(isContractValid).toBe(true);
   });
@@ -704,6 +775,7 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'handleRequestAiSuggestions'
       | 'handleApplyAiSuggestion'
       | 'handleUndoAiApply'
+      | 'handleNavigateLikesLeaderboard'
       | 'handleSubmitAdminPost';
 
     type HasKey<T, K extends string> = K extends keyof T ? true : false;

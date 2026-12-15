@@ -3,9 +3,14 @@ import { Button, formatDateTime } from '@/core';
 import { useDashboardController } from './dashboard.controller';
 import { RefreshIcon } from '../components/AdminIcons';
 import { AiStatsSection } from '../components/AiStatsSection';
+import { ContentModerationSection } from '../components/ContentModerationSection';
+import {
+  PlatformActivityHourlyChart,
+  PlatformActivitySummaryCard,
+} from '../components/PlatformActivitySection';
+import { PostEngagementSection } from '../components/PostEngagementSection';
 import { PostStatsSection } from '../components/PostStatsSection';
 import { UserStatsSection } from '../components/UserStatsSection';
-import { FutureStatsSection } from '../components/FutureStatsSection';
 
 export const DashboardView: React.FC = () => {
   const ctrl = useDashboardController();
@@ -68,16 +73,64 @@ export const DashboardView: React.FC = () => {
         onNavigateAdminPosts={ctrl.handleNavigateAdminPosts}
       />
 
-      <AiStatsSection
-        overview={ctrl.aiOverview}
-        isLoading={ctrl.isAiOverviewLoading}
-        isError={ctrl.isAiOverviewError}
-        onRetry={ctrl.handleRetryAiOverview}
-        onNavigateAdminAi={ctrl.handleNavigateAdminAi}
-        onNavigateAdminAnalytics={ctrl.handleNavigateAdminAnalytics}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+        <AiStatsSection
+          compactGrid
+          overview={ctrl.aiOverview}
+          isLoading={ctrl.isAiOverviewLoading}
+          isError={ctrl.isAiOverviewError}
+          onRetry={ctrl.handleRetryAiOverview}
+          onNavigateAdminAi={ctrl.handleNavigateAdminAi}
+          onNavigateAdminAnalytics={ctrl.handleNavigateAdminAnalytics}
+        />
+
+        <PlatformActivitySummaryCard
+          activity={ctrl.platformActivity}
+          isLoading={ctrl.isPlatformActivityLoading}
+          isError={ctrl.isPlatformActivityError}
+          isToday={ctrl.isViewingTodayActivity}
+          onRetry={ctrl.handleRetryPlatformActivity}
+        />
+      </div>
+
+      <PlatformActivityHourlyChart
+        activity={ctrl.platformActivity}
+        isLoading={ctrl.isPlatformActivityLoading}
+        isFetching={ctrl.isPlatformActivityFetching}
+        isError={ctrl.isPlatformActivityError}
+        metric={ctrl.activityMetric}
+        selectedDate={ctrl.activityDate}
+        maxDate={ctrl.activityMaxDate}
+        dateError={ctrl.activityDateError}
+        isToday={ctrl.isViewingTodayActivity}
+        canGoNextDay={ctrl.canGoNextActivityDay}
+        onChangeMetric={ctrl.handleSelectActivityMetric}
+        onDateChange={ctrl.handleActivityDateChange}
+        onPreviousDay={ctrl.handleActivityPreviousDay}
+        onNextDay={ctrl.handleActivityNextDay}
+        onResetToday={ctrl.handleActivityResetToday}
+        onRetry={ctrl.handleRetryPlatformActivity}
       />
 
-      <FutureStatsSection />
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+        <PostEngagementSection
+          data={ctrl.topLikedPosts}
+          isLoading={ctrl.isTopLikedPostsLoading}
+          isError={ctrl.isTopLikedPostsError}
+          onRetry={ctrl.handleRetryTopLikedPosts}
+          onViewAll={ctrl.handleNavigateLikesLeaderboard}
+          onOpenPost={ctrl.handleOpenAdminPost}
+        />
+
+        <ContentModerationSection
+          items={ctrl.pendingAiReviews}
+          pendingTotal={ctrl.pendingAiReviewsTotal}
+          isLoading={ctrl.isPendingAiReviewsLoading}
+          isError={ctrl.isPendingAiReviewsError}
+          onRetry={ctrl.handleRetryPendingAiReviews}
+          onViewAll={ctrl.handleNavigateAiReviews}
+        />
+      </div>
     </div>
   );
 };

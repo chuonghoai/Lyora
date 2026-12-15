@@ -21,6 +21,9 @@ import type {
   AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
   AdminPostStatistics,
+  AdminTopLikedPostItem,
+  AdminTopLikedPostsQueryParams,
+  AdminTopLikedPostsResponse,
   ApprovePostModerationReviewResponse,
   CreatePostAppealPayload,
   CreatePostPayload,
@@ -442,6 +445,73 @@ export class PostService implements IPostService {
   async getAdminPostStatistics(): Promise<AdminPostStatistics> {
     const response = await this.repository.getAdminPostStatistics();
     return response.data;
+  }
+
+  async getAdminTopLikedPosts(
+    params: AdminTopLikedPostsQueryParams = {},
+  ): Promise<AdminTopLikedPostsResponse> {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 10;
+    const cleanParams: AdminTopLikedPostsQueryParams = {
+      page,
+      limit,
+      ...(params.month ? { month: params.month } : {}),
+      ...(params.reactionType && params.reactionType !== 'ALL'
+        ? { reactionType: params.reactionType }
+        : {}),
+      ...(params.visibility ? { visibility: params.visibility } : {}),
+      ...(params.status && params.status !== 'ALL'
+        ? { status: params.status }
+        : {}),
+      ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+    };
+    const response = await this.repository.getAdminTopLikedPosts(cleanParams);
+    const rawData = response.data as
+      | Partial<AdminTopLikedPostsResponse>
+      | AdminTopLikedPostItem[]
+      | undefined;
+
+    const fallbackMeta: PaginationMeta = response.meta ?? {
+      page,
+      limit,
+      totalItems: 0,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPrevPage: page > 1,
+    };
+
+    if (Array.isArray(rawData)) {
+      const totalMonthlyReactions = rawData.reduce(
+        (sum, item) => sum + (item.monthlyReactionCount ?? 0),
+        0,
+      );
+      return {
+        month: params.month ?? '',
+        summary: {
+          totalMonthlyReactions,
+          rankedPostsCount: fallbackMeta.totalItems || rawData.length,
+        },
+        items: rawData,
+        meta: fallbackMeta,
+      };
+    }
+
+    const items = Array.isArray(rawData?.items) ? rawData.items : [];
+    const meta = rawData?.meta ?? {
+      ...fallbackMeta,
+      totalItems: fallbackMeta.totalItems || items.length,
+    };
+
+    return {
+      month: rawData?.month ?? params.month ?? '',
+      summary: {
+        totalMonthlyReactions: rawData?.summary?.totalMonthlyReactions ?? 0,
+        rankedPostsCount:
+          rawData?.summary?.rankedPostsCount ?? meta.totalItems ?? items.length,
+      },
+      items,
+      meta,
+    };
   }
 
   async getAdminPosts(
