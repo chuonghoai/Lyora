@@ -208,7 +208,7 @@ export const AdminHashtagsTab: React.FC<AdminHashtagsTabProps> = ({
               </div>
             ) : (
               <>
-          <div className="overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead className="bg-background/60">
                 <tr>
@@ -300,7 +300,10 @@ export const AdminHashtagsTab: React.FC<AdminHashtagsTabProps> = ({
                       <td className="border-b border-border py-3.5 px-3 align-middle max-w-[280px]">
                         {item.moderationReason ? (
                           <div className="space-y-0.5">
-                            <p className="text-xs text-foreground line-clamp-2 break-words">
+                            <p
+                              title={item.moderationReason}
+                              className="text-xs text-foreground line-clamp-3 whitespace-pre-wrap break-words"
+                            >
                               {item.moderationReason}
                             </p>
                             {item.moderatedAt && (
@@ -308,6 +311,15 @@ export const AdminHashtagsTab: React.FC<AdminHashtagsTabProps> = ({
                                 Cập nhật: {formatDateTime(item.moderatedAt)}
                               </p>
                             )}
+                          </div>
+                        ) : item.moderatedAt ? (
+                          <div className="space-y-0.5">
+                            <p className="text-xs italic text-muted">
+                              Không có ghi chú
+                            </p>
+                            <p className="text-[11px] text-muted tabular-nums">
+                              Cập nhật: {formatDateTime(item.moderatedAt)}
+                            </p>
                           </div>
                         ) : (
                           <span className="text-xs text-muted">—</span>
@@ -365,6 +377,107 @@ export const AdminHashtagsTab: React.FC<AdminHashtagsTabProps> = ({
                 })}
               </tbody>
             </table>
+          </div>
+
+          {/* Mobile Cards */}
+          <div className="md:hidden divide-y divide-border">
+            {controller.adminHashtags.map((item) => {
+              const isFeaturing = controller.featuringHashtagId === item.id;
+              const canFeature = item.status === 'ACTIVE';
+
+              return (
+                <article key={item.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            controller.handleFilterByHashtag(item.name)
+                          }
+                          className="text-sm font-semibold text-primary hover:text-primary-hover hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        >
+                          #{item.name}
+                        </button>
+                        {item.isFeatured && (
+                          <span className="inline-flex items-center rounded-full border border-secondary-strong bg-secondary px-2 py-0.5 text-[11px] font-semibold text-primary-active">
+                            Đã ghim
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted font-mono">
+                        /{item.slug}
+                      </p>
+                    </div>
+                    {renderHashtagStatusBadge(item)}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                    <span className="font-semibold text-foreground">
+                      {item.totalPostsCount.toLocaleString('vi-VN')} bài viết
+                    </span>
+                    <span className="text-muted">
+                      7 ngày: {item.recent7dPostsCount.toLocaleString('vi-VN')} ·
+                      Công khai: {item.publicPostsCount.toLocaleString('vi-VN')}
+                    </span>
+                  </div>
+
+                  {(item.moderationReason || item.moderatedAt) && (
+                    <div className="rounded-lg border border-border bg-background/60 p-2.5 space-y-1">
+                      <p className="text-[11px] font-medium text-muted">
+                        Ghi chú kiểm duyệt
+                      </p>
+                      <p className="text-xs text-foreground whitespace-pre-wrap break-words">
+                        {item.moderationReason || 'Không có ghi chú'}
+                      </p>
+                      {item.moderatedAt && (
+                        <p className="text-[11px] text-muted tabular-nums">
+                          Cập nhật: {formatDateTime(item.moderatedAt)}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-border">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        controller.handleFilterByHashtag(item.name)
+                      }
+                      className="h-8 px-2.5 py-1 text-xs gap-1"
+                    >
+                      <EyeIcon className="w-3.5 h-3.5" />
+                      <span>Xem bài viết</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant={item.isFeatured ? 'primary' : 'outline'}
+                      disabled={!canFeature || isFeaturing}
+                      isLoading={isFeaturing}
+                      onClick={() =>
+                        void controller.handleToggleFeatureHashtag(item)
+                      }
+                      className="h-8 px-2.5 py-1 text-xs"
+                    >
+                      {item.isFeatured ? 'Bỏ ghim' : 'Ghim'}
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        controller.handleOpenHashtagModerationModal(item)
+                      }
+                      className="h-8 px-2.5 py-1 text-xs"
+                    >
+                      Kiểm duyệt
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
 
           {/* Pagination Footer */}

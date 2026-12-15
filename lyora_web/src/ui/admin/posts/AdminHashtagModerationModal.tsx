@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button } from '@/core';
+import { Button, formatDateTime } from '@/core';
 import type { HashtagStatus } from '@/features/hashtags';
 import { CloseIcon } from '../components/AdminIcons';
 import type { AdminPostsController } from './admin-posts.controller';
@@ -85,6 +85,24 @@ export const AdminHashtagModerationModal: React.FC<
           onSubmit={(e) => void controller.handleConfirmHashtagModeration(e)}
           className="flex-1 overflow-y-auto p-6 space-y-4"
         >
+          {target && (target.moderationReason || target.moderatedAt) && (
+            <div className="rounded-xl border border-border bg-background/60 p-3 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-muted">
+                  Ghi chú kiểm duyệt hiện tại
+                </span>
+                {target.moderatedAt && (
+                  <span className="text-[11px] text-muted tabular-nums">
+                    Cập nhật: {formatDateTime(target.moderatedAt)}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-foreground whitespace-pre-wrap break-words">
+                {target.moderationReason || 'Chưa có ghi chú'}
+              </p>
+            </div>
+          )}
+
           <div className="space-y-2">
             <span className="block text-xs font-medium text-foreground">
               Trạng thái áp dụng
@@ -164,6 +182,11 @@ export const AdminHashtagModerationModal: React.FC<
               }
               className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
+            {!isBlocked && (
+              <p className="text-[11px] text-muted">
+                Ghi chú được lưu để đối chiếu trong bảng Quản lý Hashtag; để trống khi lưu ở trạng thái Đang hoạt động nếu muốn xóa ghi chú cũ.
+              </p>
+            )}
             {controller.hashtagModerationError && (
               <p role="alert" className="text-xs text-error">
                 {controller.hashtagModerationError}

@@ -660,7 +660,7 @@ export class HashtagsService {
       status: hashtag.status,
       isFeatured: hashtag.isFeatured,
       postsCount: toCount(countRow?.postsCount),
-      moderationReason: hashtag.moderationReason ?? null,
+      moderationReason: null,
     };
   }
 
@@ -795,12 +795,11 @@ export class HashtagsService {
     }
 
     hashtag.status = dto.status;
-    hashtag.moderationReason =
-      dto.status === HashtagStatus.ACTIVE ? null : trimmedReason;
-    hashtag.moderatedById =
-      dto.status === HashtagStatus.ACTIVE ? null : adminUser.id;
-    hashtag.moderatedAt =
-      dto.status === HashtagStatus.ACTIVE ? null : new Date();
+    hashtag.moderationReason = trimmedReason;
+    const clearAudit =
+      dto.status === HashtagStatus.ACTIVE && trimmedReason === null;
+    hashtag.moderatedById = clearAudit ? null : adminUser.id;
+    hashtag.moderatedAt = clearAudit ? null : new Date();
 
     if (dto.status !== HashtagStatus.ACTIVE) {
       hashtag.isFeatured = false;

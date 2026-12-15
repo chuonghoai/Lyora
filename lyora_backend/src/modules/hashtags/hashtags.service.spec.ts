@@ -315,4 +315,73 @@ describe('HashtagsService', () => {
       }),
     ).rejects.toThrow(NotFoundException);
   });
+
+  it('moderateHashtag giữ lại moderationReason khi ACTIVE có ghi chú và xóa khi ACTIVE để trống ghi chú', async () => {
+    const existingTag = {
+      id: validHashtagId,
+      name: 'LyoraTag',
+      normalizedName: 'lyoratag',
+      slug: 'lyoratag',
+      status: HashtagStatus.ACTIVE,
+      isFeatured: false,
+      moderationReason: null,
+      moderatedById: null,
+      moderatedAt: null,
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+    } as Hashtag;
+
+    (hashtagRepo.findOne as jest.Mock).mockResolvedValue(existingTag);
+
+    const adminDetailQb = {
+      leftJoin: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      setParameters: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      getRawOne: jest.fn().mockResolvedValue({
+        id: validHashtagId,
+        name: 'LyoraTag',
+        normalizedName: 'lyoratag',
+        slug: 'lyoratag',
+        status: HashtagStatus.ACTIVE,
+        isFeatured: false,
+        moderationReason: 'Theo dõi nội bộ định kỳ',
+        moderatedAt: new Date('2026-12-10T00:00:00.000Z'),
+        moderatedById: adminUser.id,
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-10T00:00:00.000Z'),
+        totalPostsCount: '5',
+        publicPostsCount: '4',
+        recent7dPostsCount: '2',
+      }),
+    };
+    (hashtagRepo.createQueryBuilder as jest.Mock).mockReturnValue(
+      adminDetailQb,
+    );
+
+    const updatedWithNote = await service.moderateHashtag(
+      adminUser,
+      validHashtagId,
+      {
+        status: HashtagStatus.ACTIVE,
+        reason: '  Theo dõi nội bộ định kỳ  ',
+      },
+    );
+
+    expect(existingTag.moderationReason).toBe('Theo dõi nội bộ định kỳ');
+    expect(existingTag.moderatedById).toBe(adminUser.id);
+    expect(existingTag.moderatedAt).toBeInstanceOf(Date);
+    expect(updatedWithNote.moderationReason).toBe('Theo dõi nội bộ định kỳ');
+
+    await service.moderateHashtag(adminUser, validHashtagId, {
+      status: HashtagStatus.ACTIVE,
+      reason: '   ',
+    });
+
+    expect(existingTag.moderationReason).toBeNull();
+    expect(existingTag.moderatedById).toBeNull();
+    expect(existingTag.moderatedAt).toBeNull();
+  });
 });
