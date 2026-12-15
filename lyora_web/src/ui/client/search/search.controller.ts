@@ -7,10 +7,11 @@ import {
   useRemoveFriendRequestMutation,
   useSendFriendRequestMutation,
 } from "@/features/friends";
+import { useHashtagSuggestionsQuery } from "@/features/hashtags";
 import { useInfinitePostsQuery } from "@/features/posts";
-import { ROUTES } from "@/routes/paths";
+import { getClientHashtagPath, ROUTES } from "@/routes/paths";
 
-export type SearchResultTab = "all" | "people" | "posts" | "pages";
+export type SearchResultTab = "all" | "people" | "posts" | "hashtags" | "pages";
 
 function getErrorMessage(error: unknown): string {
   return isApiError(error)
@@ -22,18 +23,36 @@ export function useSearchController() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = (searchParams.get("q") ?? "").trim();
+  const isHashtagSearch = query.startsWith("#");
+  const strippedHashtagQuery = isHashtagSearch
+    ? query.replace(/^#+/, "").trim()
+    : query;
   const tabParam = searchParams.get("tab");
   const activeTab: SearchResultTab =
-    tabParam === "people" || tabParam === "posts" || tabParam === "pages"
+    tabParam === "people" ||
+    tabParam === "posts" ||
+    tabParam === "hashtags" ||
+    tabParam === "pages"
       ? tabParam
       : "all";
-  const peopleQuery = useFriendSearchQuery(query);
+  const peopleQuery = useFriendSearchQuery(isHashtagSearch ? "" : query);
+  const hashtagSuggestionsQuery = useHashtagSuggestionsQuery(
+    strippedHashtagQuery,
+    12,
+    { enabled: strippedHashtagQuery.length >= 1 && query.length >= 2 },
+  );
   const sendRequestMutation = useSendFriendRequestMutation();
   const acceptRequestMutation = useAcceptFriendRequestMutation();
   const removeRequestMutation = useRemoveFriendRequestMutation();
   const postsQuery = useInfinitePostsQuery(
-    { search: query, limit: 10, filter: "all" },
-    { enabled: query.length >= 2 },
+    isHashtagSearch
+      ? { hashtag: strippedHashtagQuery, limit: 10, filter: "all" }
+      : { search: query, limit: 10, filter: "all" },
+    {
+      enabled: isHashtagSearch
+        ? strippedHashtagQuery.length >= 1
+        : query.length >= 2,
+    },
   );
 
   const posts = useMemo(
@@ -86,7 +105,11 @@ export function useSearchController() {
   };
 
   const handleRetryPeople = () => void peopleQuery.refetch();
+  const handleRetryHashtags = () => void hashtagSuggestionsQuery.refetch();
   const handleRetryPosts = () => void postsQuery.refetch();
+  const handleOpenHashtagPage = (tagName: string) => {
+    navigate(getClientHashtagPath(tagName));
+  };
   const handleLoadMorePosts = () => {
     if (postsQuery.hasNextPage && !postsQuery.isFetchingNextPage) {
       void postsQuery.fetchNextPage();
@@ -96,11 +119,16 @@ export function useSearchController() {
 
   return {
     query,
+    isHashtagSearch,
+    strippedHashtagQuery,
     activeTab,
     people: peopleQuery.data?.items ?? [],
+    hashtags: hashtagSuggestionsQuery.data ?? [],
     posts,
     isLoadingPeople: peopleQuery.isFetching,
     isPeopleError: peopleQuery.isError,
+    isLoadingHashtags: hashtagSuggestionsQuery.isFetching,
+    isHashtagsError: hashtagSuggestionsQuery.isError,
     isLoadingPosts: postsQuery.isLoading,
     isPostsError: postsQuery.isError,
     hasNextPostsPage: Boolean(postsQuery.hasNextPage),
@@ -114,7 +142,9 @@ export function useSearchController() {
     handleAcceptRequest,
     handleRemoveRequest,
     handleRetryPeople,
+    handleRetryHashtags,
     handleRetryPosts,
+    handleOpenHashtagPage,
     handleLoadMorePosts,
     handleBackToFeed,
   };

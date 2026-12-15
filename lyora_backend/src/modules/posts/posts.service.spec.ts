@@ -33,6 +33,7 @@ import {
   PostVisibility,
 } from './enums/post.enums';
 import { PostAiModerationService } from './services/post-ai-moderation.service';
+import { HashtagsService } from '../hashtags/hashtags.service';
 import { PostsService } from './posts.service';
 
 describe('PostsService (Real DB Data & Empty State)', () => {
@@ -2748,5 +2749,340 @@ describe('PostsService — AI Pre-Publication Moderation & Admin Escalation', ()
         targetPath: '/admin/posts?tab=ai-reviews',
       }),
     );
+  });
+});
+
+describe('PostsService (Hashtags & Mentions)', () => {
+  const clientUser: AuthenticatedUser = {
+    id: '11111111-1111-4111-8111-111111111111',
+    email: 'client@lyora.vn',
+    role: UserRole.CLIENT,
+  };
+  const friendUserId = '22222222-2222-4222-8222-222222222222';
+  const strangerUserId = '33333333-3333-4333-8333-333333333333';
+
+  it('trả về rỗng ngay khi lọc theo hashtag đang bị cấm', async () => {
+    const createQueryBuilderMock = jest.fn();
+    const postRepo = {
+      findOne: jest.fn(),
+      createQueryBuilder: createQueryBuilderMock,
+    } as unknown as Repository<Post>;
+    const friendshipRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn(),
+    } as unknown as Repository<Friendship>;
+    const isHashtagBlockedMock = jest.fn().mockResolvedValue(true);
+    const hashtagsService = {
+      isHashtagBlocked: isHashtagBlockedMock,
+    } as unknown as HashtagsService;
+
+    const svc = new PostsService(
+      postRepo,
+      {} as Repository<PostReaction>,
+      {} as Repository<PostComment>,
+      {} as Repository<User>,
+      friendshipRepo,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      hashtagsService,
+    );
+
+    const res = await svc.findAllPaginated(clientUser, {
+      page: 1,
+      limit: 10,
+      hashtag: '#CamSuDung',
+    });
+
+    expect(isHashtagBlockedMock).toHaveBeenCalledWith('camsudung');
+    expect(res.items).toEqual([]);
+    expect(res.meta.totalItems).toBe(0);
+    expect(createQueryBuilderMock).not.toHaveBeenCalled();
+  });
+
+  it('đồng bộ hashtag, mention khi tạo bài viết và gửi POST_MENTIONED theo đúng visibility', async () => {
+    const savedPostId = '44444444-4444-4444-8444-444444444444';
+    const postRepo = {
+      create: jest.fn((data: Partial<Post>) => data as Post),
+      save: jest.fn((data: Partial<Post>) =>
+        Promise.resolve({
+          ...data,
+          id: savedPostId,
+          createdAt: new Date('2026-12-12T00:00:00.000Z'),
+          updatedAt: new Date('2026-12-12T00:00:00.000Z'),
+          reactionsCount: 0,
+          commentsCount: 0,
+          sharesCount: 0,
+          media: [],
+        } as Post),
+      ),
+    } as unknown as Repository<Post>;
+    const userRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockResolvedValue({
+        id: clientUser.id,
+        fullName: 'Lê Minh Anh',
+        email: clientUser.email,
+        avatarUrl: null,
+        role: UserRole.CLIENT,
+      }),
+    } as unknown as Repository<User>;
+    const friendshipRepo = {
+      find: jest.fn().mockResolvedValue([
+        {
+          id: 'fr-1',
+          userId: clientUser.id,
+          friendId: friendUserId,
+          status: FriendshipStatus.ACCEPTED,
+        },
+      ]),
+    } as unknown as Repository<Friendship>;
+
+    const createPostInteractionNotice = jest.fn().mockResolvedValue(undefined);
+    const notificationsService = {
+      createPostInteractionNotice,
+    } as unknown as NotificationsService;
+
+    const assertNoBlockedHashtagsMock = jest.fn().mockResolvedValue(undefined);
+    const syncPostHashtagsMock = jest.fn().mockResolvedValue(['CôngNghệ']);
+    const syncPostMentionsMock = jest.fn().mockResolvedValue({
+      allUserIds: [friendUserId, strangerUserId],
+      newlyAddedUserIds: [friendUserId, strangerUserId],
+    });
+    const loadMentionsByPostIdsMock = jest.fn().mockResolvedValue(
+      new Map([
+        [
+          savedPostId,
+          [
+            {
+              userId: friendUserId,
+              displayName: 'Bạn Bè',
+              fullName: 'Bạn Bè',
+              avatarUrl: null,
+              offset: 0,
+              length: 7,
+            },
+          ],
+        ],
+      ]),
+    );
+    const hashtagsService = {
+      assertNoBlockedHashtags: assertNoBlockedHashtagsMock,
+      syncPostHashtags: syncPostHashtagsMock,
+      syncPostMentions: syncPostMentionsMock,
+      loadMentionsByPostIds: loadMentionsByPostIdsMock,
+    } as unknown as HashtagsService;
+
+    const svc = new PostsService(
+      postRepo,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<PostReaction>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<PostComment>,
+      userRepo,
+      friendshipRepo,
+      undefined,
+      undefined,
+      notificationsService,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      hashtagsService,
+    );
+
+    const created = await svc.create(clientUser, {
+      content: '@Bạn Bè cùng khám phá #CôngNghệ với @Người Lạ',
+      visibility: PostVisibility.FRIENDS,
+      mentions: [
+        { userId: friendUserId, displayName: 'Bạn Bè', offset: 0, length: 7 },
+        {
+          userId: strangerUserId,
+          displayName: 'Người Lạ',
+          offset: 36,
+          length: 9,
+        },
+      ],
+    });
+
+    expect(assertNoBlockedHashtagsMock).toHaveBeenCalled();
+    expect(syncPostHashtagsMock).toHaveBeenCalledWith(
+      null,
+      savedPostId,
+      '@Bạn Bè cùng khám phá #CôngNghệ với @Người Lạ',
+    );
+    expect(created.hashtags).toEqual(['CôngNghệ']);
+    expect(created.mentions).toHaveLength(1);
+    expect(createPostInteractionNotice).toHaveBeenCalledTimes(1);
+    expect(createPostInteractionNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: friendUserId,
+        type: NotificationType.POST_MENTIONED,
+      }),
+    );
+  });
+
+  it('không gửi trùng thông báo COMMENT_MENTIONED nếu tác giả bài viết đã nhận POST_COMMENTED', async () => {
+    const postId = '55555555-5555-4555-8555-555555555555';
+    const postAuthorId = '66666666-6666-4666-8666-666666666666';
+    const commentId = '77777777-7777-4777-8777-777777777777';
+
+    const postRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: postId,
+        authorId: postAuthorId,
+        visibility: PostVisibility.PUBLIC,
+        moderationStatus: PostModerationStatus.ACTIVE,
+      }),
+      update: jest.fn().mockResolvedValue(undefined),
+    } as unknown as Repository<Post>;
+
+    const commentRepo = {
+      create: jest.fn((data: Partial<PostComment>) => data as PostComment),
+      save: jest.fn((data: Partial<PostComment>) =>
+        Promise.resolve({
+          ...data,
+          id: commentId,
+          createdAt: new Date('2026-12-12T00:00:00.000Z'),
+        } as PostComment),
+      ),
+      count: jest.fn().mockResolvedValue(1),
+    } as unknown as Repository<PostComment>;
+
+    const userRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: clientUser.id,
+        fullName: 'Minh Thư',
+        avatarUrl: null,
+      }),
+    } as unknown as Repository<User>;
+
+    const createPostInteractionNotice = jest.fn().mockResolvedValue(undefined);
+    const notificationsService = {
+      createPostInteractionNotice,
+    } as unknown as NotificationsService;
+
+    const hashtagsService = {
+      syncCommentMentions: jest
+        .fn()
+        .mockResolvedValue([postAuthorId, friendUserId]),
+      loadMentionsByCommentIds: jest.fn().mockResolvedValue(new Map()),
+    } as unknown as HashtagsService;
+
+    const svc = new PostsService(
+      postRepo,
+      {} as Repository<PostReaction>,
+      commentRepo,
+      userRepo,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<Friendship>,
+      undefined,
+      undefined,
+      notificationsService,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      hashtagsService,
+    );
+
+    await svc.addComment(clientUser, postId, {
+      content: 'Cảm ơn @Tác Giả và @Bạn Bè',
+      mentions: [
+        { userId: postAuthorId, displayName: 'Tác Giả', offset: 7, length: 8 },
+        { userId: friendUserId, displayName: 'Bạn Bè', offset: 19, length: 7 },
+      ],
+    });
+
+    const noticeCalls = createPostInteractionNotice.mock.calls as Array<
+      [{ recipientId: string; type: NotificationType }]
+    >;
+    const sentTypes = noticeCalls.map(
+      (call) => `${call[0].recipientId}:${call[0].type}`,
+    );
+    expect(sentTypes).toContain(
+      `${postAuthorId}:${NotificationType.POST_COMMENTED}`,
+    );
+    expect(sentTypes).not.toContain(
+      `${postAuthorId}:${NotificationType.COMMENT_MENTIONED}`,
+    );
+    expect(sentTypes).toContain(
+      `${friendUserId}:${NotificationType.COMMENT_MENTIONED}`,
+    );
+  });
+
+  it('lọc bài viết theo hashtag dùng EXISTS alias chữ thường và sắp xếp popular qua addSelect popularity_score', async () => {
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+
+    const postRepo = {
+      findOne: jest.fn(),
+      createQueryBuilder: jest.fn().mockReturnValue(qbMock),
+    } as unknown as Repository<Post>;
+    const friendshipRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn(),
+    } as unknown as Repository<Friendship>;
+    const hashtagsService = {
+      isHashtagBlocked: jest.fn().mockResolvedValue(false),
+    } as unknown as HashtagsService;
+
+    const svc = new PostsService(
+      postRepo,
+      {} as Repository<PostReaction>,
+      {} as Repository<PostComment>,
+      {} as Repository<User>,
+      friendshipRepo,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      hashtagsService,
+    );
+
+    await svc.findAllPaginated(clientUser, {
+      page: 1,
+      limit: 5,
+      hashtag: 'ABC',
+      sort: 'popular',
+    });
+
+    expect(qbMock.innerJoin).not.toHaveBeenCalled();
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('EXISTS ('),
+      expect.objectContaining({
+        hashtagKeyword: 'abc',
+        blockedHashtagStatus: 'BLOCKED',
+      }),
+    );
+    expect(qbMock.addSelect).toHaveBeenCalledWith(
+      '(post."reactionsCount" + post."commentsCount" * 2 + post."sharesCount" * 3)',
+      'popularity_score',
+    );
+    expect(qbMock.orderBy).toHaveBeenCalledWith('popularity_score', 'DESC');
   });
 });

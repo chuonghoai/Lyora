@@ -9,6 +9,7 @@ import {
   type QueryKey,
   type UseMutationOptions,
 } from '@tanstack/react-query';
+import { hashtagKeys } from '@/features/hashtags/hooks/hashtag.keys';
 import { applyOptimisticReaction } from '../models/post.model';
 import { postService } from '../services/post.service';
 import type {
@@ -39,6 +40,7 @@ export function useInfinitePostsQuery(
   const normalizedParams: Omit<PostsQueryParams, 'page'> = {
     limit: params.limit ?? 5,
     search: params.search?.trim() || undefined,
+    hashtag: params.hashtag?.trim() || undefined,
     filter: params.filter ?? 'all',
     authorId: params.authorId?.trim() || undefined,
     visibility: params.visibility,
@@ -206,6 +208,7 @@ export function useCreatePostMutation(options?: UseCreatePostMutationOptions) {
     onSuccess: (...args) => {
       prependPostToCachedPages(queryClient, args[0]);
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
       options?.onSuccess?.(...args);
     },
   });
@@ -225,6 +228,13 @@ export function prependPostToCachedPages(
 
     const filters = queryKey[2] as Omit<PostsQueryParams, 'page'> | undefined;
     if (filters?.search) continue;
+    if (filters?.hashtag) {
+      const targetTag = filters.hashtag.replace(/^#+/, '').trim().toLowerCase();
+      const postMatchesHashtag = (createdPost.hashtags ?? []).some(
+        (tag) => tag.trim().toLowerCase() === targetTag,
+      );
+      if (!postMatchesHashtag) continue;
+    }
     if (filters?.filter === 'saved' || filters?.filter === 'friends') continue;
     if (filters?.authorId && filters.authorId !== createdPost.author.id) continue;
     if (filters?.visibility && filters.visibility !== createdPost.visibility) {
@@ -285,6 +295,7 @@ export function useUpdatePostMutation() {
     onSuccess: (updatedPost) => {
       updatePostInCachedPages(queryClient, updatedPost);
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
     },
   });
 }
@@ -672,8 +683,14 @@ export function useCreateCommentMutation() {
   const queryClient = useQueryClient();
 
   return useMutation<PostComment, unknown, CreateCommentPayload>({
-    mutationFn: ({ postId, content, media, parentId }: CreateCommentPayload) =>
-      postService.addComment(postId, content, media, parentId),
+    mutationFn: ({
+      postId,
+      content,
+      media,
+      parentId,
+      mentions,
+    }: CreateCommentPayload) =>
+      postService.addComment(postId, content, media, parentId, mentions),
     onSuccess: (createdComment, { postId }) => {
       queryClient.setQueriesData<InfiniteData<PaginatedPostsResult>>(
         { queryKey: postKeys.lists() },

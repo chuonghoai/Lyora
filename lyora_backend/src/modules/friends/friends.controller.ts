@@ -20,6 +20,7 @@ import { AcceptedFriendsQueryDto } from './dto/accepted-friends-query.dto';
 import { FriendResponseDto } from './dto/friend-response.dto';
 import { FriendDiscoveryResponseDto } from './dto/friend-discovery-response.dto';
 import { FriendSearchQueryDto } from './dto/friend-search-query.dto';
+import { MentionSuggestionsQueryDto } from './dto/mention-suggestions-query.dto';
 import { FriendsService } from './friends.service';
 
 @Controller('friends')
@@ -70,6 +71,16 @@ export class FriendsController {
     @Query() query: FriendSearchQueryDto,
   ): Promise<{ items: FriendDiscoveryResponseDto[]; totalItems: number }> {
     return this.friendsService.searchMembers(currentUser.id, query);
+  }
+
+  @Get('mention-suggestions')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy gợi ý nhắc đến thành viên thành công')
+  async getMentionSuggestions(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Query() query: MentionSuggestionsQueryDto,
+  ) {
+    return this.friendsService.getMentionSuggestions(currentUser.id, query);
   }
 
   @Get('requests/received')

@@ -135,14 +135,21 @@ export function useHomeController() {
   });
 
   const shouldOpenComposerFromQuery = searchParams.get('compose') === '1';
+  const composeTagFromQuery = searchParams.get('composeTag')?.trim() || '';
   const expandComposer = postFeed.handleExpandComposer;
+  const prefillComposerHashtag = postFeed.handlePrefillComposerHashtag;
   useEffect(() => {
-    if (!shouldOpenComposerFromQuery) return;
-    expandComposer();
+    if (!shouldOpenComposerFromQuery && !composeTagFromQuery) return;
+    if (composeTagFromQuery) {
+      prefillComposerHashtag(composeTagFromQuery);
+    } else {
+      expandComposer();
+    }
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         next.delete('compose');
+        next.delete('composeTag');
         return next;
       },
       { replace: true },
@@ -150,7 +157,13 @@ export function useHomeController() {
     window.setTimeout(() => {
       document.getElementById('lyora-post-composer-input')?.focus();
     }, 0);
-  }, [shouldOpenComposerFromQuery, expandComposer, setSearchParams]);
+  }, [
+    shouldOpenComposerFromQuery,
+    composeTagFromQuery,
+    expandComposer,
+    prefillComposerHashtag,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     if (!isAllFriendsModalOpen || postFeed.lightbox || postFeed.reactionsPopover) return;

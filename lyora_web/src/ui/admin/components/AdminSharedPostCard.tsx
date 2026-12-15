@@ -8,6 +8,7 @@ import {
   ZoomInIcon,
 } from './AdminIcons';
 import { AdminPostVisibilityChip } from './AdminPostVisibilityChip';
+import { SocialRichText } from '../../shared/SocialRichText';
 
 export interface AdminPostSummarySource {
   content: string;
@@ -70,6 +71,7 @@ export interface AdminSharedPostCardProps {
   sharedPost: SharedPostPreview;
   onOpenOriginalPost?: (postId: string) => void;
   onOpenLightbox?: (items: PostMediaItem[], index: number) => void;
+  onHashtagClick?: (tag: string) => void;
   compact?: boolean;
 }
 
@@ -77,6 +79,7 @@ export const AdminSharedPostCard: React.FC<AdminSharedPostCardProps> = ({
   sharedPost,
   onOpenOriginalPost,
   onOpenLightbox,
+  onHashtagClick,
   compact = false,
 }) => {
   if (sharedPost.isUnavailable) {
@@ -180,7 +183,12 @@ export const AdminSharedPostCard: React.FC<AdminSharedPostCardProps> = ({
               compact ? 'line-clamp-4' : ''
             }`}
           >
-            {displayContent}
+            <SocialRichText
+              content={displayContent}
+              mentions={sharedPost.mentions}
+              mode="admin"
+              onHashtagClick={onHashtagClick}
+            />
           </p>
         ) : media.length === 0 ? (
           <p className="text-xs italic text-muted">

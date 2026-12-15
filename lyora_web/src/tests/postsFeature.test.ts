@@ -692,6 +692,27 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
     });
     expect(listRes.items).toHaveLength(1);
 
+    await service.getAdminPosts({
+      page: 1,
+      limit: 10,
+      hashtags: [' #Lyora ', 'congnghe', 'lyora', '  ', '##'],
+    });
+    expect(adminRepo.getAdminPosts).toHaveBeenLastCalledWith({
+      page: 1,
+      limit: 10,
+      hashtags: ['Lyora', 'congnghe'],
+    });
+
+    await service.getAdminPosts({
+      page: 1,
+      limit: 10,
+      hashtags: [' ', '##'],
+    });
+    expect(adminRepo.getAdminPosts).toHaveBeenLastCalledWith({
+      page: 1,
+      limit: 10,
+    });
+
     await expect(service.hidePostAsAdmin('post-admin-1', '  ')).rejects.toThrow(
       'Vui lòng nhập lý do ẩn bài viết tối thiểu 5 ký tự',
     );

@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { hashtagKeys } from '@/features/hashtags/hooks/hashtag.keys';
 import { postService } from '../services/post.service';
 import type {
   AdminPostAppealItem,
@@ -32,11 +33,32 @@ export function useAdminPostStatisticsQuery() {
   });
 }
 
+function normalizeQueryHashtags(tags?: string[]): string[] {
+  if (!tags || tags.length === 0) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const cleaned = raw.trim().replace(/^#+/, '').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+}
+
 export function useAdminPostsQuery(params: AdminPostsQueryParams = {}) {
+  const normalizedHashtags = normalizeQueryHashtags(params.hashtags);
   const normalized: AdminPostsQueryParams = {
     page: params.page ?? 1,
     limit: params.limit ?? 10,
     search: params.search?.trim() || undefined,
+    hashtag:
+      normalizedHashtags.length === 0
+        ? params.hashtag?.trim().replace(/^#+/, '').trim() || undefined
+        : undefined,
+    hashtags: normalizedHashtags.length > 0 ? normalizedHashtags : undefined,
     status: params.status && params.status !== 'ALL' ? params.status : undefined,
     visibility: params.visibility,
     authorRole: params.authorRole,
@@ -75,6 +97,7 @@ export function useHideAdminPostMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
       void queryClient.invalidateQueries({
         queryKey: postKeys.detail(updatedDetail.id),
       });
@@ -96,6 +119,7 @@ export function useRestoreAdminPostMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
       void queryClient.invalidateQueries({
         queryKey: postKeys.detail(updatedDetail.id),
       });
@@ -156,6 +180,7 @@ export function useRemoveAdminPostMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
     },
   });
 }
@@ -295,6 +320,7 @@ export function useApproveAdminPostModerationReviewMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
       void queryClient.invalidateQueries({
         queryKey: postKeys.detail(res.publishedPostId),
       });

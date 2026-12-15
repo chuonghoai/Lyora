@@ -16,6 +16,8 @@ import {
   UsersIcon,
   VideoIcon,
 } from './ClientIcons';
+import { SocialAutocompleteTextarea } from '@/ui/shared/SocialAutocompleteTextarea';
+import { SocialRichText } from '@/ui/shared/SocialRichText';
 import { PostAiModerationAlert } from './PostAiModerationAlert';
 import { PostAiSuggestionPanel } from './PostAiSuggestionPanel';
 import { PostAudioPlayer, PostAvatarChip, PostMediaGallery } from './PostCard';
@@ -151,12 +153,15 @@ export const PostEditModal: React.FC<PostEditModalProps> = ({
 
             {/* Ô nhập nội dung */}
             <div>
-              <textarea
+              <SocialAutocompleteTextarea
                 id="lyora-post-edit-input"
                 rows={4}
                 value={controller.content}
-                onChange={controller.handleContentChange}
-                placeholder={`${controller.displayName} ơi, hãy cập nhật nội dung bài viết của bạn...`}
+                mentions={controller.mentions}
+                onValueChange={controller.handleValueChange}
+                enableHashtag
+                enableMention
+                placeholder={`${controller.displayName} ơi, hãy cập nhật nội dung bài viết của bạn... (dùng #hashtag hoặc @nhắc tên)`}
                 aria-invalid={controller.error ? 'true' : 'false'}
                 className={`w-full resize-y rounded-xl border bg-background/50 p-3.5 text-sm sm:text-base text-foreground placeholder:text-muted focus:bg-card focus:outline-none focus:ring-2 transition-colors ${
                   controller.error
@@ -386,7 +391,13 @@ export const PostEditModal: React.FC<PostEditModalProps> = ({
                   </div>
                   {controller.content.trim() ? (
                     <p className="whitespace-pre-wrap break-words text-sm text-foreground">
-                      {controller.content}
+                      <SocialRichText
+                        content={controller.content}
+                        mentions={controller.mentions.map((m) => ({
+                          ...m,
+                          fullName: m.displayName,
+                        }))}
+                      />
                     </p>
                   ) : (
                     <p className="text-sm text-muted">Nội dung bài viết sẽ hiển thị tại đây.</p>

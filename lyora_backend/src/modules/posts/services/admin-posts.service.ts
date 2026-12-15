@@ -13,6 +13,11 @@ import { PaginationMetaDto } from '../../../common/dto/api-response.dto';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { UserRole } from '../../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
+import { Friendship } from '../../friends/entities/friendship.entity';
+import { FriendshipStatus } from '../../friends/enums/friendship-status.enum';
+import { HashtagsService } from '../../hashtags/hashtags.service';
+import type { MentionResponseItem } from '../../hashtags/interfaces/hashtag.interface';
+import { normalizeHashtagName } from '../../hashtags/utils/social-text.util';
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { buildAvatarViolation } from '../../users/dto/flag-profile-media-violation.dto';
@@ -144,6 +149,8 @@ export class AdminPostsService {
     private readonly postShareRepository?: Repository<PostShare>,
     @Optional()
     private readonly feedRankingService?: FeedRankingService,
+    @Optional()
+    private readonly hashtagsService?: HashtagsService,
   ) {}
 
   async getStatistics(): Promise<AdminPostStatistics> {
@@ -290,6 +297,31 @@ export class AdminPostsService {
       );
     }
 
+    const rawHashtagInputs = [
+      ...(query.hashtag ? [query.hashtag] : []),
+      ...(query.hashtags ?? []),
+    ];
+    const hashtagKeywords = Array.from(
+      new Set(
+        rawHashtagInputs
+          .map((tag) => normalizeHashtagName(tag))
+          .filter((tag) => tag.length > 0),
+      ),
+    );
+    if (hashtagKeywords.length > 0) {
+      qb.andWhere(
+        `EXISTS (
+          SELECT 1
+          FROM "post_hashtags" ph
+          INNER JOIN "hashtags" hf ON hf."id" = ph."hashtag_id"
+          WHERE ph."post_id" = post."id"
+            AND hf."normalized_name" IN (:...hashtagKeywords)
+            AND hf."deletedAt" IS NULL
+        )`,
+        { hashtagKeywords },
+      );
+    }
+
     const [posts, totalItems] = await qb
       .orderBy('post.createdAt', 'DESC')
       .skip((page - 1) * limit)
@@ -404,6 +436,7 @@ export class AdminPostsService {
 
       let publishedPostId: string;
       let sharedTargetAuthorId: string | null = null;
+      let newlyMentionedUserIds: string[] = [];
 
       if (lockedReview.actionType === PostModerationReviewActionType.UPDATE) {
         if (!lockedReview.targetPostId) {
@@ -437,6 +470,22 @@ export class AdminPostsService {
 
         const savedTarget = await postRepo.save(targetPost);
         publishedPostId = savedTarget.id;
+
+        if (this.hashtagsService) {
+          await this.hashtagsService.syncPostHashtags(
+            manager,
+            publishedPostId,
+            lockedReview.content,
+          );
+          const mentionSync = await this.hashtagsService.syncPostMentions(
+            manager,
+            publishedPostId,
+            lockedReview.content,
+            lockedReview.mentions ?? [],
+            lockedReview.authorId,
+          );
+          newlyMentionedUserIds = mentionSync.newlyAddedUserIds;
+        }
       } else if (
         lockedReview.actionType === PostModerationReviewActionType.SHARE
       ) {
@@ -498,6 +547,13 @@ export class AdminPostsService {
         await postRepo.update(targetPost.id, { sharesCount });
 
         publishedPostId = savedRepost.id;
+        if (this.hashtagsService && lockedReview.content.trim().length > 0) {
+          await this.hashtagsService.syncPostHashtags(
+            manager,
+            publishedPostId,
+            lockedReview.content,
+          );
+        }
       } else {
         const createdPost = await postRepo.save(
           postRepo.create({
@@ -511,6 +567,22 @@ export class AdminPostsService {
           }),
         );
         publishedPostId = createdPost.id;
+
+        if (this.hashtagsService) {
+          await this.hashtagsService.syncPostHashtags(
+            manager,
+            publishedPostId,
+            lockedReview.content,
+          );
+          const mentionSync = await this.hashtagsService.syncPostMentions(
+            manager,
+            publishedPostId,
+            lockedReview.content,
+            lockedReview.mentions ?? [],
+            lockedReview.authorId,
+          );
+          newlyMentionedUserIds = mentionSync.newlyAddedUserIds;
+        }
       }
 
       lockedReview.status = PostModerationReviewStatus.APPROVED;
@@ -524,9 +596,11 @@ export class AdminPostsService {
         reviewId: lockedReview.id,
         authorId: lockedReview.authorId,
         actionType: lockedReview.actionType,
+        visibility: lockedReview.visibility,
         content: lockedReview.content,
         publishedPostId,
         sharedTargetAuthorId,
+        newlyMentionedUserIds,
       };
     });
 
@@ -581,6 +655,57 @@ export class AdminPostsService {
           description: `Nội dung: ${excerpt}`,
           targetPath: `/post/${result.publishedPostId}`,
         });
+      }
+
+      if (
+        result.newlyMentionedUserIds.length > 0 &&
+        result.visibility !== PostVisibility.PRIVATE
+      ) {
+        let mentionRecipients = result.newlyMentionedUserIds;
+        if (result.visibility === PostVisibility.FRIENDS) {
+          const friendships = await this.dataSource
+            .getRepository(Friendship)
+            .find({
+              where: [
+                {
+                  userId: result.authorId,
+                  status: FriendshipStatus.ACCEPTED,
+                },
+                {
+                  friendId: result.authorId,
+                  status: FriendshipStatus.ACCEPTED,
+                },
+              ],
+            });
+          const friendSet = new Set(
+            friendships.map((f) =>
+              f.userId === result.authorId ? f.friendId : f.userId,
+            ),
+          );
+          mentionRecipients = mentionRecipients.filter((uid) =>
+            friendSet.has(uid),
+          );
+        }
+
+        if (mentionRecipients.length > 0) {
+          const author = await this.userRepository.findOne({
+            select: { id: true, fullName: true },
+            where: { id: result.authorId },
+          });
+          const actorName = author?.fullName?.trim() || 'Người dùng Lyora';
+          await Promise.all(
+            mentionRecipients.map((recipientId) =>
+              this.notificationsService.createPostInteractionNotice({
+                recipientId,
+                actorId: result.authorId,
+                type: NotificationType.POST_MENTIONED,
+                title: `${actorName} đã nhắc đến bạn trong một bài viết`,
+                description: `Nội dung: ${excerpt}`,
+                targetPath: `/post/${result.publishedPostId}`,
+              }),
+            ),
+          );
+        }
       }
     } catch (err) {
       this.logger.warn(
@@ -779,6 +904,13 @@ export class AdminPostsService {
       }),
     ]);
 
+    const commentMentionsMap =
+      this.hashtagsService && comments.length > 0
+        ? await this.hashtagsService.loadMentionsByCommentIds(
+            comments.map((cmt) => cmt.id),
+          )
+        : new Map<string, MentionResponseItem[]>();
+
     const breakdown = createEmptyReactionBreakdown();
     for (const reaction of reactions) {
       breakdown[reaction.type] = (breakdown[reaction.type] ?? 0) + 1;
@@ -794,6 +926,7 @@ export class AdminPostsService {
         role: cmt.author?.role ?? UserRole.CLIENT,
       },
       content: cmt.content,
+      mentions: commentMentionsMap.get(cmt.id) ?? [],
       media: cmt.media ?? null,
       createdAt: cmt.createdAt.toISOString(),
     }));
@@ -824,6 +957,9 @@ export class AdminPostsService {
     post.moderatedById = adminUser.id;
 
     await this.postRepository.save(post);
+    if (this.hashtagsService) {
+      await this.hashtagsService.invalidateTrendingCache();
+    }
 
     if (this.postAppealRepository && !wasAlreadyHidden) {
       await this.postAppealRepository.softDelete({ postId: post.id });
@@ -859,6 +995,9 @@ export class AdminPostsService {
     post.moderatedById = adminUser.id;
 
     await this.postRepository.save(post);
+    if (this.hashtagsService) {
+      await this.hashtagsService.invalidateTrendingCache();
+    }
 
     if (this.postAppealRepository) {
       await this.postAppealRepository.update(
@@ -945,6 +1084,9 @@ export class AdminPostsService {
   ): Promise<void> {
     const post = await this.getPostOrThrow(id);
     await this.postRepository.softDelete(post.id);
+    if (this.hashtagsService) {
+      await this.hashtagsService.invalidateTrendingCache();
+    }
 
     if (post.authorId !== adminUser.id) {
       const excerpt = summarizePostExcerpt(
@@ -1451,7 +1593,14 @@ export class AdminPostsService {
       ),
     ];
 
-    const [reactions, comments, moderators, sharedPostMap] = await Promise.all([
+    const [
+      reactions,
+      comments,
+      moderators,
+      sharedPostMap,
+      hashtagsByPost,
+      mentionsByPost,
+    ] = await Promise.all([
       this.postReactionRepository.find({
         select: { id: true, postId: true },
         where: { postId: In(postIds) },
@@ -1467,6 +1616,12 @@ export class AdminPostsService {
           })
         : Promise.resolve([]),
       this.loadSharedPostMap(posts),
+      this.hashtagsService
+        ? this.hashtagsService.loadHashtagsByPostIds(postIds)
+        : Promise.resolve(new Map<string, string[]>()),
+      this.hashtagsService
+        ? this.hashtagsService.loadMentionsByPostIds(postIds)
+        : Promise.resolve(new Map<string, MentionResponseItem[]>()),
     ]);
 
     const reactionCountMap = new Map<string, number>();
@@ -1505,6 +1660,8 @@ export class AdminPostsService {
         role: post.author.role ?? UserRole.CLIENT,
       },
       content: post.content,
+      hashtags: hashtagsByPost.get(post.id) ?? [],
+      mentions: mentionsByPost.get(post.id) ?? [],
       visibility: post.visibility,
       media: post.media ?? [],
       taggedUserIds: post.taggedUserIds ?? [],

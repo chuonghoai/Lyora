@@ -35,6 +35,8 @@ import {
 } from '../dto/suggest-post-content.dto';
 import { PostMediaType, PostVisibility } from '../enums/post.enums';
 import type { PostSuggestionsResponse } from '../interfaces/post-suggestion.interface';
+import { HashtagsService } from '../../hashtags/hashtags.service';
+import { stripBlockedHashtagsFromText } from '../../hashtags/utils/social-text.util';
 import { isAllowedMimeType, normalizeMimeType } from './media-upload.service';
 
 const MAX_POST_CONTENT_LENGTH = 5000;
@@ -211,6 +213,8 @@ export class PostAiSuggestionService {
     private readonly aiRuntimeConfigService?: AiRuntimeConfigService,
     @Optional()
     private readonly aiUsageRecorderService?: AiUsageRecorderService,
+    @Optional()
+    private readonly hashtagsService?: HashtagsService,
   ) {}
 
   async suggest(
@@ -324,7 +328,16 @@ export class PostAiSuggestionService {
               modelName: primaryModelName ?? '',
             };
 
-      const suggestions = this.sanitizeSuggestions(structuredResult.data);
+      const rawSuggestions = this.sanitizeSuggestions(structuredResult.data);
+      const blockedSet = this.hashtagsService
+        ? await this.hashtagsService.getBlockedNormalizedNames()
+        : new Set<string>();
+      const suggestions =
+        blockedSet.size > 0
+          ? rawSuggestions
+              .map((text) => stripBlockedHashtagsFromText(text, blockedSet))
+              .filter(Boolean)
+          : rawSuggestions;
       if (suggestions.length === 0) {
         throw new BadGatewayException(
           'AI chưa trả về gợi ý phù hợp, vui lòng thử lại.',

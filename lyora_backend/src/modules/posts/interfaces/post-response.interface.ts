@@ -1,4 +1,5 @@
 import { PostMediaItem } from './post-media.interface';
+import type { MentionResponseItem } from '../../hashtags/interfaces/hashtag.interface';
 import type { ProfileMediaViolationDto } from '../../users/dto/flag-profile-media-violation.dto';
 import {
   PostAppealStatus,
@@ -26,6 +27,7 @@ export interface PostCommentResponse {
   parentId: string | null;
   author: PostAuthorResponse;
   content: string;
+  mentions?: MentionResponseItem[];
   media: PostMediaItem | null;
   reactionCount: number;
   reactionBreakdown: Record<PostReactionType, number>;
@@ -54,6 +56,8 @@ export interface SharedPostPreviewResponse {
   isUnavailable: boolean;
   author?: PostAuthorResponse;
   content?: string;
+  hashtags?: string[];
+  mentions?: MentionResponseItem[];
   visibility?: PostVisibility;
   media?: PostMediaItem[];
   moderationStatus?: PostModerationStatus;
@@ -84,6 +88,8 @@ export interface PostResponse {
   media: PostMediaItem[];
   taggedUserIds: string[];
   taggedUsers?: PostTaggedUserResponse[];
+  hashtags?: string[];
+  mentions?: MentionResponseItem[];
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreviewResponse | null;
   moderationStatus: PostModerationStatus;

@@ -1,4 +1,5 @@
 import { apiClient, CORE_CONSTANTS, type ApiResponse } from '@/core';
+import type { TextMentionInput } from '@/features/hashtags/types/hashtag.types';
 import type {
   AdminPostAppealHistoryItem,
   AdminPostAppealHistoryQueryParams,
@@ -89,6 +90,7 @@ export interface IPostRepository {
     content: string,
     media?: PostMediaItem | null,
     parentId?: string | null,
+    mentions?: TextMentionInput[],
   ): Promise<ApiResponse<PostComment>>;
   getAdminPostStatistics(): Promise<ApiResponse<AdminPostStatistics>>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<ApiResponse<AdminPostItem[]>>;
@@ -336,6 +338,7 @@ export class PostRepository implements IPostRepository {
     content: string,
     media?: PostMediaItem | null,
     parentId?: string | null,
+    mentions?: TextMentionInput[],
   ): Promise<ApiResponse<PostComment>> {
     return apiClient.post<ApiResponse<PostComment>, ApiResponse<PostComment>>(
       `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${postId}/comments`,
@@ -343,6 +346,7 @@ export class PostRepository implements IPostRepository {
         content,
         ...(media ? { media } : {}),
         ...(parentId ? { parentId } : {}),
+        ...(mentions && mentions.length > 0 ? { mentions } : {}),
       },
     );
   }
@@ -357,10 +361,17 @@ export class PostRepository implements IPostRepository {
   async getAdminPosts(
     params: AdminPostsQueryParams,
   ): Promise<ApiResponse<AdminPostItem[]>> {
+    const { hashtags, ...rest } = params;
+    const serializedParams = {
+      ...rest,
+      ...(hashtags && hashtags.length > 0
+        ? { hashtags: hashtags.join(',') }
+        : {}),
+    };
     return apiClient.get<
       ApiResponse<AdminPostItem[]>,
       ApiResponse<AdminPostItem[]>
-    >(CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS, { params });
+    >(CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS, { params: serializedParams });
   }
 
   async getAdminPostDetail(

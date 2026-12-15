@@ -7,6 +7,7 @@ import {
   PostModerationReviewStatus,
   PostVisibility,
 } from '../enums/post.enums';
+import type { MentionInputItem } from '../../hashtags/interfaces/hashtag.interface';
 import type { PostMediaItem } from '../interfaces/post-media.interface';
 import { Post } from './post.entity';
 
@@ -59,6 +60,9 @@ export class PostModerationReview extends AbstractBaseEntity {
 
   @Column({ type: 'jsonb', nullable: true })
   taggedUserIds?: string[] | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  mentions?: MentionInputItem[] | null;
 
   @Column({ type: 'text', nullable: true })
   authorNote?: string | null;

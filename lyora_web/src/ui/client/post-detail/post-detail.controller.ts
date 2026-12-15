@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore } from '@/core';
 import { useAcceptedFriendsQuery } from '@/features/friends';
+import type { TextMentionInput } from '@/features/hashtags';
 import {
   createCommentSchema,
   parseAiModerationBlockError,
@@ -61,6 +62,7 @@ export function useClientPostDetailController() {
   const createAppealMutation = useCreatePostAppealMutation();
 
   const [commentDraft, setCommentDraft] = useState('');
+  const [commentMentions, setCommentMentions] = useState<TextMentionInput[]>([]);
   const [commentMedia, setCommentMedia] = useState<PostMediaItem | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [replyingComment, setReplyingComment] =
@@ -391,8 +393,14 @@ export function useClientPostDetailController() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleCommentDraftChange = (value: string) => {
+  const handleCommentDraftChange = (
+    value: string,
+    nextMentions?: TextMentionInput[],
+  ) => {
     setCommentDraft(value);
+    if (nextMentions !== undefined) {
+      setCommentMentions(nextMentions);
+    }
     if (commentError) setCommentError(null);
   };
 
@@ -468,6 +476,7 @@ export function useClientPostDetailController() {
         content: parsed.data.content,
         media: uploadedMedia,
         parentId: replyingComment?.rootCommentId ?? null,
+        mentions: commentMentions,
       });
 
       if (commentMedia?.url.startsWith('blob:')) {
@@ -476,6 +485,7 @@ export function useClientPostDetailController() {
       }
       commentPendingFileRef.current = null;
       setCommentDraft('');
+      setCommentMentions([]);
       setCommentMedia(null);
       setReplyingComment(null);
       setCommentError(null);
@@ -628,6 +638,7 @@ export function useClientPostDetailController() {
     isFetchingNextComments: commentsQuery.isFetchingNextPage,
     isFetchNextCommentsError: commentsQuery.isFetchNextPageError,
     commentDraft,
+    commentMentions,
     commentMedia,
     commentError,
     replyingComment,

@@ -6,6 +6,7 @@ import {
   toast,
   useAuthStore,
 } from '@/core';
+import type { TextMentionInput } from '@/features/hashtags';
 import {
   createCommentSchema,
   createPostSchema,
@@ -52,6 +53,7 @@ interface ComposerDraft {
   content: string;
   visibility: PostVisibility;
   taggedUsers: ComposerTaggedUser[];
+  mentions?: TextMentionInput[];
 }
 
 export interface FriendContactItem {
@@ -85,6 +87,7 @@ export interface UsePostFeedControllerOptions {
   filter?: PostsFeedFilter;
   authorId?: string;
   search?: string;
+  hashtag?: string;
   visibility?: PostVisibility;
   sort?: PostsSortMode;
   limit?: number;
@@ -123,6 +126,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     {
       limit: options.limit ?? 5,
       search: options.search,
+      hashtag: options.hashtag,
       filter: options.filter ?? 'all',
       authorId: options.authorId,
       visibility: options.visibility,
@@ -157,6 +161,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const commentPendingFilesRef = useRef<Map<string, File>>(new Map());
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
   const [composerTaggedUsers, setComposerTaggedUsers] = useState<ComposerTaggedUser[]>([]);
+  const [composerMentions, setComposerMentions] = useState<TextMentionInput[]>([]);
   const [isMentionPickerOpen, setIsMentionPickerOpen] = useState(false);
   const [isComposerPreviewOpen, setIsComposerPreviewOpen] = useState(false);
   const [hasSavedDraft, setHasSavedDraft] = useState(
@@ -205,6 +210,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   // Interaction & modal state
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [commentMentionDrafts, setCommentMentionDrafts] = useState<
+    Record<string, TextMentionInput[]>
+  >({});
   const [commentMediaDrafts, setCommentMediaDrafts] = useState<
     Record<string, PostMediaItem | null>
   >({});
@@ -417,6 +425,35 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     if (composerError) setComposerError(null);
     if (composerAiModerationBlock) clearComposerAiBlock();
   };
+
+  const handleComposerValueChange = (
+    nextContent: string,
+    nextMentions: TextMentionInput[],
+  ) => {
+    setComposerContent(nextContent);
+    setComposerMentions(nextMentions);
+    clearAiUndo();
+    if (composerError) setComposerError(null);
+    if (composerAiModerationBlock) clearComposerAiBlock();
+  };
+
+  const handlePrefillComposerHashtag = useCallback(
+    (rawTag: string) => {
+      const clean = rawTag.replace(/^#+/, '').trim();
+      setIsComposerExpanded(true);
+      if (!clean) return;
+      const hashToken = `#${clean}`;
+      setComposerContent((prev) => {
+        if (prev.toLowerCase().includes(hashToken.toLowerCase())) {
+          return prev;
+        }
+        return prev.trim().length > 0
+          ? `${prev}${/\s$/.test(prev) ? '' : ' '}${hashToken} `
+          : `${hashToken} `;
+      });
+    },
+    [],
+  );
 
   const handleComposerVisibilityChange = (visibility: PostVisibility) => {
     setComposerVisibility(visibility);
@@ -685,7 +722,21 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       return;
     }
     setComposerTaggedUsers((prev) => [...prev, { id: friend.id, fullName: friend.fullName }]);
-    setComposerContent((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}@${friend.fullName} `);
+    setComposerContent((prev) => {
+      const prefix = prev && !/\s$/.test(prev) ? ' ' : '';
+      const token = `@${friend.fullName}`;
+      const offset = prev.length + prefix.length;
+      setComposerMentions((prevMentions) => [
+        ...prevMentions,
+        {
+          userId: friend.id,
+          displayName: friend.fullName,
+          offset,
+          length: token.length,
+        },
+      ]);
+      return `${prev}${prefix}${token} `;
+    });
     clearAiUndo();
     if (composerAiModerationBlock) clearComposerAiBlock();
   };
@@ -706,11 +757,12 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
         content: composerContent,
         visibility: composerVisibility,
         taggedUsers: composerTaggedUsers,
+        mentions: composerMentions,
       };
       localStorageService.setItem(draftStorageKey, draft);
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [composerContent, composerVisibility, composerTaggedUsers, draftStorageKey]);
+  }, [composerContent, composerVisibility, composerTaggedUsers, composerMentions, draftStorageKey]);
 
   const handleRestoreDraft = () => {
     const draft = localStorageService.getItem<ComposerDraft>(draftStorageKey);
@@ -721,6 +773,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     setComposerContent(draft.content);
     setComposerVisibility(draft.visibility);
     setComposerTaggedUsers(draft.taggedUsers ?? []);
+    setComposerMentions(draft.mentions ?? []);
     clearAiUndo();
     setIsComposerExpanded(true);
     setHasSavedDraft(false);
@@ -788,6 +841,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
         taggedUserIds: composerTaggedUsers
           .map((user) => user.id)
           .filter((id) => UUID_V4_PATTERN.test(id)),
+        mentions: composerMentions,
       });
 
       composerPendingFilesRef.current.clear();
@@ -796,6 +850,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       composerDragDepthRef.current = 0;
       setIsDraggingComposerMedia(false);
       setComposerContent('');
+      setComposerMentions([]);
       setComposerMedia([]);
       setComposerTaggedUsers([]);
       setIsMentionPickerOpen(false);
@@ -842,6 +897,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       composerDragDepthRef.current = 0;
       setIsDraggingComposerMedia(false);
       setComposerContent('');
+      setComposerMentions([]);
       setComposerMedia([]);
       setComposerTaggedUsers([]);
       setIsMentionPickerOpen(false);
@@ -1083,8 +1139,15 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   // Comment handlers
-  const handleCommentDraftChange = (postId: string, value: string) => {
+  const handleCommentDraftChange = (
+    postId: string,
+    value: string,
+    nextMentions?: TextMentionInput[],
+  ) => {
     setCommentDrafts((prev) => ({ ...prev, [postId]: value }));
+    if (nextMentions !== undefined) {
+      setCommentMentionDrafts((prev) => ({ ...prev, [postId]: nextMentions }));
+    }
     if (commentErrors[postId]) {
       setCommentErrors((prev) => {
         const next = { ...prev };
@@ -1219,6 +1282,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
         content: parsed.data.content,
         media: uploadedMedia,
         parentId: replyTarget?.rootCommentId ?? null,
+        mentions: commentMentionDrafts[postId] ?? [],
       });
 
       if (mediaItem?.url.startsWith('blob:')) {
@@ -1227,6 +1291,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       }
       commentPendingFilesRef.current.delete(postId);
       setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+      setCommentMentionDrafts((prev) => ({ ...prev, [postId]: [] }));
       setCommentMediaDrafts((prev) => ({ ...prev, [postId]: null }));
       setReplyingComments((prev) => ({ ...prev, [postId]: null }));
       setCommentErrors((prev) => {
@@ -1293,6 +1358,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     // Composer
     isComposerExpanded,
     composerContent,
+    composerMentions,
     composerVisibility,
     composerMedia,
     composerError,
@@ -1311,6 +1377,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
     // Interaction & Modal states
     commentDrafts,
+    commentMentionDrafts,
     commentMediaDrafts,
     commentErrors,
     replyingComments,
@@ -1344,6 +1411,8 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     handleExpandComposer,
     handleCollapseComposer,
     handleComposerContentChange,
+    handleComposerValueChange,
+    handlePrefillComposerHashtag,
     handleComposerAuthorNoteChange: setComposerAuthorNote,
     handleDismissComposerAiBlock: clearComposerAiBlock,
     handleSubmitComposerAiReview,

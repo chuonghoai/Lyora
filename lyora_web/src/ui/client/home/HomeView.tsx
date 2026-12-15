@@ -10,7 +10,8 @@ import {
   LoadingSpinner,
   LoadingState,
 } from '@/core';
-import { getClientProfilePath } from '@/routes/paths';
+import { useTrendingHashtagsQuery } from '@/features/hashtags';
+import { getClientHashtagPath, getClientProfilePath } from '@/routes/paths';
 import {
   AvatarViolationButton,
   ViolationDetailModal,
@@ -59,6 +60,7 @@ const PostSkeletonCard: React.FC = () => (
 
 export default function HomeView(): React.ReactElement {
   const controller = useHomeController();
+  const trendingHashtagsQuery = useTrendingHashtagsQuery(6);
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
   const profileUser = controller.profileUser;
@@ -561,6 +563,47 @@ export default function HomeView(): React.ReactElement {
             </ul>
           )}
         </div>
+
+        {(trendingHashtagsQuery.isLoading ||
+          (trendingHashtagsQuery.data?.length ?? 0) > 0) && (
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
+            <h2 className="text-sm font-semibold text-foreground">
+              Chủ đề nổi bật
+            </h2>
+            {trendingHashtagsQuery.isLoading ? (
+              <LoadingState
+                variant="skeleton-list"
+                count={3}
+                label="Đang tải chủ đề nổi bật..."
+              />
+            ) : (
+              <ul className="space-y-1.5">
+                {(trendingHashtagsQuery.data ?? []).map((tag) => (
+                  <li key={tag.id}>
+                    <Link
+                      to={getClientHashtagPath(tag.name)}
+                      className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 hover:bg-background transition-colors"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold text-primary">
+                          #{tag.name}
+                        </span>
+                        {tag.isFeatured && (
+                          <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-primary-active">
+                            Nổi bật
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-muted tabular-nums">
+                        {tag.postsCount.toLocaleString('vi-VN')} bài viết
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-1.5">
           <h2 className="text-xs font-semibold text-foreground">Không gian cộng đồng văn minh</h2>

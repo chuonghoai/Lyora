@@ -24,6 +24,12 @@ import { UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
+import { HashtagsService } from '../hashtags/hashtags.service';
+import type {
+  MentionInputItem,
+  MentionResponseItem,
+} from '../hashtags/interfaces/hashtag.interface';
+import { normalizeHashtagName } from '../hashtags/utils/social-text.util';
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { buildAvatarViolation } from '../users/dto/flag-profile-media-violation.dto';
@@ -182,6 +188,8 @@ export class PostsService {
     private readonly postModerationReviewRepository?: Repository<PostModerationReview>,
     @Optional()
     private readonly postAiModerationService?: PostAiModerationService,
+    @Optional()
+    private readonly hashtagsService?: HashtagsService,
   ) {}
 
   async create(
@@ -195,6 +203,10 @@ export class PostsService {
       throw new BadRequestException(
         'Vui lòng nhập nội dung hoặc đính kèm ít nhất một ảnh, video, bản ghi âm',
       );
+    }
+
+    if (this.hashtagsService) {
+      await this.hashtagsService.assertNoBlockedHashtags(content);
     }
 
     const taggedUserIds = await this.resolveTaggedUserIds(
@@ -215,20 +227,50 @@ export class PostsService {
       visibility,
       media,
       taggedUserIds,
+      mentions: dto.mentions,
     });
 
-    const created = await this.postRepository.save(
-      this.postRepository.create({
-        authorId: currentUser.id,
-        content,
-        visibility,
-        media,
-        taggedUserIds: taggedUserIds.length > 0 ? taggedUserIds : null,
-        ...resolveTopicFields(content),
-      }),
-    );
+    const { created, syncedHashtags, mentionSync } =
+      await this.runInTransaction(async (manager) => {
+        const postRepo = manager
+          ? manager.getRepository(Post)
+          : this.postRepository;
+        const saved = await postRepo.save(
+          postRepo.create({
+            authorId: currentUser.id,
+            content,
+            visibility,
+            media,
+            taggedUserIds: taggedUserIds.length > 0 ? taggedUserIds : null,
+            ...resolveTopicFields(content),
+          }),
+        );
 
-    const [author, taggedUsers] = await Promise.all([
+        const hashtags = this.hashtagsService
+          ? await this.hashtagsService.syncPostHashtags(
+              manager ?? null,
+              saved.id,
+              content,
+            )
+          : [];
+        const mentions = this.hashtagsService
+          ? await this.hashtagsService.syncPostMentions(
+              manager ?? null,
+              saved.id,
+              content,
+              dto.mentions,
+              currentUser.id,
+            )
+          : { allUserIds: [], newlyAddedUserIds: [] };
+
+        return {
+          created: saved,
+          syncedHashtags: hashtags,
+          mentionSync: mentions,
+        };
+      });
+
+    const [author, taggedUsers, loadedMentionsMap] = await Promise.all([
       created.author
         ? Promise.resolve(created.author)
         : typeof this.userRepository.findOne === 'function'
@@ -240,8 +282,23 @@ export class PostsService {
             where: { id: In(taggedUserIds) },
           })
         : Promise.resolve([]),
+      this.hashtagsService && mentionSync.allUserIds.length > 0
+        ? this.hashtagsService.loadMentionsByPostIds([created.id])
+        : Promise.resolve(new Map<string, MentionResponseItem[]>()),
       this.invalidateFeedSnapshot(currentUser.id),
     ]);
+
+    if (mentionSync.newlyAddedUserIds.length > 0) {
+      await this.notifyPostMentions({
+        postId: created.id,
+        postAuthorId: currentUser.id,
+        visibility: created.visibility,
+        content,
+        actorId: currentUser.id,
+        actorName: author?.fullName?.trim() || 'Người dùng Lyora',
+        mentionedUserIds: mentionSync.newlyAddedUserIds,
+      });
+    }
 
     if (!author) {
       const [response] = await this.toResponses(
@@ -275,6 +332,8 @@ export class PostsService {
       taggedUsers: normalizedTaggedIds
         .map((taggedId) => taggedUserMap.get(taggedId))
         .filter((item): item is PostTaggedUserResponse => Boolean(item)),
+      hashtags: syncedHashtags,
+      mentions: loadedMentionsMap.get(created.id) ?? [],
       sharedPostId: null,
       sharedPost: null,
       moderationStatus: created.moderationStatus ?? PostModerationStatus.ACTIVE,
@@ -338,6 +397,10 @@ export class PostsService {
           : dto.visibility
         : post.visibility;
 
+    if (this.hashtagsService) {
+      await this.hashtagsService.assertNoBlockedHashtags(nextContent);
+    }
+
     const nextTaggedUserIds =
       dto.taggedUserIds !== undefined
         ? await this.resolveTaggedUserIds(dto.taggedUserIds, currentUser.id)
@@ -358,6 +421,7 @@ export class PostsService {
         visibility: nextVisibility,
         media: nextMedia,
         taggedUserIds: nextTaggedUserIds,
+        mentions: dto.mentions,
       });
     }
 
@@ -375,7 +439,52 @@ export class PostsService {
       post.topicsAttempts = 0;
     }
 
-    const saved = await this.postRepository.save(post);
+    const { saved, mentionSync } = await this.runInTransaction(
+      async (manager) => {
+        const postRepo = manager
+          ? manager.getRepository(Post)
+          : this.postRepository;
+        const savedPost = await postRepo.save(post);
+
+        if (this.hashtagsService) {
+          await this.hashtagsService.syncPostHashtags(
+            manager ?? null,
+            savedPost.id,
+            nextContent,
+          );
+          const mentionsResult =
+            dto.mentions !== undefined
+              ? await this.hashtagsService.syncPostMentions(
+                  manager ?? null,
+                  savedPost.id,
+                  nextContent,
+                  dto.mentions,
+                  currentUser.id,
+                )
+              : { allUserIds: [], newlyAddedUserIds: [] };
+          return { saved: savedPost, mentionSync: mentionsResult };
+        }
+
+        return {
+          saved: savedPost,
+          mentionSync: { allUserIds: [], newlyAddedUserIds: [] },
+        };
+      },
+    );
+
+    if (mentionSync.newlyAddedUserIds.length > 0) {
+      const actorName = post.author?.fullName?.trim() || 'Người dùng Lyora';
+      await this.notifyPostMentions({
+        postId: saved.id,
+        postAuthorId: currentUser.id,
+        visibility: saved.visibility,
+        content: nextContent,
+        actorId: currentUser.id,
+        actorName,
+        mentionedUserIds: mentionSync.newlyAddedUserIds,
+      });
+    }
+
     const [response] = await this.toResponses(
       [await this.getPostOrThrow(saved.id)],
       currentUser,
@@ -404,16 +513,39 @@ export class PostsService {
       };
     }
 
+    const normalizedHashtag = query.hashtag?.trim()
+      ? normalizeHashtagName(query.hashtag)
+      : '';
+
+    if (
+      normalizedHashtag &&
+      this.hashtagsService &&
+      (await this.hashtagsService.isHashtagBlocked(normalizedHashtag))
+    ) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(page, limit, 0),
+      };
+    }
+
     if (await this.shouldUseRecommendedFeed(query)) {
       return this.findRecommendedPaginated(currentUser, query, friendIds);
     }
 
-    const [posts, totalItems] = await this.buildVisiblePostsQuery(
-      currentUser,
-      query,
-      friendIds,
-    )
-      .orderBy('post.createdAt', 'DESC')
+    const qb = this.buildVisiblePostsQuery(currentUser, query, friendIds);
+
+    if (query.sort === 'popular') {
+      qb.addSelect(
+        '(post."reactionsCount" + post."commentsCount" * 2 + post."sharesCount" * 3)',
+        'popularity_score',
+      )
+        .orderBy('popularity_score', 'DESC')
+        .addOrderBy('post.createdAt', 'DESC');
+    } else {
+      qb.orderBy('post.createdAt', 'DESC');
+    }
+
+    const [posts, totalItems] = await qb
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
@@ -438,6 +570,7 @@ export class PostsService {
       (filter !== 'all' && filter !== 'friends') ||
       query.authorId ||
       query.search?.trim() ||
+      query.hashtag?.trim() ||
       query.visibility ||
       query.mediaType
     ) {
@@ -653,6 +786,26 @@ export class PostsService {
         mediaFilter: JSON.stringify([{ type: mediaType }]),
       });
     }
+    const hashtagKeyword = query.hashtag?.trim()
+      ? normalizeHashtagName(query.hashtag)
+      : '';
+    if (hashtagKeyword) {
+      qb.andWhere(
+        `EXISTS (
+          SELECT 1
+          FROM "post_hashtags" ph
+          INNER JOIN "hashtags" hf ON hf."id" = ph."hashtag_id"
+          WHERE ph."post_id" = post."id"
+            AND hf."normalized_name" = :hashtagKeyword
+            AND hf."status" != :blockedHashtagStatus
+            AND hf."deletedAt" IS NULL
+        )`,
+        {
+          hashtagKeyword,
+          blockedHashtagStatus: 'BLOCKED',
+        },
+      );
+    }
 
     return qb;
   }
@@ -693,10 +846,13 @@ export class PostsService {
         : [];
 
     const combined = [...rootComments, ...replies];
-    const commentReactionsSummary = await this.getCommentReactionsSummary(
-      combined.map((comment) => comment.id),
-      currentUser.id,
-    );
+    const commentIds = combined.map((comment) => comment.id);
+    const [commentReactionsSummary, commentMentionsMap] = await Promise.all([
+      this.getCommentReactionsSummary(commentIds, currentUser.id),
+      this.hashtagsService
+        ? this.hashtagsService.loadMentionsByCommentIds(commentIds)
+        : Promise.resolve(new Map<string, MentionResponseItem[]>()),
+    ]);
     const items: PostCommentResponse[] = combined.map((comment) => ({
       id: comment.id,
       parentId: comment.parentId ?? null,
@@ -707,6 +863,7 @@ export class PostsService {
         avatarViolation: buildAvatarViolation(comment.author),
       },
       content: comment.content,
+      mentions: commentMentionsMap.get(comment.id) ?? [],
       media: comment.media ?? null,
       reactionCount:
         commentReactionsSummary.totalByComment.get(comment.id) ??
@@ -979,52 +1136,74 @@ export class PostsService {
       );
     }
 
-    const { created: savedComment, parentComment } =
-      await this.runInTransaction(async (manager) => {
-        const commentRepo = manager
-          ? manager.getRepository(PostComment)
-          : this.postCommentRepository;
-        const postRepo = manager
-          ? manager.getRepository(Post)
-          : this.postRepository;
+    const {
+      created: savedComment,
+      parentComment,
+      mentionedUserIds,
+    } = await this.runInTransaction(async (manager) => {
+      const commentRepo = manager
+        ? manager.getRepository(PostComment)
+        : this.postCommentRepository;
+      const postRepo = manager
+        ? manager.getRepository(Post)
+        : this.postRepository;
 
-        let targetParent: PostComment | null = null;
-        if (dto.parentId) {
-          targetParent = await commentRepo.findOne({
-            where: { id: dto.parentId, postId: post.id },
-          });
-          if (!targetParent) {
-            throw new BadRequestException('Bình luận gốc không tồn tại');
-          }
-        }
-
-        const resolvedParentId = targetParent
-          ? (targetParent.parentId ?? targetParent.id)
-          : null;
-
-        const created = await commentRepo.save(
-          commentRepo.create({
-            postId: post.id,
-            authorId: currentUser.id,
-            parentId: resolvedParentId,
-            content,
-            media,
-          }),
-        );
-
-        const commentsCount = await commentRepo.count({
-          where: { postId: post.id },
+      let targetParent: PostComment | null = null;
+      if (dto.parentId) {
+        targetParent = await commentRepo.findOne({
+          where: { id: dto.parentId, postId: post.id },
         });
-        await postRepo.update(post.id, { commentsCount });
+        if (!targetParent) {
+          throw new BadRequestException('Bình luận gốc không tồn tại');
+        }
+      }
 
-        return { created, parentComment: targetParent };
+      const resolvedParentId = targetParent
+        ? (targetParent.parentId ?? targetParent.id)
+        : null;
+
+      const created = await commentRepo.save(
+        commentRepo.create({
+          postId: post.id,
+          authorId: currentUser.id,
+          parentId: resolvedParentId,
+          content,
+          media,
+        }),
+      );
+
+      const mentionedIds = this.hashtagsService
+        ? await this.hashtagsService.syncCommentMentions(
+            manager ?? null,
+            created.id,
+            content,
+            dto.mentions,
+            currentUser.id,
+          )
+        : [];
+
+      const commentsCount = await commentRepo.count({
+        where: { postId: post.id },
       });
+      await postRepo.update(post.id, { commentsCount });
 
-    const author =
-      savedComment.author ??
-      (await this.userRepository.findOne({
-        where: { id: currentUser.id },
-      }));
+      return {
+        created,
+        parentComment: targetParent,
+        mentionedUserIds: mentionedIds,
+      };
+    });
+
+    const [author, commentMentionsMap] = await Promise.all([
+      savedComment.author
+        ? Promise.resolve(savedComment.author)
+        : this.userRepository.findOne({
+            where: { id: currentUser.id },
+          }),
+      this.hashtagsService && mentionedUserIds.length > 0
+        ? this.hashtagsService.loadMentionsByCommentIds([savedComment.id])
+        : Promise.resolve(new Map<string, MentionResponseItem[]>()),
+    ]);
 
     if (this.notificationsService) {
       const actorName = author?.fullName?.trim() || 'Người dùng Lyora';
@@ -1035,7 +1214,9 @@ export class PostsService {
           : 'đã gửi một hình ảnh';
 
       const notices: Promise<unknown>[] = [];
+      const alreadyNotifiedRecipients = new Set<string>();
       if (parentComment && parentComment.authorId !== currentUser.id) {
+        alreadyNotifiedRecipients.add(parentComment.authorId);
         notices.push(
           this.notificationsService.createPostInteractionNotice({
             recipientId: parentComment.authorId,
@@ -1052,12 +1233,31 @@ export class PostsService {
         post.authorId !== currentUser.id &&
         (!parentComment || parentComment.authorId !== post.authorId)
       ) {
+        alreadyNotifiedRecipients.add(post.authorId);
         notices.push(
           this.notificationsService.createPostInteractionNotice({
             recipientId: post.authorId,
             actorId: currentUser.id,
             type: NotificationType.POST_COMMENTED,
             title: `${actorName} đã bình luận vào bài viết của bạn`,
+            description: `Nội dung: ${commentExcerpt}`,
+            targetPath: `/post/${post.id}`,
+          }),
+        );
+      }
+
+      const mentionRecipients = await this.filterViewableMentionRecipients(
+        post.authorId,
+        post.visibility,
+        mentionedUserIds.filter((uid) => !alreadyNotifiedRecipients.has(uid)),
+      );
+      for (const recipientId of mentionRecipients) {
+        notices.push(
+          this.notificationsService.createPostInteractionNotice({
+            recipientId,
+            actorId: currentUser.id,
+            type: NotificationType.COMMENT_MENTIONED,
+            title: `${actorName} đã nhắc đến bạn trong một bình luận`,
             description: `Nội dung: ${commentExcerpt}`,
             targetPath: `/post/${post.id}`,
           }),
@@ -1085,6 +1285,7 @@ export class PostsService {
         avatarViolation: buildAvatarViolation(author),
       },
       content: savedComment.content,
+      mentions: commentMentionsMap.get(savedComment.id) ?? [],
       media: savedComment.media ?? null,
       reactionCount: 0,
       reactionBreakdown: createEmptyReactionBreakdown(),
@@ -1323,6 +1524,9 @@ export class PostsService {
       }
 
       const repostContent = dto?.content?.trim() ?? '';
+      if (repostContent.length > 0 && this.hashtagsService) {
+        await this.hashtagsService.assertNoBlockedHashtags(repostContent);
+      }
       const repostVisibility =
         currentUser.role === UserRole.ADMIN
           ? PostVisibility.PUBLIC
@@ -1359,6 +1563,14 @@ export class PostsService {
             ...this.resolveRepostTopicFields(repostContent, targetPost),
           }),
         );
+
+        if (this.hashtagsService && repostContent.length > 0) {
+          await this.hashtagsService.syncPostHashtags(
+            manager ?? null,
+            savedRepost.id,
+            repostContent,
+          );
+        }
 
         if (shareRepo) {
           await shareRepo.save(
@@ -1575,6 +1787,9 @@ export class PostsService {
       throw new ForbiddenException('Bạn không có quyền xóa bài viết này');
     }
     await this.postRepository.softDelete(post.id);
+    if (this.hashtagsService) {
+      await this.hashtagsService.invalidateTrendingCache();
+    }
   }
 
   private async getPostOrThrow(id: string): Promise<Post> {
@@ -1614,6 +1829,7 @@ export class PostsService {
         visibility: snapshot.visibility,
         media: snapshot.media,
         taggedUserIds: snapshot.taggedUserIds,
+        mentions: snapshot.mentions ?? null,
         authorNote: dto.authorNote?.trim() || null,
         aiSeverity: snapshot.aiSeverity,
         aiCategories: snapshot.aiCategories,
@@ -1683,6 +1899,7 @@ export class PostsService {
     visibility: PostVisibility;
     media: PostMediaItem[];
     taggedUserIds: string[];
+    mentions?: MentionInputItem[];
   }): Promise<void> {
     if (!this.postAiModerationService) {
       return;
@@ -1712,6 +1929,10 @@ export class PostsService {
         media: params.media,
         taggedUserIds:
           params.taggedUserIds.length > 0 ? params.taggedUserIds : null,
+        mentions:
+          params.mentions && params.mentions.length > 0
+            ? params.mentions
+            : null,
         aiSeverity: evaluation.severity,
         aiCategories: evaluation.categories,
         aiSummary: evaluation.summary,
@@ -1880,6 +2101,9 @@ export class PostsService {
           .filter((id): id is string => Boolean(id)),
       ),
     ];
+    const allPostIdsForSocialMeta = [
+      ...new Set([...postIds, ...sharedPostIds]),
+    ];
 
     const useAggregateReactionQuery =
       typeof this.postReactionRepository.createQueryBuilder === 'function';
@@ -1892,6 +2116,8 @@ export class PostsService {
       appeals,
       taggedUsers,
       loadedSharedPosts,
+      hashtagsByPost,
+      mentionsByPost,
     ] = await Promise.all([
       useAggregateReactionQuery
         ? this.postReactionRepository
@@ -1942,6 +2168,12 @@ export class PostsService {
             where: { id: In(sharedPostIds) },
           })
         : Promise.resolve([]),
+      this.hashtagsService
+        ? this.hashtagsService.loadHashtagsByPostIds(allPostIdsForSocialMeta)
+        : Promise.resolve(new Map<string, string[]>()),
+      this.hashtagsService
+        ? this.hashtagsService.loadMentionsByPostIds(allPostIdsForSocialMeta)
+        : Promise.resolve(new Map<string, MentionResponseItem[]>()),
     ]);
 
     const comments = [...rawComments].reverse();
@@ -1992,6 +2224,8 @@ export class PostsService {
           avatarViolation: buildAvatarViolation(orig.author),
         },
         content: orig.content,
+        hashtags: hashtagsByPost.get(orig.id) ?? [],
+        mentions: mentionsByPost.get(orig.id) ?? [],
         visibility: orig.visibility,
         media: orig.media ?? [],
         ...(isAdmin
@@ -2076,10 +2310,17 @@ export class PostsService {
       }
     }
 
-    const commentReactionsSummary = await this.getCommentReactionsSummary(
-      comments.map((comment) => comment.id),
-      currentUserId,
-    );
+    const [commentReactionsSummary, commentMentionsMap] = await Promise.all([
+      this.getCommentReactionsSummary(
+        comments.map((comment) => comment.id),
+        currentUserId,
+      ),
+      this.hashtagsService && comments.length > 0
+        ? this.hashtagsService.loadMentionsByCommentIds(
+            comments.map((comment) => comment.id),
+          )
+        : Promise.resolve(new Map<string, MentionResponseItem[]>()),
+    ]);
 
     const commentsByPost = new Map<string, PostCommentResponse[]>();
     for (const comment of comments) {
@@ -2094,6 +2335,7 @@ export class PostsService {
           avatarViolation: buildAvatarViolation(comment.author),
         },
         content: comment.content,
+        mentions: commentMentionsMap.get(comment.id) ?? [],
         media: comment.media ?? null,
         reactionCount:
           commentReactionsSummary.totalByComment.get(comment.id) ??
@@ -2142,6 +2384,8 @@ export class PostsService {
         taggedUsers: (post.taggedUserIds ?? [])
           .map((taggedId) => taggedUserMap.get(taggedId))
           .filter((item): item is PostTaggedUserResponse => Boolean(item)),
+        hashtags: hashtagsByPost.get(post.id) ?? [],
+        mentions: mentionsByPost.get(post.id) ?? [],
         sharedPostId: post.sharedPostId ?? null,
         sharedPost: post.sharedPostId
           ? (sharedPostMap.get(post.sharedPostId) ?? {
@@ -2239,5 +2483,63 @@ export class PostsService {
     }
 
     return { breakdownByComment, totalByComment, userReactionByComment };
+  }
+
+  private async filterViewableMentionRecipients(
+    postAuthorId: string,
+    visibility: PostVisibility,
+    candidateIds: string[],
+  ): Promise<string[]> {
+    if (candidateIds.length === 0 || visibility === PostVisibility.PRIVATE) {
+      return [];
+    }
+    if (visibility === PostVisibility.PUBLIC) {
+      return candidateIds;
+    }
+    const friendIds = new Set(await this.getAcceptedFriendIds(postAuthorId));
+    return candidateIds.filter(
+      (uid) => uid === postAuthorId || friendIds.has(uid),
+    );
+  }
+
+  private async notifyPostMentions(params: {
+    postId: string;
+    postAuthorId: string;
+    visibility: PostVisibility;
+    content: string;
+    actorId: string;
+    actorName: string;
+    mentionedUserIds: string[];
+  }): Promise<void> {
+    if (!this.notificationsService || params.mentionedUserIds.length === 0) {
+      return;
+    }
+
+    const recipients = await this.filterViewableMentionRecipients(
+      params.postAuthorId,
+      params.visibility,
+      params.mentionedUserIds,
+    );
+    if (recipients.length === 0) return;
+
+    const excerpt = summarizeAppealPostExcerpt(params.content);
+    try {
+      await Promise.all(
+        recipients.map((recipientId) =>
+          this.notificationsService!.createPostInteractionNotice({
+            recipientId,
+            actorId: params.actorId,
+            type: NotificationType.POST_MENTIONED,
+            title: `${params.actorName} đã nhắc đến bạn trong một bài viết`,
+            description: `Nội dung: ${excerpt}`,
+            targetPath: `/post/${params.postId}`,
+          }),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi thông báo nhắc đến trong bài viết: ${(err as Error).message}`,
+      );
+    }
   }
 }

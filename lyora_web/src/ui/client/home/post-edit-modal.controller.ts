@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, toast } from '@/core';
+import type { TextMentionInput } from '@/features/hashtags';
 import {
   parseAiModerationBlockError,
   updatePostSchema,
@@ -79,6 +80,7 @@ export function usePostEditModalController({
   const submitModerationReviewMutation = useSubmitPostModerationReviewMutation();
 
   const [content, setContent] = useState('');
+  const [mentions, setMentions] = useState<TextMentionInput[]>([]);
   const [visibility, setVisibility] = useState<PostVisibility>('PUBLIC');
   const [media, setMedia] = useState<PostMediaItem[]>([]);
   const [taggedUsers, setTaggedUsers] = useState<ComposerTaggedUser[]>([]);
@@ -184,6 +186,7 @@ export function usePostEditModalController({
 
     if (!post) {
       setContent('');
+      setMentions([]);
       setVisibility('PUBLIC');
       setMedia([]);
       setTaggedUsers([]);
@@ -191,6 +194,14 @@ export function usePostEditModalController({
     }
 
     setContent(post.content ?? '');
+    setMentions(
+      (post.mentions ?? []).map((item) => ({
+        userId: item.userId,
+        displayName: item.displayName,
+        offset: item.offset,
+        length: item.length,
+      })),
+    );
     setVisibility(post.visibility);
     setMedia(
       (post.media ?? []).map((item, idx) => ({
@@ -225,6 +236,17 @@ export function usePostEditModalController({
 
   const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setContent(e.target.value);
+    clearAiUndo();
+    if (error) setError(null);
+    if (aiModerationBlock) clearAiBlock();
+  };
+
+  const handleValueChange = (
+    nextContent: string,
+    nextMentions: TextMentionInput[],
+  ) => {
+    setContent(nextContent);
+    setMentions(nextMentions);
     clearAiUndo();
     if (error) setError(null);
     if (aiModerationBlock) clearAiBlock();
@@ -447,7 +469,21 @@ export function usePostEditModalController({
       return;
     }
     setTaggedUsers((prev) => [...prev, { id: friend.id, fullName: friend.fullName }]);
-    setContent((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}@${friend.fullName} `);
+    setContent((prev) => {
+      const prefix = prev && !/\s$/.test(prev) ? ' ' : '';
+      const token = `@${friend.fullName}`;
+      const offset = prev.length + prefix.length;
+      setMentions((prevMentions) => [
+        ...prevMentions,
+        {
+          userId: friend.id,
+          displayName: friend.fullName,
+          offset,
+          length: token.length,
+        },
+      ]);
+      return `${prev}${prefix}${token} `;
+    });
     clearAiUndo();
     if (aiModerationBlock) clearAiBlock();
   };
@@ -523,6 +559,7 @@ export function usePostEditModalController({
         taggedUserIds: taggedUsers
           .map((user) => user.id)
           .filter((id) => UUID_V4_PATTERN.test(id)),
+        mentions,
         isSharedPost,
       });
 
@@ -580,6 +617,7 @@ export function usePostEditModalController({
       post?.author.fullName?.trim() || profileUser?.fullName?.trim() || 'Bạn',
     avatarUrl: post?.author.avatarUrl ?? profileUser?.avatarUrl ?? null,
     content,
+    mentions,
     visibility,
     media,
     taggedUsers,
@@ -596,6 +634,7 @@ export function usePostEditModalController({
     ...aiAssistant,
     handleRequestClose,
     handleContentChange,
+    handleValueChange,
     handleAuthorNoteChange: setAuthorNote,
     handleDismissAiBlock: clearAiBlock,
     handleSubmitAiReview,

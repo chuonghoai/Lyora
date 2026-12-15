@@ -8,6 +8,7 @@ import {
   PostVisibility,
 } from '../enums/post.enums';
 import { PostMediaItem } from './post-media.interface';
+import type { MentionResponseItem } from '../../hashtags/interfaces/hashtag.interface';
 import type {
   PostAppealSummaryResponse,
   PostViolationFlagResponse,
@@ -46,6 +47,7 @@ export interface AdminPostCommentResponse {
   id: string;
   author: AdminPostAuthorResponse;
   content: string;
+  mentions?: MentionResponseItem[];
   media: PostMediaItem | null;
   createdAt: string;
 }
@@ -54,6 +56,8 @@ export interface AdminPostItemResponse {
   id: string;
   author: AdminPostAuthorResponse;
   content: string;
+  hashtags?: string[];
+  mentions?: MentionResponseItem[];
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds: string[];

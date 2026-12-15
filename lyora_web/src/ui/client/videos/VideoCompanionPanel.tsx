@@ -31,6 +31,9 @@ import {
   ViolationDetailModal,
   type ViolationModalTarget,
 } from '@/ui/shared/ViolationIndicators';
+import { SocialAutocompleteTextarea } from '@/ui/shared/SocialAutocompleteTextarea';
+import { SocialRichText } from '@/ui/shared/SocialRichText';
+import { truncateSocialTextSafely } from '@/ui/shared/socialTextParser';
 import {
   extractPostAuxiliaryMedia,
   type VideosController,
@@ -72,8 +75,11 @@ const VideoCommentRow: React.FC<{
           {comment.author.fullName}
         </button>
         {comment.content && (
-          <p className="text-xs sm:text-sm text-foreground break-words mt-0.5">
-            {comment.content}
+          <p className="text-xs sm:text-sm text-foreground break-words mt-0.5 whitespace-pre-line">
+            <SocialRichText
+              content={comment.content}
+              mentions={comment.mentions}
+            />
           </p>
         )}
         {comment.media && (
@@ -154,10 +160,14 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
   const { images, audios } = extractPostAuxiliaryMedia(post);
 
   const isLongCaption = post.content.length > CAPTION_COLLAPSE_LENGTH;
-  const visibleCaption =
+  const visibleCaptionState =
     isLongCaption && !isCaptionExpanded
-      ? `${post.content.slice(0, CAPTION_COLLAPSE_LENGTH).trimEnd()}...`
-      : post.content;
+      ? truncateSocialTextSafely(
+          post.content,
+          post.mentions,
+          CAPTION_COLLAPSE_LENGTH,
+        )
+      : { text: post.content, mentions: post.mentions ?? [], truncated: false };
 
   const commentDraft = controller.commentDrafts[post.id] ?? '';
   const commentMedia = controller.commentMediaDrafts[post.id] ?? null;
@@ -331,7 +341,10 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
         {post.content && (
           <div className="space-y-1">
             <p className="whitespace-pre-line text-sm leading-relaxed text-foreground break-words">
-              {visibleCaption}
+              <SocialRichText
+                content={visibleCaptionState.text}
+                mentions={visibleCaptionState.mentions}
+              />
             </p>
             {isLongCaption && (
               <button
@@ -612,15 +625,27 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
                     : 'border-border focus-within:border-primary focus-within:ring-primary/40'
                 }`}
               >
-                <input
+                <SocialAutocompleteTextarea
                   id={`video-comment-input-${post.id}`}
-                  type="text"
+                  rows={1}
                   value={commentDraft}
-                  onChange={(e) => controller.handleCommentDraftChange(post.id, e.target.value)}
+                  mentions={controller.commentMentionDrafts[post.id] ?? []}
+                  onValueChange={(nextValue, nextMentions) =>
+                    controller.handleCommentDraftChange(post.id, nextValue, nextMentions)
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  enableHashtag
+                  enableMention
+                  popoverPlacement="top"
                   placeholder="Viết bình luận..."
                   aria-label="Viết bình luận cho video"
                   aria-invalid={commentError ? 'true' : 'false'}
-                  className="flex-1 min-w-0 bg-transparent py-1 text-xs sm:text-sm text-foreground placeholder:text-muted focus:outline-none"
+                  className="w-full resize-none bg-transparent py-1 text-xs sm:text-sm leading-5 text-foreground placeholder:text-muted focus:outline-none max-h-24 overflow-y-auto"
                 />
 
                 <label

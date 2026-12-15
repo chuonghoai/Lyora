@@ -1,4 +1,5 @@
 import type { PaginationMeta } from '@/core';
+import type { TextMentionInput } from '@/features/hashtags/types/hashtag.types';
 import {
   flagPostViolationSchema,
   hidePostModerationSchema,
@@ -99,6 +100,7 @@ export interface IPostService {
     content: string,
     media?: PostMediaItem | null,
     parentId?: string | null,
+    mentions?: TextMentionInput[],
   ): Promise<PostComment>;
   getAdminPostStatistics(): Promise<AdminPostStatistics>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<PaginatedAdminPostsResult>;
@@ -129,6 +131,21 @@ export interface IPostService {
 
 function createEmptyBreakdown(): ReactionBreakdown {
   return { LIKE: 0, LOVE: 0, HAHA: 0, WOW: 0, SAD: 0, ANGRY: 0 };
+}
+
+function normalizeHashtagList(tags?: string[]): string[] {
+  if (!tags || tags.length === 0) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const cleaned = raw.trim().replace(/^#+/, '').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
 }
 
 export class PostService implements IPostService {
@@ -234,6 +251,7 @@ export class PostService implements IPostService {
       visibility: parsed.data.visibility,
       media: parsed.data.media,
       taggedUserIds: payload.taggedUserIds ?? [],
+      ...(payload.mentions !== undefined ? { mentions: payload.mentions } : {}),
     });
     return response.data;
   }
@@ -406,13 +424,18 @@ export class PostService implements IPostService {
     content: string,
     media?: PostMediaItem | null,
     parentId?: string | null,
+    mentions?: TextMentionInput[],
   ): Promise<PostComment> {
-    const response = await this.repository.addComment(
-      postId,
-      content,
-      media,
-      parentId,
-    );
+    const response =
+      mentions !== undefined
+        ? await this.repository.addComment(
+            postId,
+            content,
+            media,
+            parentId,
+            mentions,
+          )
+        : await this.repository.addComment(postId, content, media, parentId);
     return response.data;
   }
 
@@ -426,10 +449,17 @@ export class PostService implements IPostService {
   ): Promise<PaginatedAdminPostsResult> {
     const page = params.page ?? 1;
     const limit = params.limit ?? 10;
+    const cleanHashtags = normalizeHashtagList(params.hashtags);
+    const cleanSingleHashtag =
+      cleanHashtags.length === 0
+        ? params.hashtag?.trim().replace(/^#+/, '').trim() || undefined
+        : undefined;
     const cleanParams: AdminPostsQueryParams = {
       page,
       limit,
       ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+      ...(cleanSingleHashtag ? { hashtag: cleanSingleHashtag } : {}),
+      ...(cleanHashtags.length > 0 ? { hashtags: cleanHashtags } : {}),
       ...(params.status && params.status !== 'ALL'
         ? { status: params.status }
         : {}),

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
 import { Friendship } from '../friends/entities/friendship.entity';
+import { HashtagsModule } from '../hashtags/hashtags.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { User } from '../users/entities/user.entity';
 import { AdminPostsController } from './admin-posts.controller';
@@ -38,6 +39,7 @@ import { PostTaggingService } from './services/post-tagging.service';
       Friendship,
     ]),
     AiModule,
+    HashtagsModule,
     NotificationsModule,
   ],
   controllers: [PostsController, AdminPostsController],

@@ -1,4 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { DataSource, Repository } from 'typeorm';
 import { UserRole } from '../../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
@@ -21,6 +23,8 @@ import {
   PostVisibility,
 } from '../enums/post.enums';
 import { FeedRankingService } from './feed-ranking.service';
+import { HashtagsService } from '../../hashtags/hashtags.service';
+import { AdminPostQueryDto } from '../dto/admin-post-query.dto';
 import { AdminPostsService } from './admin-posts.service';
 
 describe('AdminPostsService (Post Supervision & Moderation)', () => {
@@ -174,6 +178,19 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       invalidate: feedInvalidate,
     } as unknown as FeedRankingService;
 
+    const syncPostHashtagsMock = jest.fn().mockResolvedValue([]);
+    const syncPostMentionsMock = jest
+      .fn()
+      .mockResolvedValue({ allUserIds: [], newlyAddedUserIds: [] });
+    const hashtagsService = {
+      syncPostHashtags: syncPostHashtagsMock,
+      syncPostMentions: syncPostMentionsMock,
+      loadHashtagsByPostIds: jest.fn().mockResolvedValue(new Map()),
+      loadMentionsByPostIds: jest.fn().mockResolvedValue(new Map()),
+      loadMentionsByCommentIds: jest.fn().mockResolvedValue(new Map()),
+      invalidateTrendingCache: jest.fn().mockResolvedValue(undefined),
+    } as unknown as HashtagsService;
+
     const service = new AdminPostsService(
       postRepo,
       reactionRepo,
@@ -185,6 +202,7 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       reviewRepo,
       shareRepo,
       feedRankingService,
+      hashtagsService,
     );
 
     return {
@@ -218,6 +236,9 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       shareSave,
       shareCount,
       feedInvalidate,
+      hashtagsService,
+      syncPostHashtagsMock,
+      syncPostMentionsMock,
     };
   }
 
@@ -969,5 +990,238 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
     await expect(
       service.approveModerationReview(adminUser, reviewId),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('syncs hashtags and mentions when approving a pending AI moderation review', async () => {
+    const {
+      service,
+      txManager,
+      reviewFindOne,
+      findUsers,
+      syncPostHashtagsMock,
+      syncPostMentionsMock,
+    } = setupService();
+
+    const reviewId = 'f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1';
+    const createdPostId = 'f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2';
+    const mentionedId = 'f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3';
+    const pendingReview: PostModerationReview = {
+      id: reviewId,
+      actionType: PostModerationReviewActionType.CREATE,
+      targetPostId: null,
+      publishedPostId: null,
+      authorId: memberId,
+      author: {
+        id: memberId,
+        fullName: 'Lê Minh Thư',
+        email: 'minhthu@lyora.vn',
+        avatarUrl: null,
+        role: UserRole.CLIENT,
+      } as User,
+      content: 'Chia sẻ cùng @Minh Anh về #CôngNghệ',
+      visibility: PostVisibility.PUBLIC,
+      media: [],
+      taggedUserIds: null,
+      mentions: [
+        { userId: mentionedId, displayName: 'Minh Anh', offset: 13, length: 9 },
+      ],
+      authorNote: null,
+      aiSeverity: PostAiModerationSeverity.LOW,
+      aiCategories: [PostAiViolationCategory.OTHER],
+      aiSummary: 'Đánh giá nhầm',
+      aiExplanation: 'Không vi phạm',
+      aiModel: 'gemini-3.5-flash-lite',
+      isTechnicalFallback: false,
+      status: PostModerationReviewStatus.PENDING,
+      reviewedById: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      adminNote: null,
+      createdAt: new Date('2026-12-08T01:00:00.000Z'),
+      updatedAt: new Date('2026-12-08T01:00:00.000Z'),
+    };
+
+    const lockedQb = {
+      setLock: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue({ ...pendingReview }),
+    };
+    const reviewTxRepo = {
+      createQueryBuilder: jest.fn().mockReturnValue(lockedQb),
+      save: jest.fn((entity: PostModerationReview) => Promise.resolve(entity)),
+    };
+    const postTxRepo = {
+      create: jest.fn((data: Partial<Post>) => data),
+      save: jest.fn((data: Partial<Post>) =>
+        Promise.resolve({ ...data, id: createdPostId }),
+      ),
+    };
+
+    (txManager as unknown as { getRepository: jest.Mock }).getRepository =
+      jest.fn((entity: unknown) => {
+        if (entity === PostModerationReview) return reviewTxRepo;
+        if (entity === Post) return postTxRepo;
+        return {};
+      });
+
+    findUsers.mockResolvedValueOnce([
+      {
+        id: memberId,
+        fullName: 'Lê Minh Thư',
+        avatarUrl: null,
+      },
+    ]);
+    reviewFindOne.mockResolvedValueOnce({
+      ...pendingReview,
+      status: PostModerationReviewStatus.APPROVED,
+      publishedPostId: createdPostId,
+      reviewedById: adminUser.id,
+      reviewedAt: new Date('2026-12-08T01:05:00.000Z'),
+    });
+
+    await service.approveModerationReview(adminUser, reviewId);
+
+    expect(syncPostHashtagsMock).toHaveBeenCalledWith(
+      txManager,
+      createdPostId,
+      pendingReview.content,
+    );
+    expect(syncPostMentionsMock).toHaveBeenCalledWith(
+      txManager,
+      createdPostId,
+      pendingReview.content,
+      pendingReview.mentions,
+      memberId,
+    );
+  });
+
+  it('filters admin posts by hashtag using EXISTS subquery without raw join alias mismatch', async () => {
+    const { service, createPostQb } = setupService();
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+
+    await service.findAllPaginated({ page: 1, limit: 10, hashtag: 'ABC' });
+
+    expect(qbMock.innerJoin).not.toHaveBeenCalled();
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('IN (:...hashtagKeywords)'),
+      { hashtagKeywords: ['abc'] },
+    );
+  });
+
+  it('filters admin posts by multiple hashtags with OR semantics and deduplication', async () => {
+    const { service, createPostQb } = setupService();
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+
+    await service.findAllPaginated({
+      page: 1,
+      limit: 10,
+      hashtags: ['#Lyora', 'CongNghe', 'lyora'],
+    });
+
+    expect(qbMock.innerJoin).not.toHaveBeenCalled();
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('EXISTS ('),
+      { hashtagKeywords: ['lyora', 'congnghe'] },
+    );
+  });
+
+  it('merges legacy hashtag and hashtags array without duplicates', async () => {
+    const { service, createPostQb } = setupService();
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+
+    await service.findAllPaginated({
+      page: 1,
+      limit: 10,
+      hashtag: '#TinTuc',
+      hashtags: ['tintuc', 'CongDong'],
+    });
+
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('IN (:...hashtagKeywords)'),
+      { hashtagKeywords: ['tintuc', 'congdong'] },
+    );
+  });
+
+  it('ignores blank or #-only hashtags when filtering admin posts', async () => {
+    const { service, createPostQb } = setupService();
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+
+    await service.findAllPaginated({
+      page: 1,
+      limit: 10,
+      hashtags: ['  ', '##'],
+    });
+
+    expect(qbMock.andWhere).not.toHaveBeenCalled();
+  });
+
+  it('transforms and validates AdminPostQueryDto hashtags field', async () => {
+    const commaDto = plainToInstance(AdminPostQueryDto, {
+      hashtags: ' lyora , congnghe ',
+    });
+    expect(commaDto.hashtags).toEqual(['lyora', 'congnghe']);
+    expect(await validate(commaDto)).toHaveLength(0);
+
+    const arrayDto = plainToInstance(AdminPostQueryDto, {
+      hashtags: ['lyora', 'congnghe'],
+    });
+    expect(arrayDto.hashtags).toEqual(['lyora', 'congnghe']);
+    expect(await validate(arrayDto)).toHaveLength(0);
+
+    const emptyDto = plainToInstance(AdminPostQueryDto, {
+      hashtags: '',
+    });
+    expect(emptyDto.hashtags).toBeUndefined();
+    expect(await validate(emptyDto)).toHaveLength(0);
+
+    const tooManyDto = plainToInstance(AdminPostQueryDto, {
+      hashtags: Array.from({ length: 31 }, (_, i) => `tag${i}`).join(','),
+    });
+    const tooManyErrors = await validate(tooManyDto);
+    expect(tooManyErrors.length).toBeGreaterThan(0);
   });
 });

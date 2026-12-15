@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsIn,
   IsOptional,
   IsString,
@@ -7,6 +9,8 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { MentionInputDto } from '../../hashtags/dto/mention-input.dto';
+import { MAX_MENTIONS_PER_COMMENT } from '../../hashtags/utils/social-text.util';
 import { PostMediaType } from '../enums/post.enums';
 import { PostMediaItemDto } from './create-post.dto';
 
@@ -31,4 +35,13 @@ export class CreatePostCommentDto {
   @IsOptional()
   @IsUUID('4', { message: 'Mã bình luận gốc không hợp lệ' })
   parentId?: string | null;
+
+  @IsOptional()
+  @IsArray({ message: 'Danh sách người được nhắc đến phải là mảng' })
+  @ArrayMaxSize(MAX_MENTIONS_PER_COMMENT, {
+    message: `Mỗi bình luận chỉ được nhắc đến tối đa ${MAX_MENTIONS_PER_COMMENT} người`,
+  })
+  @ValidateNested({ each: true })
+  @Type(() => MentionInputDto)
+  mentions?: MentionInputDto[];
 }

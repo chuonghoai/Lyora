@@ -4,6 +4,16 @@ import { isApiError, toast, useDebounce } from '@/core';
 import { useInitiatePostAppealOutreachMutation } from '@/features/support';
 import { ROUTES } from '@/routes/paths';
 import {
+  moderateHashtagSchema,
+  useAdminHashtagsQuery,
+  useFeatureAdminHashtagMutation,
+  useModerateAdminHashtagMutation,
+  type AdminHashtagItem,
+  type AdminHashtagSort,
+  type AdminHashtagStatusFilter,
+  type HashtagStatus,
+} from '@/features/hashtags';
+import {
   createPostSchema,
   hidePostModerationSchema,
   parseAiModerationBlockError,
@@ -51,11 +61,37 @@ import {
 } from '@/features/posts';
 import { useQueryClient } from '@tanstack/react-query';
 
-export type AdminPostsMainTab = 'posts' | 'appeals' | 'ai-reviews';
+export type AdminPostsMainTab = 'posts' | 'appeals' | 'ai-reviews' | 'hashtags';
 
 const ADMIN_POSTS_PAGE_SIZE = 10;
+const HASHTAG_PICKER_PAGE_SIZE = 10;
+const MAX_FILTER_HASHTAGS = 30;
 const MAX_COMPOSER_MEDIA = 8;
 const MAX_AI_INLINE_MEDIA_BYTES = 18 * 1024 * 1024;
+
+function parseSelectedHashtags(
+  hashtagsParam: string | null,
+  singleHashtagParam: string | null,
+): string[] {
+  const rawParts = [
+    ...(hashtagsParam ? hashtagsParam.split(',') : []),
+    ...(singleHashtagParam ? [singleHashtagParam] : []),
+  ];
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const part of rawParts) {
+    const cleaned = part.trim().replace(/^#+/, '').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+    if (result.length >= MAX_FILTER_HASHTAGS) break;
+  }
+
+  return result;
+}
 
 export type ModerationModalMode = 'HIDE_POST' | 'REMOVE_POST' | null;
 
@@ -80,8 +116,16 @@ export function useAdminPostsController() {
       ? 'appeals'
       : tabParam === 'ai-reviews'
         ? 'ai-reviews'
-        : 'posts';
+        : tabParam === 'hashtags'
+          ? 'hashtags'
+          : 'posts';
   const paramPostId = searchParams.get('postId')?.trim() || null;
+  const rawHashtagsParam = searchParams.get('hashtags');
+  const rawSingleHashtagParam = searchParams.get('hashtag');
+  const selectedHashtags = useMemo(
+    () => parseSelectedHashtags(rawHashtagsParam, rawSingleHashtagParam),
+    [rawHashtagsParam, rawSingleHashtagParam],
+  );
 
   // Filter & Pagination States (Posts)
   const [searchQuery, setSearchQuery] = useState('');
@@ -146,6 +190,52 @@ export function useAdminPostsController() {
     debouncedAiReviewSearch,
   ]);
 
+  // Filter & Pagination States (Hashtags)
+  const [hashtagStatusFilter, setHashtagStatusFilter] =
+    useState<AdminHashtagStatusFilter>('ALL');
+  const [hashtagSearchQuery, setHashtagSearchQuery] = useState('');
+  const debouncedHashtagSearch = useDebounce(hashtagSearchQuery, 350);
+  const [hashtagFeaturedOnly, setHashtagFeaturedOnly] = useState(false);
+  const [hashtagSort, setHashtagSort] = useState<AdminHashtagSort>('posts_desc');
+  const [hashtagPage, setHashtagPage] = useState(1);
+  const [moderatingHashtagTarget, setModeratingHashtagTarget] =
+    useState<AdminHashtagItem | null>(null);
+  const [hashtagModerationStatus, setHashtagModerationStatus] =
+    useState<HashtagStatus>('ACTIVE');
+  const [hashtagModerationReason, setHashtagModerationReason] = useState('');
+  const [hashtagModerationError, setHashtagModerationError] = useState<
+    string | null
+  >(null);
+  const [featuringHashtagId, setFeaturingHashtagId] = useState<string | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setHashtagPage(1);
+  }, [
+    hashtagStatusFilter,
+    debouncedHashtagSearch,
+    hashtagFeaturedOnly,
+    hashtagSort,
+  ]);
+
+  // Hashtag Filter Picker Modal States (Posts Tab)
+  const [isHashtagFilterModalOpen, setIsHashtagFilterModalOpen] =
+    useState(false);
+  const [hashtagPickerSearchQuery, setHashtagPickerSearchQuery] = useState('');
+  const debouncedHashtagPickerSearch = useDebounce(
+    hashtagPickerSearchQuery,
+    300,
+  );
+  const [hashtagPickerPage, setHashtagPickerPage] = useState(1);
+  const [draftSelectedHashtags, setDraftSelectedHashtags] = useState<string[]>(
+    [],
+  );
+
+  useEffect(() => {
+    setHashtagPickerPage(1);
+  }, [debouncedHashtagPickerSearch]);
+
   // Reset về trang 1 khi thay đổi điều kiện lọc/tìm kiếm
   useEffect(() => {
     setPage(1);
@@ -155,6 +245,7 @@ export function useAdminPostsController() {
     visibilityFilter,
     authorRoleFilter,
     mediaFilter,
+    selectedHashtags,
   ]);
 
   const queryParams = useMemo<AdminPostsQueryParams>(() => {
@@ -169,6 +260,7 @@ export function useAdminPostsController() {
       page,
       limit: ADMIN_POSTS_PAGE_SIZE,
       search: debouncedSearch.trim() || undefined,
+      hashtags: selectedHashtags.length > 0 ? selectedHashtags : undefined,
       status: statusFilter === 'ALL' ? undefined : statusFilter,
       visibility: visibilityFilter === 'ALL' ? undefined : visibilityFilter,
       authorRole: authorRoleFilter === 'ALL' ? undefined : authorRoleFilter,
@@ -177,6 +269,7 @@ export function useAdminPostsController() {
   }, [
     page,
     debouncedSearch,
+    selectedHashtags,
     statusFilter,
     visibilityFilter,
     authorRoleFilter,
@@ -208,6 +301,26 @@ export function useAdminPostsController() {
     },
     { enabled: activeMainTab === 'ai-reviews' },
   );
+  const hashtagsQuery = useAdminHashtagsQuery(
+    {
+      page: hashtagPage,
+      limit: ADMIN_POSTS_PAGE_SIZE,
+      status: hashtagStatusFilter,
+      search: debouncedHashtagSearch.trim() || undefined,
+      featuredOnly: hashtagFeaturedOnly ? 'true' : undefined,
+      sort: hashtagSort,
+    },
+    { enabled: activeMainTab === 'hashtags' },
+  );
+  const hashtagPickerQuery = useAdminHashtagsQuery(
+    {
+      page: hashtagPickerPage,
+      limit: HASHTAG_PICKER_PAGE_SIZE,
+      search: debouncedHashtagPickerSearch.trim() || undefined,
+      sort: 'posts_desc',
+    },
+    { enabled: isHashtagFilterModalOpen },
+  );
 
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -233,6 +346,8 @@ export function useAdminPostsController() {
   const rejectAppealMutation = useRejectAdminPostAppealMutation();
   const approveAiReviewMutation = useApproveAdminPostModerationReviewMutation();
   const rejectAiReviewMutation = useRejectAdminPostModerationReviewMutation();
+  const moderateHashtagMutation = useModerateAdminHashtagMutation();
+  const featureHashtagMutation = useFeatureAdminHashtagMutation();
   const initiateAppealOutreachMutation = useInitiatePostAppealOutreachMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
   const createPostMutation = useCreatePostMutation({
@@ -296,6 +411,7 @@ export function useAdminPostsController() {
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
+    selectedHashtags.length > 0 ||
     statusFilter !== 'ALL' ||
     visibilityFilter !== 'ALL' ||
     authorRoleFilter !== 'ALL' ||
@@ -335,7 +451,150 @@ export function useAdminPostsController() {
     setAuthorRoleFilter('ALL');
     setMediaFilter('ALL');
     setPage(1);
+    if (searchParams.has('hashtag') || searchParams.has('hashtags')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('hashtag');
+          next.delete('hashtags');
+          return next;
+        },
+        { replace: true },
+      );
+    }
   };
+
+  const handleClearHashtagFilter = useCallback(() => {
+    setPage(1);
+    if (searchParams.has('hashtag') || searchParams.has('hashtags')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('hashtag');
+          next.delete('hashtags');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [searchParams, setSearchParams]);
+
+  const handleRemoveHashtagFilter = useCallback(
+    (tag: string) => {
+      const targetKey = tag.trim().replace(/^#+/, '').trim().toLowerCase();
+      const remaining = selectedHashtags.filter(
+        (item) => item.toLowerCase() !== targetKey,
+      );
+      setPage(1);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('hashtag');
+          if (remaining.length > 0) {
+            next.set('hashtags', remaining.join(','));
+          } else {
+            next.delete('hashtags');
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [selectedHashtags, setSearchParams],
+  );
+
+  const handleFilterByHashtag = useCallback(
+    (tag: string) => {
+      const cleaned = tag.trim().replace(/^#+/, '').trim();
+      if (!cleaned) return;
+      setPage(1);
+      setIsDetailModalOpen(false);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('tab');
+          next.delete('postId');
+          next.delete('hashtag');
+          next.set('hashtags', cleaned);
+          return next;
+        },
+        { replace: false },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const handleOpenHashtagFilterModal = useCallback(() => {
+    setDraftSelectedHashtags(selectedHashtags);
+    setHashtagPickerSearchQuery('');
+    setHashtagPickerPage(1);
+    setIsHashtagFilterModalOpen(true);
+  }, [selectedHashtags]);
+
+  const handleCloseHashtagFilterModal = useCallback(() => {
+    setIsHashtagFilterModalOpen(false);
+  }, []);
+
+  const handleHashtagPickerSearchChange = (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    setHashtagPickerSearchQuery(e.target.value);
+  };
+
+  const handleClearHashtagPickerSearch = () => {
+    setHashtagPickerSearchQuery('');
+  };
+
+  const handleHashtagPickerPageChange = (nextPage: number) => {
+    const totalPages = hashtagPickerQuery.data?.meta.totalPages ?? 1;
+    if (nextPage < 1 || nextPage > totalPages) return;
+    setHashtagPickerPage(nextPage);
+  };
+
+  const handleRetryHashtagPicker = () => {
+    void hashtagPickerQuery.refetch();
+  };
+
+  const handleToggleDraftHashtag = useCallback((tagName: string) => {
+    const cleaned = tagName.trim().replace(/^#+/, '').trim();
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+
+    setDraftSelectedHashtags((prev) => {
+      if (prev.some((item) => item.toLowerCase() === key)) {
+        return prev.filter((item) => item.toLowerCase() !== key);
+      }
+      if (prev.length >= MAX_FILTER_HASHTAGS) {
+        toast.error(
+          `Chỉ có thể chọn tối đa ${MAX_FILTER_HASHTAGS} hashtag cùng lúc.`,
+        );
+        return prev;
+      }
+      return [...prev, cleaned];
+    });
+  }, []);
+
+  const handleClearDraftHashtags = useCallback(() => {
+    setDraftSelectedHashtags([]);
+  }, []);
+
+  const handleApplyHashtagFilter = useCallback(() => {
+    setPage(1);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('hashtag');
+        if (draftSelectedHashtags.length > 0) {
+          next.set('hashtags', draftSelectedHashtags.join(','));
+        } else {
+          next.delete('hashtags');
+        }
+        return next;
+      },
+      { replace: false },
+    );
+    setIsHashtagFilterModalOpen(false);
+  }, [draftSelectedHashtags, setSearchParams]);
 
   const handleChangePage = (nextPage: number) => {
     const totalPages = postsQuery.data?.meta.totalPages ?? 1;
@@ -349,11 +608,141 @@ export function useAdminPostsController() {
         const next = new URLSearchParams(prev);
         if (tab === 'appeals') next.set('tab', 'appeals');
         else if (tab === 'ai-reviews') next.set('tab', 'ai-reviews');
+        else if (tab === 'hashtags') next.set('tab', 'hashtags');
         else next.delete('tab');
         return next;
       },
       { replace: false },
     );
+  };
+
+  // Hashtags Tab Handlers
+  const handleHashtagStatusFilterChange = (
+    status: AdminHashtagStatusFilter,
+  ) => {
+    setHashtagStatusFilter(status);
+  };
+
+  const handleHashtagSearchChange = (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    setHashtagSearchQuery(e.target.value);
+  };
+
+  const handleClearHashtagSearch = () => {
+    setHashtagSearchQuery('');
+  };
+
+  const handleToggleHashtagFeaturedOnly = () => {
+    setHashtagFeaturedOnly((prev) => !prev);
+  };
+
+  const handleHashtagSortChange = (sort: AdminHashtagSort) => {
+    setHashtagSort(sort);
+  };
+
+  const handleHashtagPageChange = (nextPage: number) => {
+    const totalPages = hashtagsQuery.data?.meta.totalPages ?? 1;
+    if (nextPage < 1 || nextPage > totalPages) return;
+    setHashtagPage(nextPage);
+  };
+
+  const handleRetryHashtags = () => {
+    void hashtagsQuery.refetch();
+  };
+
+  const handleOpenHashtagModerationModal = (item: AdminHashtagItem) => {
+    setModeratingHashtagTarget(item);
+    setHashtagModerationStatus(item.status);
+    setHashtagModerationReason(item.moderationReason ?? '');
+    setHashtagModerationError(null);
+  };
+
+  const handleCloseHashtagModerationModal = useCallback(() => {
+    if (moderateHashtagMutation.isPending) return;
+    setModeratingHashtagTarget(null);
+    setHashtagModerationReason('');
+    setHashtagModerationError(null);
+  }, [moderateHashtagMutation.isPending]);
+
+  const handleHashtagModerationStatusChange = (status: HashtagStatus) => {
+    setHashtagModerationStatus(status);
+    if (hashtagModerationError) setHashtagModerationError(null);
+  };
+
+  const handleHashtagModerationReasonChange = (
+    e: React.ChangeEvent<HTMLTextAreaElement>,
+  ) => {
+    setHashtagModerationReason(e.target.value);
+    if (hashtagModerationError) setHashtagModerationError(null);
+  };
+
+  const handleConfirmHashtagModeration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!moderatingHashtagTarget || moderateHashtagMutation.isPending) return;
+
+    const trimmedReason = hashtagModerationReason.trim();
+    const parsed = moderateHashtagSchema.safeParse({
+      status: hashtagModerationStatus,
+      reason: trimmedReason || undefined,
+    });
+
+    if (!parsed.success) {
+      setHashtagModerationError(
+        parsed.error.issues[0]?.message ??
+          'Thông tin kiểm duyệt hashtag chưa hợp lệ',
+      );
+      return;
+    }
+
+    try {
+      await moderateHashtagMutation.mutateAsync({
+        id: moderatingHashtagTarget.id,
+        status: parsed.data.status,
+        reason: parsed.data.reason,
+      });
+      const updatedName = moderatingHashtagTarget.name;
+      setModeratingHashtagTarget(null);
+      setHashtagModerationReason('');
+      setHashtagModerationError(null);
+      toast.success(
+        parsed.data.status === 'BLOCKED'
+          ? `Đã cấm sử dụng hashtag #${updatedName}.`
+          : parsed.data.status === 'MUTED'
+            ? `Đã ẩn hashtag #${updatedName} khỏi bảng xu hướng.`
+            : `Đã khôi phục hashtag #${updatedName} về trạng thái hoạt động.`,
+      );
+    } catch (err) {
+      setHashtagModerationError(
+        isApiError(err)
+          ? err.message
+          : 'Không thể cập nhật trạng thái hashtag lúc này.',
+      );
+    }
+  };
+
+  const handleToggleFeatureHashtag = async (item: AdminHashtagItem) => {
+    if (item.status !== 'ACTIVE' || featuringHashtagId === item.id) return;
+    setFeaturingHashtagId(item.id);
+    try {
+      await featureHashtagMutation.mutateAsync({
+        id: item.id,
+        isFeatured: !item.isFeatured,
+      });
+      toast.success(
+        item.isFeatured
+          ? `Đã bỏ ghim hashtag #${item.name}.`
+          : `Đã ghim hashtag #${item.name} lên chủ đề nổi bật.`,
+      );
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể thay đổi trạng thái ghim hashtag lúc này.',
+      );
+    } finally {
+      setFeaturingHashtagId(null);
+    }
   };
 
   const handleAiReviewStatusFilterChange = (
@@ -636,6 +1025,8 @@ export function useAdminPostsController() {
         await appealsQuery.refetch();
       } else if (activeMainTab === 'ai-reviews') {
         await aiReviewsQuery.refetch();
+      } else if (activeMainTab === 'hashtags') {
+        await hashtagsQuery.refetch();
       }
       if (detailPostId) {
         await detailQuery.refetch();
@@ -973,16 +1364,20 @@ export function useAdminPostsController() {
     resetComposerState,
   ]);
 
-  const handleComposerContentChange = (
-    e: React.ChangeEvent<HTMLTextAreaElement>,
-  ) => {
-    setComposerContent(e.target.value);
+  const handleComposerValueChange = (nextValue: string) => {
+    setComposerContent(nextValue);
     setAiPreviousContent(null);
     if (composerError) setComposerError(null);
     if (aiModerationBlock) {
       setAiModerationBlock(null);
       setAiModerationNote('');
     }
+  };
+
+  const handleComposerContentChange = (
+    e: React.ChangeEvent<HTMLTextAreaElement>,
+  ) => {
+    handleComposerValueChange(e.target.value);
   };
 
   const handlePickComposerMedia = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1318,6 +1713,51 @@ export function useAdminPostsController() {
     hasPrevPage: false,
   };
 
+  const adminHashtags = hashtagsQuery.data?.items ?? [];
+  const adminHashtagsPaginationMeta = hashtagsQuery.data?.meta ?? {
+    page: hashtagPage,
+    limit: ADMIN_POSTS_PAGE_SIZE,
+    totalItems: adminHashtags.length,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false,
+  };
+
+  const isStatsInitialLoading =
+    statsQuery.isLoading ||
+    (statsQuery.isFetching && (!statsQuery.data || statsQuery.isError));
+  const isStatsTransitioning =
+    statsQuery.isFetching && !isStatsInitialLoading;
+
+  const isPostsInitialLoading =
+    postsQuery.isLoading ||
+    (postsQuery.isFetching && (!postsQuery.data || postsQuery.isError));
+  const isPostsTransitioning =
+    postsQuery.isFetching && !isPostsInitialLoading;
+
+  const isHashtagsInitialLoading =
+    hashtagsQuery.isLoading ||
+    (hashtagsQuery.isFetching &&
+      (!hashtagsQuery.data || hashtagsQuery.isError));
+  const isHashtagsTransitioning =
+    hashtagsQuery.isFetching && !isHashtagsInitialLoading;
+
+  const hashtagPickerItems = hashtagPickerQuery.data?.items ?? [];
+  const hashtagPickerPaginationMeta = hashtagPickerQuery.data?.meta ?? {
+    page: hashtagPickerPage,
+    limit: HASHTAG_PICKER_PAGE_SIZE,
+    totalItems: hashtagPickerItems.length,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false,
+  };
+  const isHashtagPickerInitialLoading =
+    hashtagPickerQuery.isLoading ||
+    (hashtagPickerQuery.isFetching &&
+      (!hashtagPickerQuery.data || hashtagPickerQuery.isError));
+  const isHashtagPickerTransitioning =
+    hashtagPickerQuery.isFetching && !isHashtagPickerInitialLoading;
+
   return {
     // Main Tab
     activeMainTab,
@@ -1325,11 +1765,16 @@ export function useAdminPostsController() {
     // Statistics & List Data
     stats: statsQuery.data ?? null,
     isStatsLoading: statsQuery.isLoading,
+    isStatsFetching: statsQuery.isFetching,
+    isStatsInitialLoading,
+    isStatsTransitioning,
     isStatsError: statsQuery.isError,
     posts,
     paginationMeta,
     isPostsLoading: postsQuery.isLoading,
     isPostsFetching: postsQuery.isFetching,
+    isPostsInitialLoading,
+    isPostsTransitioning,
     isPostsError: postsQuery.isError,
     isManualRefreshing,
 
@@ -1375,14 +1820,45 @@ export function useAdminPostsController() {
     rejectAiReviewError,
     isRejectingAiReview: rejectAiReviewMutation.isPending,
 
+    // Hashtags Tab Data
+    adminHashtags,
+    adminHashtagsPaginationMeta,
+    isHashtagsLoading: hashtagsQuery.isLoading,
+    isHashtagsFetching: hashtagsQuery.isFetching,
+    isHashtagsInitialLoading,
+    isHashtagsTransitioning,
+    isHashtagsError: hashtagsQuery.isError,
+    hashtagStatusFilter,
+    hashtagSearchQuery,
+    hashtagFeaturedOnly,
+    hashtagSort,
+    moderatingHashtagTarget,
+    hashtagModerationStatus,
+    hashtagModerationReason,
+    hashtagModerationError,
+    isModeratingHashtag: moderateHashtagMutation.isPending,
+    featuringHashtagId,
+
     // Filters
     searchQuery,
     debouncedSearch,
+    selectedHashtags,
     statusFilter,
     visibilityFilter,
     authorRoleFilter,
     mediaFilter,
     hasActiveFilters,
+
+    // Hashtag Filter Modal
+    isHashtagFilterModalOpen,
+    hashtagPickerSearchQuery,
+    hashtagPickerItems,
+    hashtagPickerPaginationMeta,
+    isHashtagPickerFetching: hashtagPickerQuery.isFetching,
+    isHashtagPickerInitialLoading,
+    isHashtagPickerTransitioning,
+    isHashtagPickerError: hashtagPickerQuery.isError,
+    draftSelectedHashtags,
 
     // Detail Modal & Media Lightbox
     isDetailModalOpen,
@@ -1437,7 +1913,32 @@ export function useAdminPostsController() {
     handleSelectAuthorRoleFilter,
     handleSelectMediaFilter,
     handleResetFilters,
+    handleClearHashtagFilter,
+    handleRemoveHashtagFilter,
+    handleFilterByHashtag,
+    handleOpenHashtagFilterModal,
+    handleCloseHashtagFilterModal,
+    handleHashtagPickerSearchChange,
+    handleClearHashtagPickerSearch,
+    handleHashtagPickerPageChange,
+    handleRetryHashtagPicker,
+    handleToggleDraftHashtag,
+    handleClearDraftHashtags,
+    handleApplyHashtagFilter,
     handleChangePage,
+    handleHashtagStatusFilterChange,
+    handleHashtagSearchChange,
+    handleClearHashtagSearch,
+    handleToggleHashtagFeaturedOnly,
+    handleHashtagSortChange,
+    handleHashtagPageChange,
+    handleRetryHashtags,
+    handleOpenHashtagModerationModal,
+    handleCloseHashtagModerationModal,
+    handleHashtagModerationStatusChange,
+    handleHashtagModerationReasonChange,
+    handleConfirmHashtagModeration,
+    handleToggleFeatureHashtag,
     handleAppealStatusFilterChange,
     handleAppealSearchChange,
     handleClearAppealSearch,
@@ -1495,6 +1996,7 @@ export function useAdminPostsController() {
     handleOpenCreateModal,
     handleCloseCreateModal,
     handleComposerContentChange,
+    handleComposerValueChange,
     handlePickComposerMedia,
     handleRemoveComposerMedia,
     handleToggleAiPanel,

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore } from '@/core';
 import { useCreateDirectConversationMutation } from '@/features/conversations';
 import { useAcceptedFriendsQuery } from '@/features/friends';
+import type { TextMentionInput } from '@/features/hashtags';
 import {
   createCommentSchema,
   parseAiModerationBlockError,
@@ -193,6 +194,9 @@ export function useVideosController() {
 
   // Comment & modal states
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [commentMentionDrafts, setCommentMentionDrafts] = useState<
+    Record<string, TextMentionInput[]>
+  >({});
   const [commentMediaDrafts, setCommentMediaDrafts] = useState<
     Record<string, PostMediaItem | null>
   >({});
@@ -849,8 +853,15 @@ export function useVideosController() {
   };
 
   // Comment handlers
-  const handleCommentDraftChange = (postId: string, value: string) => {
+  const handleCommentDraftChange = (
+    postId: string,
+    value: string,
+    nextMentions?: TextMentionInput[],
+  ) => {
     setCommentDrafts((prev) => ({ ...prev, [postId]: value }));
+    if (nextMentions !== undefined) {
+      setCommentMentionDrafts((prev) => ({ ...prev, [postId]: nextMentions }));
+    }
     if (commentErrors[postId]) {
       setCommentErrors((prev) => {
         const next = { ...prev };
@@ -961,6 +972,7 @@ export function useVideosController() {
         content: validation.data.content,
         media: finalMedia,
         parentId: replyTarget?.rootCommentId ?? null,
+        mentions: commentMentionDrafts[postId] ?? [],
       });
 
       if (mediaDraft?.url.startsWith('blob:')) {
@@ -970,6 +982,7 @@ export function useVideosController() {
         commentPendingFilesRef.current.delete(mediaDraft.id);
       }
       setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+      setCommentMentionDrafts((prev) => ({ ...prev, [postId]: [] }));
       setCommentMediaDrafts((prev) => ({ ...prev, [postId]: null }));
       setReplyingComments((prev) => ({ ...prev, [postId]: null }));
       setMobileCommentsOpenMap((prev) => ({ ...prev, [postId]: true }));
@@ -1104,6 +1117,7 @@ export function useVideosController() {
     isSharingPost: sharePostMutation.isPending,
     scrollContainerRef,
     commentDrafts,
+    commentMentionDrafts,
     commentMediaDrafts,
     commentErrors,
     replyingComments,
