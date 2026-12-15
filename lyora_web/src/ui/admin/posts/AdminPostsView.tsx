@@ -17,6 +17,8 @@ import { AdminAiModerationQueueTab } from './AdminAiModerationQueueTab';
 import { AdminAiReviewRejectModal } from './AdminAiReviewRejectModal';
 import { AdminAppealEvidenceModal } from './AdminAppealEvidenceModal';
 import { AdminCreatePostModal } from './AdminCreatePostModal';
+import { AdminHashtagModerationModal } from './AdminHashtagModerationModal';
+import { AdminHashtagsTab } from './AdminHashtagsTab';
 import { AdminMediaLightboxModal } from './AdminMediaLightboxModal';
 import { AdminModerationModal } from './AdminModerationModal';
 import { AdminPostAppealHistoryModal } from './AdminPostAppealHistoryModal';
@@ -244,7 +246,7 @@ export const AdminPostsView: React.FC = () => {
       <div
         role="tablist"
         aria-label="Chế độ quản lý bài viết"
-        className="inline-flex items-center rounded-xl border border-border bg-card p-1 gap-1"
+        className="inline-flex flex-wrap items-center rounded-xl border border-border bg-card p-1 gap-1"
       >
         <button
           type="button"
@@ -297,12 +299,28 @@ export const AdminPostsView: React.FC = () => {
             </span>
           )}
         </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={controller.activeMainTab === 'hashtags'}
+          onClick={() => controller.handleSelectMainTab('hashtags')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+            controller.activeMainTab === 'hashtags'
+              ? 'bg-secondary text-primary-active border border-secondary-strong'
+              : 'text-muted hover:text-foreground'
+          }`}
+        >
+          <span>Quản lý Hashtag</span>
+        </button>
       </div>
 
       {controller.activeMainTab === 'appeals' ? (
         <AdminPostAppealsTab controller={controller} />
       ) : controller.activeMainTab === 'ai-reviews' ? (
         <AdminAiModerationQueueTab controller={controller} />
+      ) : controller.activeMainTab === 'hashtags' ? (
+        <AdminHashtagsTab controller={controller} />
       ) : (
         <>
           {/* Main List Card (Filters + Adaptive Table) */}
@@ -433,7 +451,23 @@ export const AdminPostsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Search Input & Live Sync Indicator */}
+          {/* Search Input & Active Hashtag Chip */}
+          {controller.hashtagFilter && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-secondary-strong bg-secondary px-3 py-1 text-xs font-medium text-primary-active">
+                <span>Đang lọc theo hashtag: #{controller.hashtagFilter}</span>
+                <button
+                  type="button"
+                  onClick={controller.handleClearHashtagFilter}
+                  aria-label="Xóa bộ lọc hashtag"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-card/80 cursor-pointer"
+                >
+                  <CloseIcon className="w-3 h-3" />
+                </button>
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center gap-3">
             <div className="relative flex-1">
               <SearchIcon className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -496,6 +530,7 @@ export const AdminPostsView: React.FC = () => {
       <AdminPostDetailModal controller={controller} />
       <AdminMediaLightboxModal controller={controller} />
       <AdminModerationModal controller={controller} />
+      <AdminHashtagModerationModal controller={controller} />
       <AdminCreatePostModal controller={controller} />
       <AdminAppealEvidenceModal
         appeal={controller.evidenceModalTarget}

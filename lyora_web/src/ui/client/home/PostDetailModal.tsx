@@ -16,6 +16,7 @@ import {
   PostMediaGallery,
   PostVisibilityBadge,
 } from './PostCard';
+import { SocialRichText } from '@/ui/shared/SocialRichText';
 import { CloseIcon } from './ClientIcons';
 import { SharedPostEmbedCard } from './SharedPostEmbedCard';
 
@@ -151,7 +152,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
           {post.content && (
             <div className="px-4 py-3 sm:px-5">
               <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground">
-                {post.content}
+                <SocialRichText content={post.content} mentions={post.mentions} />
               </p>
             </div>
           )}

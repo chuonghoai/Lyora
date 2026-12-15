@@ -10,6 +10,7 @@ import {
 import type { AdminPostsController } from './admin-posts.controller';
 import { AdminDialog } from './AdminDialog';
 import { PostAiModerationAlert } from '../../shared/PostAiModerationAlert';
+import { SocialAutocompleteTextarea } from '../../shared/SocialAutocompleteTextarea';
 
 export interface AdminCreatePostModalProps {
   controller: AdminPostsController;
@@ -77,16 +78,18 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
                 5.000
               </span>
             </div>
-            <textarea
+            <SocialAutocompleteTextarea
               id="admin-post-content-input"
               autoFocus
               maxLength={5000}
+              enableHashtag
+              enableMention={false}
               value={controller.composerContent}
-              onChange={controller.handleComposerContentChange}
+              onValueChange={(val) => controller.handleComposerValueChange(val)}
               disabled={
                 controller.isPublishingPost || controller.isSubmittingAiReview
               }
-              placeholder="Nhập nội dung thông báo chính thức hoặc chia sẻ gửi tới cộng đồng Lyora..."
+              placeholder="Nhập nội dung thông báo chính thức hoặc chia sẻ gửi tới cộng đồng Lyora... (hỗ trợ #hashtag)"
               className="lyora-auto-textarea rounded-xl border border-border bg-card p-3.5 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
             {controller.composerError && (

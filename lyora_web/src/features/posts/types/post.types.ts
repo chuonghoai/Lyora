@@ -1,4 +1,8 @@
 import type { MediaViolationInfo, PaginationMeta } from '@/core';
+import type {
+  TextMentionInput,
+  TextMentionItem,
+} from '@/features/hashtags/types/hashtag.types';
 
 export type PostVisibility = 'PUBLIC' | 'FRIENDS' | 'PRIVATE';
 
@@ -34,6 +38,7 @@ export interface PostComment {
   parentId?: string | null;
   author: PostAuthor;
   content: string;
+  mentions?: TextMentionItem[];
   media?: PostMediaItem | null;
   reactionCount?: number;
   reactionBreakdown?: ReactionBreakdown;
@@ -50,6 +55,8 @@ export interface SharedPostPreview {
   isUnavailable: boolean;
   author?: PostAuthor;
   content?: string;
+  hashtags?: string[];
+  mentions?: TextMentionItem[];
   visibility?: PostVisibility;
   media?: PostMediaItem[];
   moderationStatus?: PostModerationStatus;
@@ -84,6 +91,8 @@ export interface Post {
   media: PostMediaItem[];
   taggedUserIds?: string[];
   taggedUsers?: PostTaggedUser[];
+  hashtags?: string[];
+  mentions?: TextMentionItem[];
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreview | null;
   moderationStatus?: PostModerationStatus;
@@ -127,12 +136,13 @@ export type PostsFeedFilter = 'all' | 'mine' | 'friends' | 'saved';
  * `recommended`: bảng tin đề xuất — backend chỉ áp dụng cho filter all/friends
  * không kèm search/authorId/visibility/mediaType, còn lại tự về `latest`.
  */
-export type PostsSortMode = 'latest' | 'recommended';
+export type PostsSortMode = 'latest' | 'recommended' | 'popular';
 
 export interface PostsQueryParams {
   page?: number;
   limit?: number;
   search?: string;
+  hashtag?: string;
   filter?: PostsFeedFilter;
   authorId?: string;
   visibility?: PostVisibility;
@@ -150,6 +160,7 @@ export interface CreatePostPayload {
   visibility: PostVisibility;
   media?: PostMediaItem[];
   taggedUserIds?: string[];
+  mentions?: TextMentionInput[];
 }
 
 export interface UpdatePostPayload {
@@ -158,6 +169,7 @@ export interface UpdatePostPayload {
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds?: string[];
+  mentions?: TextMentionInput[];
   isSharedPost?: boolean;
 }
 
@@ -180,6 +192,7 @@ export interface CreateCommentPayload {
   content: string;
   media?: PostMediaItem | null;
   parentId?: string | null;
+  mentions?: TextMentionInput[];
 }
 
 export interface PostReactionUser {
@@ -303,6 +316,7 @@ export interface AdminPostComment {
   id: string;
   author: AdminPostAuthor;
   content: string;
+  mentions?: TextMentionItem[];
   media: PostMediaItem | null;
   createdAt: string;
 }
@@ -311,6 +325,8 @@ export interface AdminPostItem {
   id: string;
   author: AdminPostAuthor;
   content: string;
+  hashtags?: string[];
+  mentions?: TextMentionItem[];
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds: string[];
@@ -337,6 +353,7 @@ export interface AdminPostsQueryParams {
   page?: number;
   limit?: number;
   search?: string;
+  hashtag?: string;
   status?: AdminPostStatusFilter;
   visibility?: PostVisibility;
   authorRole?: AdminPostAuthorRole;

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppImage, formatDateTime, formatRelativeTime } from '@/core';
 import type { PostMediaItem, SharedPostPreview } from '@/features/posts';
+import { SocialRichText } from '@/ui/shared/SocialRichText';
 import { LockIcon } from './ClientIcons';
 import {
   PostAudioPlayer,
@@ -243,7 +244,10 @@ export const SharedPostEmbedCard: React.FC<SharedPostEmbedCardProps> = ({
             }
           >
             <p className="whitespace-pre-line text-xs sm:text-sm leading-relaxed text-foreground break-words">
-              {displayContent}
+              <SocialRichText
+                content={displayContent}
+                mentions={sharedPost.mentions}
+              />
             </p>
           </div>
         )}

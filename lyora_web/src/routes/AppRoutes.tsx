@@ -29,6 +29,9 @@ const FriendsView = lazy(
 const SearchResultsView = lazy(
   () => import('@/ui/client/search/SearchResultsView'),
 );
+const HashtagFeedView = lazy(
+  () => import('@/ui/client/hashtag/HashtagFeedView'),
+);
 const AdminDashboardView = lazy(
   () => import('@/ui/admin/dashboard/DashboardView'),
 );
@@ -164,6 +167,14 @@ export const router = createBrowserRouter([
           {
             path: 'search',
             element: <Suspense fallback={<PageLoader />}><SearchResultsView /></Suspense>,
+          },
+          {
+            path: 'hashtag/:tag',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <HashtagFeedView />
+              </Suspense>
+            ),
           },
           {
             path: 'post/:postId',

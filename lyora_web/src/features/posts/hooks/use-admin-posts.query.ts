@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { hashtagKeys } from '@/features/hashtags/hooks/hashtag.keys';
 import { postService } from '../services/post.service';
 import type {
   AdminPostAppealItem,
@@ -37,6 +38,7 @@ export function useAdminPostsQuery(params: AdminPostsQueryParams = {}) {
     page: params.page ?? 1,
     limit: params.limit ?? 10,
     search: params.search?.trim() || undefined,
+    hashtag: params.hashtag?.trim() || undefined,
     status: params.status && params.status !== 'ALL' ? params.status : undefined,
     visibility: params.visibility,
     authorRole: params.authorRole,
@@ -75,6 +77,7 @@ export function useHideAdminPostMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
       void queryClient.invalidateQueries({
         queryKey: postKeys.detail(updatedDetail.id),
       });
@@ -96,6 +99,7 @@ export function useRestoreAdminPostMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
       void queryClient.invalidateQueries({
         queryKey: postKeys.detail(updatedDetail.id),
       });
@@ -156,6 +160,7 @@ export function useRemoveAdminPostMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
     },
   });
 }
@@ -295,6 +300,7 @@ export function useApproveAdminPostModerationReviewMutation() {
       void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: hashtagKeys.all });
       void queryClient.invalidateQueries({
         queryKey: postKeys.detail(res.publishedPostId),
       });

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppImage, formatDateTime, formatRelativeTime } from '@/core';
 import type { PostComment } from '@/features/posts';
+import { SocialRichText } from '../../shared/SocialRichText';
 
 export interface AdminPostCommentsSectionProps {
   postId: string;
@@ -81,7 +82,11 @@ export const AdminCommentBubbleItem: React.FC<{
 
           {comment.content && (
             <p className="mt-0.5 text-xs sm:text-sm text-foreground break-words whitespace-pre-line">
-              {comment.content}
+              <SocialRichText
+                content={comment.content}
+                mentions={comment.mentions}
+                mode="admin"
+              />
             </p>
           )}
 

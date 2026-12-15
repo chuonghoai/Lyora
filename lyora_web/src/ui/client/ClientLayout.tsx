@@ -146,8 +146,45 @@ export const ClientLayout: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      {controller.friendSuggestions.length > 0 && (
+                      {controller.hashtagSuggestions.length > 0 && (
                         <div className="pb-2">
+                          <p className="px-2 py-2 text-xs font-semibold text-muted">
+                            Chủ đề (Hashtag)
+                          </p>
+                          {controller.hashtagSuggestions.map((tag) => (
+                            <button
+                              key={tag.id}
+                              type="button"
+                              onClick={() =>
+                                controller.handleSelectSearchHashtag(tag.name)
+                              }
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-background cursor-pointer"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate text-sm font-semibold text-primary">
+                                  #{tag.name}
+                                </span>
+                                {tag.isFeatured && (
+                                  <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-primary-active">
+                                    Nổi bật
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 text-xs text-muted tabular-nums">
+                                {tag.postsCount.toLocaleString("vi-VN")} bài viết
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {controller.friendSuggestions.length > 0 && (
+                        <div
+                          className={
+                            controller.hashtagSuggestions.length > 0
+                              ? "border-t border-border pb-2 pt-2"
+                              : "pb-2"
+                          }
+                        >
                           <p className="px-2 py-2 text-xs font-semibold text-muted">
                             Bạn bè
                           </p>
@@ -234,6 +271,7 @@ export const ClientLayout: React.FC = () => {
                           className="border-none py-3"
                         />
                       ) : (
+                        controller.hashtagSuggestions.length === 0 &&
                         controller.friendSuggestions.length === 0 &&
                         controller.otherSuggestions.length === 0 && (
                           <p className="px-2 py-4 text-sm text-muted">

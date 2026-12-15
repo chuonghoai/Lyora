@@ -14,6 +14,9 @@ import {
   ViolationDetailModal,
   type ViolationModalTarget,
 } from '@/ui/shared/ViolationIndicators';
+import { SocialAutocompleteTextarea } from '@/ui/shared/SocialAutocompleteTextarea';
+import { SocialRichText } from '@/ui/shared/SocialRichText';
+import { truncateSocialTextSafely } from '@/ui/shared/socialTextParser';
 import {
   getReactionMeta,
   getTopReactions,
@@ -639,6 +642,7 @@ export const PostCommentForm: React.FC<{
   controller,
 }) => {
   const commentDraft = controller.commentDrafts[postId] ?? '';
+  const commentMentions = controller.commentMentionDrafts[postId] ?? [];
   const commentMedia = controller.commentMediaDrafts[postId] ?? null;
   const commentError = controller.commentErrors[postId];
   const replyingTarget = controller.replyingComments[postId] ?? null;
@@ -709,15 +713,27 @@ export const PostCommentForm: React.FC<{
               : 'border-border focus-within:border-primary focus-within:ring-primary/40'
           }`}
         >
-          <input
+          <SocialAutocompleteTextarea
             id={`comment-input-${inputSuffix}-${postId}`}
-            type="text"
+            rows={1}
             value={commentDraft}
-            onChange={(e) => controller.handleCommentDraftChange(postId, e.target.value)}
+            mentions={commentMentions}
+            onValueChange={(nextValue, nextMentions) =>
+              controller.handleCommentDraftChange(postId, nextValue, nextMentions)
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+            enableHashtag
+            enableMention
+            popoverPlacement={inputSuffix === 'modal' ? 'top' : 'bottom'}
             placeholder={placeholder}
             aria-label="Viết bình luận"
             aria-invalid={commentError ? 'true' : 'false'}
-            className="flex-1 min-w-0 bg-transparent py-1 text-xs sm:text-sm text-foreground placeholder:text-muted focus:outline-none"
+            className="w-full resize-none bg-transparent py-1 text-xs sm:text-sm leading-5 text-foreground placeholder:text-muted focus:outline-none max-h-24 overflow-y-auto"
           />
 
           {/* 2 nút chèn Ảnh & Video ngắn */}
@@ -852,8 +868,11 @@ const PostCommentItemRow: React.FC<{
           {comment.author.fullName}
         </button>
         {comment.content && (
-          <p className="text-xs sm:text-sm text-foreground break-words mt-0.5">
-            {comment.content}
+          <p className="text-xs sm:text-sm text-foreground break-words mt-0.5 whitespace-pre-line">
+            <SocialRichText
+              content={comment.content}
+              mentions={comment.mentions}
+            />
           </p>
         )}
         {comment.media && (
@@ -1003,10 +1022,14 @@ export const PostCard: React.FC<PostCardProps> = ({
   );
 
   const isLongText = post.content.length > CONTENT_COLLAPSE_THRESHOLD;
-  const visibleContent =
+  const visibleContentState =
     isLongText && !isContentExpanded
-      ? `${post.content.slice(0, CONTENT_COLLAPSE_THRESHOLD).trimEnd()}...`
-      : post.content;
+      ? truncateSocialTextSafely(
+          post.content,
+          post.mentions,
+          CONTENT_COLLAPSE_THRESHOLD,
+        )
+      : { text: post.content, mentions: post.mentions ?? [], truncated: false };
 
   const isCommentsExpanded = Boolean(controller.expandedCommentsMap[post.id]);
   const visibleComments = (() => {
@@ -1375,7 +1398,10 @@ export const PostCard: React.FC<PostCardProps> = ({
             className="cursor-pointer rounded-xl -mx-1 px-1 py-0.5 hover:bg-background/50 transition-colors"
           >
             <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground">
-              {visibleContent}
+              <SocialRichText
+                content={visibleContentState.text}
+                mentions={visibleContentState.mentions}
+              />
             </p>
           </div>
 

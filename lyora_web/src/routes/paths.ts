@@ -6,6 +6,7 @@ export const ROUTES = {
     FRIENDS: '/friends',
     MESSAGES: '/messages',
     SUPPORT: '/support',
+    HASHTAG_DETAIL: '/hashtag/:tag',
     POST_DETAIL: '/post/:postId',
     PROFILE: '/me',
     PROFILE_DETAIL: '/:userId',
@@ -50,6 +51,11 @@ export function getClientPostDetailPath(postId: string): string {
   return `/post/${encodeURIComponent(postId.trim())}`;
 }
 
+export function getClientHashtagPath(tag: string): string {
+  const clean = tag.replace(/^#+/, '').trim();
+  return `/hashtag/${encodeURIComponent(clean)}`;
+}
+
 const RESERVED_TOP_LEVEL_PATHS = new Set<string>([
   ROUTES.CLIENT.ROOT,
   ROUTES.CLIENT.VIDEOS,
@@ -67,6 +73,8 @@ export function isClientProfilePathname(pathname: string): boolean {
   if (
     RESERVED_TOP_LEVEL_PATHS.has(pathname) ||
     pathname.startsWith(`${ROUTES.ADMIN.ROOT}/`) ||
+    pathname === '/hashtag' ||
+    pathname.startsWith('/hashtag/') ||
     pathname === '/post' ||
     pathname.startsWith('/post/') ||
     pathname === '/posts' ||

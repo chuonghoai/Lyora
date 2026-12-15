@@ -12,7 +12,8 @@ import {
 } from '@/core';
 import type { FriendDiscoveryItem } from '@/features/friends';
 import type { Post, PostMediaItem } from '@/features/posts';
-import { getClientPostDetailPath, getClientProfilePath } from '@/routes/paths';
+import { getClientHashtagPath, getClientPostDetailPath, getClientProfilePath } from '@/routes/paths';
+import { SocialRichText } from '@/ui/shared/SocialRichText';
 import {
   CheckIcon,
   ClockIcon,
@@ -33,6 +34,7 @@ const tabs: Array<{ id: SearchResultTab; label: string }> = [
   { id: 'all', label: 'Tất cả' },
   { id: 'people', label: 'Mọi người' },
   { id: 'posts', label: 'Bài viết' },
+  { id: 'hashtags', label: 'Hashtag' },
   { id: 'pages', label: 'Trang' },
 ];
 
@@ -190,7 +192,7 @@ function PostResultCard({
 
       {post.content && (
         <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
-          {post.content}
+          <SocialRichText content={post.content} mentions={post.mentions} />
         </p>
       )}
 
@@ -210,7 +212,11 @@ export default function SearchResultsView(): React.ReactElement {
     index: number;
   } | null>(null);
 
-  const showPeople = controller.activeTab === 'all' || controller.activeTab === 'people';
+  const showPeople =
+    !controller.isHashtagSearch &&
+    (controller.activeTab === 'all' || controller.activeTab === 'people');
+  const showHashtags =
+    controller.activeTab === 'all' || controller.activeTab === 'hashtags';
   const showPosts = controller.activeTab === 'all' || controller.activeTab === 'posts';
 
   if (controller.query.length < 2) {
@@ -233,8 +239,30 @@ export default function SearchResultsView(): React.ReactElement {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <header className="rounded-2xl border border-border bg-card p-5 sm:p-6">
-        <p className="text-sm text-muted">Kết quả tìm kiếm cho</p>
-        <h1 className="mt-1 text-2xl font-bold text-foreground">{controller.query}</h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm text-muted">
+              {controller.isHashtagSearch
+                ? 'Tìm bài viết theo hashtag'
+                : 'Kết quả tìm kiếm cho'}
+            </p>
+            <h1 className="mt-1 text-2xl font-bold text-foreground">
+              {controller.query}
+            </h1>
+          </div>
+          {controller.isHashtagSearch && controller.strippedHashtagQuery && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                controller.handleOpenHashtagPage(controller.strippedHashtagQuery)
+              }
+              className="h-9 px-3 text-xs"
+            >
+              Mở trang chủ đề #{controller.strippedHashtagQuery}
+            </Button>
+          )}
+        </div>
         <nav aria-label="Loại kết quả" className="mt-5 flex gap-2 overflow-x-auto">
           {tabs.map((tab) => (
             <button
@@ -263,6 +291,57 @@ export default function SearchResultsView(): React.ReactElement {
         </section>
       ) : (
         <>
+          {showHashtags && (
+            <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
+              <h2 className="text-lg font-semibold text-foreground">Hashtag</h2>
+              {controller.isLoadingHashtags ? (
+                <LoadingState
+                  variant="skeleton-list"
+                  count={2}
+                  label="Đang tìm kiếm hashtag..."
+                />
+              ) : controller.isHashtagsError ? (
+                <ErrorState
+                  compact
+                  title="Không thể tìm kiếm hashtag"
+                  description="Kết nối đến máy chủ bị gián đoạn. Vui lòng thử lại."
+                  onRetry={controller.handleRetryHashtags}
+                />
+              ) : controller.hashtags.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={<SearchIcon className="h-5 w-5" />}
+                  title="Không tìm thấy hashtag phù hợp"
+                  description={`Không có chủ đề nào khớp với "${controller.query}".`}
+                />
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {controller.hashtags.map((tag) => (
+                    <Link
+                      key={tag.id}
+                      to={getClientHashtagPath(tag.name)}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/40 p-3 hover:border-secondary-strong hover:bg-background transition-colors"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-primary">
+                          #{tag.name}
+                        </span>
+                        {tag.isFeatured && (
+                          <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-primary-active">
+                            Nổi bật
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted tabular-nums">
+                        {tag.postsCount.toLocaleString('vi-VN')} bài viết
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           {showPeople && (
             <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
               <h2 className="text-lg font-semibold text-foreground">Mọi người</h2>

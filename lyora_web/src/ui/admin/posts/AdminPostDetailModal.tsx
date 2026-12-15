@@ -15,6 +15,7 @@ import {
 } from '../components/AdminSharedPostCard';
 import type { AdminPostsController } from './admin-posts.controller';
 import { AdminDialog } from './AdminDialog';
+import { SocialRichText } from '../../shared/SocialRichText';
 
 export interface AdminPostDetailModalProps {
   controller: AdminPostsController;
@@ -179,7 +180,12 @@ export const AdminPostDetailModal: React.FC<AdminPostDetailModalProps> = ({
                   <div className="rounded-xl border border-border bg-background/50 p-4 space-y-3">
                     {hasText ? (
                       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
-                        {post.content}
+                        <SocialRichText
+                          content={post.content}
+                          mentions={post.mentions}
+                          mode="admin"
+                          onHashtagClick={controller.handleFilterByHashtag}
+                        />
                       </p>
                     ) : !effectiveSharedPost ? (
                       <p className="text-sm italic text-muted">
@@ -280,6 +286,7 @@ export const AdminPostDetailModal: React.FC<AdminPostDetailModalProps> = ({
                           controller.handleOpenDetail(origId)
                         }
                         onOpenLightbox={controller.handleOpenLightbox}
+                        onHashtagClick={controller.handleFilterByHashtag}
                       />
                     )}
                   </div>
@@ -345,7 +352,14 @@ export const AdminPostDetailModal: React.FC<AdminPostDetailModalProps> = ({
                               </div>
                               {cmt.content.trim() && (
                                 <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">
-                                  {cmt.content}
+                                  <SocialRichText
+                                    content={cmt.content}
+                                    mentions={cmt.mentions}
+                                    mode="admin"
+                                    onHashtagClick={
+                                      controller.handleFilterByHashtag
+                                    }
+                                  />
                                 </p>
                               )}
                               {cmt.media && (

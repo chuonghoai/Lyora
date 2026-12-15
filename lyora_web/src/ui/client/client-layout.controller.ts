@@ -7,8 +7,10 @@ import {
   toast,
   useAuthStore,
   useClickOutside,
+  useDebounce,
   webSocketService,
 } from "@/core";
+import { useHashtagSuggestionsQuery } from "@/features/hashtags";
 import { useLogoutMutation, useRefreshSessionMutation } from "@/features/auth";
 import {
   useAcceptedFriendsQuery,
@@ -31,6 +33,7 @@ import { notificationsKeys } from "@/features/notifications/hooks/notifications.
 import { postKeys, type PostsFeedFilter } from "@/features/posts";
 import { supportKeys } from "@/features/support";
 import {
+  getClientHashtagPath,
   getClientProfilePath,
   isClientProfilePathname,
   ROUTES,
@@ -204,6 +207,20 @@ export function useClientLayoutController() {
 
   const acceptedFriendsQuery = useAcceptedFriendsQuery();
   const discoveryQuery = useFriendSearchQuery(searchQuery);
+  const debouncedHeaderHashtagQuery = useDebounce(
+    searchQuery.trim().replace(/^#+/, ""),
+    220,
+  );
+  const hashtagSuggestionsQuery = useHashtagSuggestionsQuery(
+    debouncedHeaderHashtagQuery,
+    5,
+    {
+      enabled:
+        isSearchOpen &&
+        searchQuery.trim().length >= 2 &&
+        debouncedHeaderHashtagQuery.length >= 1,
+    },
+  );
   const { unreadSummary } = useGlobalMessageUnreadRealtime();
   const receivedRequestsQuery = useReceivedFriendRequestsQuery();
   const acceptFriendRequestMutation = useAcceptFriendRequestMutation();
@@ -530,6 +547,11 @@ export function useClientLayoutController() {
     setIsSearchOpen(false);
     navigate(getClientProfilePath(userId, user?.id));
   };
+  const handleSelectSearchHashtag = (tagName: string) => {
+    saveRecentSearch(`#${tagName}`);
+    setIsSearchOpen(false);
+    navigate(getClientHashtagPath(tagName));
+  };
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const friendSuggestions = (acceptedFriendsQuery.data ?? [])
@@ -825,7 +847,9 @@ export function useClientLayoutController() {
     recentSearches,
     friendSuggestions,
     otherSuggestions,
-    isSearchingSuggestions: discoveryQuery.isFetching,
+    hashtagSuggestions: hashtagSuggestionsQuery.data ?? [],
+    isSearchingSuggestions:
+      discoveryQuery.isFetching || hashtagSuggestionsQuery.isFetching,
     isSearchSuggestionsError: discoveryQuery.isError,
     activeTab,
     isMessagesRoute,
@@ -859,6 +883,7 @@ export function useClientLayoutController() {
     handleSelectRecentSearch,
     handleRemoveRecentSearch,
     handleSelectSearchUser,
+    handleSelectSearchHashtag,
     handleRetrySearchSuggestions,
     handleSelectTab,
     handleOpenComposer,

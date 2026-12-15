@@ -1,4 +1,5 @@
 import type { PaginationMeta } from '@/core';
+import type { TextMentionInput } from '@/features/hashtags/types/hashtag.types';
 import {
   flagPostViolationSchema,
   hidePostModerationSchema,
@@ -99,6 +100,7 @@ export interface IPostService {
     content: string,
     media?: PostMediaItem | null,
     parentId?: string | null,
+    mentions?: TextMentionInput[],
   ): Promise<PostComment>;
   getAdminPostStatistics(): Promise<AdminPostStatistics>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<PaginatedAdminPostsResult>;
@@ -234,6 +236,7 @@ export class PostService implements IPostService {
       visibility: parsed.data.visibility,
       media: parsed.data.media,
       taggedUserIds: payload.taggedUserIds ?? [],
+      ...(payload.mentions !== undefined ? { mentions: payload.mentions } : {}),
     });
     return response.data;
   }
@@ -406,13 +409,18 @@ export class PostService implements IPostService {
     content: string,
     media?: PostMediaItem | null,
     parentId?: string | null,
+    mentions?: TextMentionInput[],
   ): Promise<PostComment> {
-    const response = await this.repository.addComment(
-      postId,
-      content,
-      media,
-      parentId,
-    );
+    const response =
+      mentions !== undefined
+        ? await this.repository.addComment(
+            postId,
+            content,
+            media,
+            parentId,
+            mentions,
+          )
+        : await this.repository.addComment(postId, content, media, parentId);
     return response.data;
   }
 
@@ -430,6 +438,7 @@ export class PostService implements IPostService {
       page,
       limit,
       ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+      ...(params.hashtag?.trim() ? { hashtag: params.hashtag.trim() } : {}),
       ...(params.status && params.status !== 'ALL'
         ? { status: params.status }
         : {}),

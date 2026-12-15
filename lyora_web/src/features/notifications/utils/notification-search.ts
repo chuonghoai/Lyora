@@ -86,6 +86,14 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Chia sẻ bài viết",
     searchKeywords: "chia se bai viet post shared share",
   },
+  POST_MENTIONED: {
+    labelVi: "Nhắc đến trong bài viết",
+    searchKeywords: "nhac den tag mention bai viet post mentioned",
+  },
+  COMMENT_MENTIONED: {
+    labelVi: "Nhắc đến trong bình luận",
+    searchKeywords: "nhac den tag mention binh luan comment mentioned",
+  },
   SYSTEM_ANNOUNCEMENT: {
     labelVi: "Thông báo hệ thống",
     searchKeywords: "thong bao he thong co dinh system announcement notice",
@@ -134,6 +142,8 @@ const POST_AND_COMMENT_TYPES = new Set<NotificationKind>([
   "COMMENT_REPLIED",
   "COMMENT_REACTED",
   "POST_SHARED",
+  "POST_MENTIONED",
+  "COMMENT_MENTIONED",
 ]);
 
 const SUPPORT_TYPES = new Set<NotificationKind>([

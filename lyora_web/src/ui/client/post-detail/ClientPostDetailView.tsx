@@ -43,6 +43,8 @@ import { PostReactionsModal } from '../home/PostReactionsModal';
 import { PostSharesModal } from '../home/PostSharesModal';
 import { SharePostModal } from '../home/SharePostModal';
 import { SharedPostEmbedCard } from '../home/SharedPostEmbedCard';
+import { SocialAutocompleteTextarea } from '@/ui/shared/SocialAutocompleteTextarea';
+import { SocialRichText } from '@/ui/shared/SocialRichText';
 import { PostAppealModal } from '../profile/PostAppealModal';
 import {
   AvatarViolationButton,
@@ -139,7 +141,10 @@ const CommentNode: React.FC<{
 
         {comment.content && (
           <p className="mt-0.5 text-xs sm:text-sm text-foreground break-words whitespace-pre-line">
-            {comment.content}
+            <SocialRichText
+              content={comment.content}
+              mentions={comment.mentions}
+            />
           </p>
         )}
 
@@ -648,7 +653,7 @@ export const ClientPostDetailView: React.FC = () => {
         {post.content && (
           <div className="px-4 py-4 sm:px-6">
             <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground">
-              {post.content}
+              <SocialRichText content={post.content} mentions={post.mentions} />
             </p>
           </div>
         )}
@@ -874,16 +879,25 @@ export const ClientPostDetailView: React.FC = () => {
                     : 'border-border focus-within:border-primary focus-within:ring-primary/40'
                 }`}
               >
-                <input
+                <SocialAutocompleteTextarea
                   id="client-post-detail-comment-input"
-                  type="text"
+                  rows={1}
                   value={controller.commentDraft}
-                  onChange={(e) =>
-                    controller.handleCommentDraftChange(e.target.value)
+                  mentions={controller.commentMentions}
+                  onValueChange={(nextValue, nextMentions) =>
+                    controller.handleCommentDraftChange(nextValue, nextMentions)
                   }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  enableHashtag
+                  enableMention
                   placeholder="Viết bình luận..."
                   aria-label="Viết bình luận"
-                  className="flex-1 min-w-0 bg-transparent py-1 text-xs sm:text-sm text-foreground placeholder:text-muted focus:outline-none"
+                  className="w-full resize-none bg-transparent py-1 text-xs sm:text-sm leading-5 text-foreground placeholder:text-muted focus:outline-none max-h-24 overflow-y-auto"
                 />
 
                 <label

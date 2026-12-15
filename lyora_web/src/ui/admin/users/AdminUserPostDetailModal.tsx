@@ -21,6 +21,7 @@ import {
   resolveEffectiveSharedPost,
 } from '../components/AdminSharedPostCard';
 import { PostViolationBadge } from '@/ui/shared/ViolationIndicators';
+import { SocialRichText } from '../../shared/SocialRichText';
 import { AdminCommentBubbleItem } from './AdminPostCommentsSection';
 import { AdminUserPostActionMenu } from './AdminUserPostActionMenu';
 import { AdminUserPostModerationNotice } from './AdminUserPostModerationNotice';
@@ -324,7 +325,11 @@ export const AdminUserPostDetailModal: React.FC<
               {/* Content */}
               {post.content && (
                 <p className="text-sm leading-relaxed text-foreground whitespace-pre-line">
-                  {post.content}
+                  <SocialRichText
+                    content={post.content}
+                    mentions={post.mentions}
+                    mode="admin"
+                  />
                 </p>
               )}
 

@@ -43,6 +43,7 @@ import {
   PostViolationBadge,
   ViolationDetailModal,
 } from '@/ui/shared/ViolationIndicators';
+import { SocialRichText } from '../../shared/SocialRichText';
 import { AdminPostCommentsSection } from './AdminPostCommentsSection';
 import { AdminPostReactionsModal } from './AdminPostReactionsModal';
 import { AdminPostSharesModal } from './AdminPostSharesModal';
@@ -687,7 +688,11 @@ export const AdminUserDetailView: React.FC = () => {
 
                       {post.content && (
                         <p className="text-sm leading-relaxed text-foreground whitespace-pre-line">
-                          {post.content}
+                          <SocialRichText
+                            content={post.content}
+                            mentions={post.mentions}
+                            mode="admin"
+                          />
                         </p>
                       )}
 

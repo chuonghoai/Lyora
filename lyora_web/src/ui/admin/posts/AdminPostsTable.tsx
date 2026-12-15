@@ -16,6 +16,7 @@ import {
   summarizeSharedMediaCount,
 } from '../components/AdminSharedPostCard';
 import type { AdminPostsController } from './admin-posts.controller';
+import { SocialRichText } from '../../shared/SocialRichText';
 
 export interface AdminPostsTableProps {
   controller: AdminPostsController;
@@ -214,21 +215,42 @@ export const AdminPostsTable: React.FC<AdminPostsTableProps> = ({
                       ) : null}
 
                       <div className="min-w-0 flex-1 space-y-1.5">
-                        <button
-                          type="button"
-                          onClick={() => controller.handleOpenDetail(post.id)}
-                          className="block w-full text-left text-sm font-medium text-foreground hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded"
-                        >
-                          <span
-                            className={`line-clamp-2 break-words ${
-                              !hasOwnText && !effectiveSharedPost
-                                ? 'italic font-normal text-muted'
-                                : ''
-                            }`}
+                        {hasOwnText ? (
+                          <div
+                            onClick={(e) => {
+                              if ((e.target as HTMLElement).closest('a,button')) {
+                                return;
+                              }
+                              controller.handleOpenDetail(post.id);
+                            }}
+                            className="block w-full text-left text-sm font-medium text-foreground hover:text-primary transition-colors cursor-pointer rounded"
                           >
-                            {summaryText}
-                          </span>
-                        </button>
+                            <span className="line-clamp-2 break-words">
+                              <SocialRichText
+                                content={post.content}
+                                mentions={post.mentions}
+                                mode="admin"
+                                onHashtagClick={controller.handleFilterByHashtag}
+                              />
+                            </span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => controller.handleOpenDetail(post.id)}
+                            className="block w-full text-left text-sm font-medium text-foreground hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded"
+                          >
+                            <span
+                              className={`line-clamp-2 break-words ${
+                                !effectiveSharedPost
+                                  ? 'italic font-normal text-muted'
+                                  : ''
+                              }`}
+                            >
+                              {summaryText}
+                            </span>
+                          </button>
+                        )}
 
                         {effectiveSharedPost && (
                           <p className="border-l-2 border-secondary-strong pl-2 text-xs text-muted line-clamp-1">

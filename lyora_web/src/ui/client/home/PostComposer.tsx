@@ -15,6 +15,8 @@ import {
   UsersIcon,
   VideoIcon,
 } from './ClientIcons';
+import { SocialAutocompleteTextarea } from '@/ui/shared/SocialAutocompleteTextarea';
+import { SocialRichText } from '@/ui/shared/SocialRichText';
 import { PostAiModerationAlert } from './PostAiModerationAlert';
 import { PostAiSuggestionPanel } from './PostAiSuggestionPanel';
 import { PostAudioPlayer, PostMediaGallery } from './PostCard';
@@ -151,12 +153,15 @@ export const PostComposer: React.FC<PostComposerProps> = ({ controller }) => {
       {controller.isComposerExpanded ? (
         <form onSubmit={controller.handleSubmitPost} className="space-y-3 pt-1">
           <div>
-            <textarea
+            <SocialAutocompleteTextarea
               id="lyora-post-composer-input"
               rows={3}
               value={controller.composerContent}
-              onChange={controller.handleComposerContentChange}
-              placeholder={`${displayName} ơi, hãy chia sẻ câu chuyện, cảm nghĩ hoặc hình ảnh hôm nay...`}
+              mentions={controller.composerMentions}
+              onValueChange={controller.handleComposerValueChange}
+              enableHashtag
+              enableMention
+              placeholder={`${displayName} ơi, hãy chia sẻ câu chuyện, cảm nghĩ hoặc hình ảnh hôm nay... (dùng #hashtag hoặc @nhắc tên)`}
               aria-invalid={controller.composerError ? 'true' : 'false'}
               className={`w-full resize-y rounded-xl border bg-background/50 p-3.5 text-sm sm:text-base text-foreground placeholder:text-muted focus:bg-card focus:outline-none focus:ring-2 transition-colors ${
                 controller.composerError
@@ -378,7 +383,13 @@ export const PostComposer: React.FC<PostComposerProps> = ({ controller }) => {
                 </div>
                 {controller.composerContent.trim() ? (
                   <p className="whitespace-pre-wrap break-words text-sm text-foreground">
-                    {controller.composerContent}
+                    <SocialRichText
+                      content={controller.composerContent}
+                      mentions={controller.composerMentions.map((m) => ({
+                        ...m,
+                        fullName: m.displayName,
+                      }))}
+                    />
                   </p>
                 ) : (
                   <p className="text-sm text-muted">Nội dung bài viết sẽ hiển thị tại đây.</p>
