@@ -65,6 +65,10 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
   [NotificationType.COMMENT_REACTED]:
     'bay to cam xuc thich binh luan comment reacted reaction like',
   [NotificationType.POST_SHARED]: 'chia se bai viet bang tin post shared share',
+  [NotificationType.POST_MENTIONED]:
+    'nhac den ban trong bai viet mention tag post mentioned',
+  [NotificationType.COMMENT_MENTIONED]:
+    'nhac den ban trong binh luan mention tag comment mentioned',
   [NotificationType.POST_APPEAL_SUBMITTED]:
     'khieu nai bai viet gui khieu nai cho duyet post appeal submitted review',
   [NotificationType.POST_APPEAL_REJECTED]:
@@ -128,7 +132,9 @@ export interface CreatePostInteractionNoticeParams {
     | NotificationType.POST_COMMENTED
     | NotificationType.COMMENT_REPLIED
     | NotificationType.COMMENT_REACTED
-    | NotificationType.POST_SHARED;
+    | NotificationType.POST_SHARED
+    | NotificationType.POST_MENTIONED
+    | NotificationType.COMMENT_MENTIONED;
   title: string;
   description: string;
   targetPath?: string | null;

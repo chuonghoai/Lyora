@@ -14,6 +14,8 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { MentionInputDto } from '../../hashtags/dto/mention-input.dto';
+import { MAX_MENTIONS_PER_POST } from '../../hashtags/utils/social-text.util';
 import { PostMediaType, PostVisibility } from '../enums/post.enums';
 
 // Chỉ chấp nhận URL Cloudinary do hệ thống upload trả về
@@ -79,4 +81,13 @@ export class CreatePostDto {
   @ArrayMaxSize(20, { message: 'Tối đa gắn thẻ 20 người' })
   @IsUUID('4', { each: true, message: 'Mã người được gắn thẻ không hợp lệ' })
   taggedUserIds?: string[];
+
+  @IsOptional()
+  @IsArray({ message: 'Danh sách người được nhắc đến phải là mảng' })
+  @ArrayMaxSize(MAX_MENTIONS_PER_POST, {
+    message: `Mỗi bài viết chỉ được nhắc đến tối đa ${MAX_MENTIONS_PER_POST} người`,
+  })
+  @ValidateNested({ each: true })
+  @Type(() => MentionInputDto)
+  mentions?: MentionInputDto[];
 }

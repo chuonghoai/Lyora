@@ -18,6 +18,7 @@ export const REDIS_KEYS = {
   postTaggingLock: (): string => 'lock:post-tagging',
   postAiBlockToken: (token: string): string => `post:ai:block:${token}`,
   aiRuntimeSettings: (): string => 'ai:settings:global',
+  trendingHashtags: (limit: number): string => `hashtags:trending:${limit}`,
 } as const;
 
 export const REDIS_TTL = {
@@ -33,4 +34,5 @@ export const REDIS_TTL = {
   POST_TAGGING_LOCK_SECONDS: 110,
   POST_AI_BLOCK_TOKEN_SECONDS: 30 * 60,
   AI_RUNTIME_SETTINGS_SECONDS: 60,
+  TRENDING_HASHTAGS_SECONDS: 180,
 } as const;

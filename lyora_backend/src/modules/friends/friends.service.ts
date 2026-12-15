@@ -19,8 +19,10 @@ import {
   FriendRelationshipStatus,
 } from './dto/friend-discovery-response.dto';
 import { FriendSearchQueryDto } from './dto/friend-search-query.dto';
+import { MentionSuggestionsQueryDto } from './dto/mention-suggestions-query.dto';
 import { Friendship } from './entities/friendship.entity';
 import { FriendshipStatus } from './enums/friendship-status.enum';
+import { foldVietnameseSlug } from '../hashtags/utils/social-text.util';
 
 @Injectable()
 export class FriendsService {
@@ -160,6 +162,115 @@ export class FriendsService {
       items,
       meta: new PaginationMetaDto(page, limit, totalItems),
     };
+  }
+
+  /**
+   * Gợi ý thành viên để @mention trong bài viết/bình luận:
+   * ưu tiên bạn bè đã kết bạn, sau đó bổ sung thành viên CLIENT đang hoạt động
+   * (theo từ khóa hoặc ngẫu nhiên nếu chưa gõ từ khóa), loại bỏ tài khoản khóa và bị chặn.
+   */
+  async getMentionSuggestions(
+    currentUserId: string,
+    query: MentionSuggestionsQueryDto,
+  ): Promise<
+    Array<{
+      id: string;
+      fullName: string;
+      avatarUrl: string | null;
+      isFriend: boolean;
+    }>
+  > {
+    const safeLimit = Math.min(20, Math.max(1, query.limit ?? 8));
+    const keyword = query.q?.trim() ?? '';
+    const foldedKeyword = foldVietnameseSlug(keyword);
+
+    const relationships = await this.friendshipRepository.find({
+      where: [{ userId: currentUserId }, { friendId: currentUserId }],
+    });
+
+    const acceptedFriendIds = new Set<string>();
+    const blockedUserIds = new Set<string>();
+
+    for (const rel of relationships) {
+      const otherId = rel.userId === currentUserId ? rel.friendId : rel.userId;
+      if (rel.status === FriendshipStatus.ACCEPTED) {
+        acceptedFriendIds.add(otherId);
+      } else if (rel.status === FriendshipStatus.BLOCKED) {
+        blockedUserIds.add(otherId);
+      }
+    }
+
+    const friendSuggestions: Array<{
+      id: string;
+      fullName: string;
+      avatarUrl: string | null;
+      isFriend: boolean;
+    }> = [];
+
+    if (acceptedFriendIds.size > 0) {
+      const friendUsers = await this.userRepository.find({
+        select: { id: true, fullName: true, avatarUrl: true },
+        where: {
+          id: In([...acceptedFriendIds]),
+          isActive: true,
+          role: UserRole.CLIENT,
+        },
+        order: { fullName: 'ASC' },
+      });
+
+      const matchedFriends = foldedKeyword
+        ? friendUsers.filter((user) =>
+            foldVietnameseSlug(user.fullName).includes(foldedKeyword),
+          )
+        : friendUsers;
+
+      for (const user of matchedFriends.slice(0, safeLimit)) {
+        friendSuggestions.push({
+          id: user.id,
+          fullName: user.fullName,
+          avatarUrl: user.avatarUrl ?? null,
+          isFriend: true,
+        });
+      }
+    }
+
+    if (friendSuggestions.length >= safeLimit) {
+      return friendSuggestions;
+    }
+
+    const remaining = safeLimit - friendSuggestions.length;
+    const excludedIds = [
+      currentUserId,
+      ...acceptedFriendIds,
+      ...blockedUserIds,
+    ];
+
+    const otherQb = this.userRepository
+      .createQueryBuilder('u')
+      .select(['u.id', 'u.fullName', 'u.avatarUrl'])
+      .where('u.isActive = true')
+      .andWhere('u.role = :clientRole', { clientRole: UserRole.CLIENT })
+      .andWhere('u.id NOT IN (:...excludedIds)', { excludedIds });
+
+    if (keyword) {
+      otherQb
+        .andWhere('u.fullName ILIKE :keyword', { keyword: `%${keyword}%` })
+        .orderBy('u.fullName', 'ASC')
+        .take(remaining);
+    } else {
+      otherQb.orderBy('RANDOM()').take(remaining);
+    }
+
+    const otherUsers = await otherQb.getMany();
+    return [
+      ...friendSuggestions,
+      ...otherUsers.map((user) => ({
+        id: user.id,
+        fullName: user.fullName,
+        avatarUrl: user.avatarUrl ?? null,
+        isFriend: false,
+      })),
+    ];
   }
 
   async searchMembers(

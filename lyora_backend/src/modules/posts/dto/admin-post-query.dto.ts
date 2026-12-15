@@ -1,4 +1,4 @@
-import { IsEnum, IsIn, IsOptional } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { UserRole } from '../../../common/enums/role.enum';
 import { PostModerationStatus, PostVisibility } from '../enums/post.enums';
@@ -23,4 +23,9 @@ export class AdminPostQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(['true', 'false'], { message: 'Bộ lọc phương tiện không hợp lệ' })
   hasMedia?: 'true' | 'false';
+
+  @IsOptional()
+  @IsString({ message: 'Hashtag lọc phải là chuỗi ký tự' })
+  @MaxLength(60, { message: 'Hashtag lọc tối đa 60 ký tự' })
+  hashtag?: string;
 }

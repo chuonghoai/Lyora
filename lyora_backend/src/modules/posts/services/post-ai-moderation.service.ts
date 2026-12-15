@@ -30,6 +30,7 @@ import {
   PostModerationReviewActionType,
   PostVisibility,
 } from '../enums/post.enums';
+import type { MentionInputItem } from '../../hashtags/interfaces/hashtag.interface';
 import type { PostMediaItem } from '../interfaces/post-media.interface';
 
 export interface EvaluatePostSubmissionInput {
@@ -64,6 +65,7 @@ export interface BlockedSubmissionSnapshot {
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds: string[] | null;
+  mentions?: MentionInputItem[] | null;
   aiSeverity: PostAiModerationSeverity;
   aiCategories: PostAiViolationCategory[];
   aiSummary: string;

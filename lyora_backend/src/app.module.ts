@@ -27,6 +27,7 @@ import { AiChatModule } from './modules/ai-chat/ai-chat.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ConversationsModule } from './modules/conversations/conversations.module';
 import { FriendsModule } from './modules/friends/friends.module';
+import { HashtagsModule } from './modules/hashtags/hashtags.module';
 import { HealthModule } from './modules/health/health.module';
 import { MailModule } from './modules/mail/mail.module';
 import { MessagesModule } from './modules/messages/messages.module';
@@ -83,6 +84,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     MailModule,
     AuthModule,
     FriendsModule,
+    HashtagsModule,
     NotificationsModule,
     RealtimeModule,
     ConversationsModule,

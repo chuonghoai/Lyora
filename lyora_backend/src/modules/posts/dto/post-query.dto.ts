@@ -1,4 +1,11 @@
-import { IsEnum, IsIn, IsOptional, IsUUID } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { PostMediaType, PostVisibility } from '../enums/post.enums';
 
@@ -23,12 +30,17 @@ export class PostQueryDto extends PaginationQueryDto {
    * không kèm search/authorId/visibility/mediaType; các trường hợp khác tự về `latest`).
    */
   @IsOptional()
-  @IsIn(['latest', 'recommended'], {
+  @IsIn(['latest', 'recommended', 'popular'], {
     message: 'Kiểu sắp xếp bài viết không hợp lệ',
   })
-  sort?: 'latest' | 'recommended';
+  sort?: 'latest' | 'recommended' | 'popular';
 
   @IsOptional()
   @IsEnum(PostMediaType, { message: 'Loại phương tiện lọc không hợp lệ' })
   mediaType?: PostMediaType;
+
+  @IsOptional()
+  @IsString({ message: 'Hashtag lọc phải là chuỗi ký tự' })
+  @MaxLength(60, { message: 'Hashtag lọc tối đa 60 ký tự' })
+  hashtag?: string;
 }

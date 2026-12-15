@@ -10,6 +10,10 @@ import { ConversationMember } from '../modules/conversations/entities/conversati
 import { Conversation } from '../modules/conversations/entities/conversation.entity';
 import { IdempotencyRecord } from '../modules/conversations/entities/idempotency-record.entity';
 import { Friendship } from '../modules/friends/entities/friendship.entity';
+import { CommentMention } from '../modules/hashtags/entities/comment-mention.entity';
+import { Hashtag } from '../modules/hashtags/entities/hashtag.entity';
+import { PostHashtag } from '../modules/hashtags/entities/post-hashtag.entity';
+import { PostMention } from '../modules/hashtags/entities/post-mention.entity';
 import { Message } from '../modules/messages/entities/message.entity';
 import { Notification } from '../modules/notifications/entities/notification.entity';
 import { PostAppeal } from '../modules/posts/entities/post-appeal.entity';
@@ -53,6 +57,10 @@ export const AppDataSource = new DataSource({
     PostAppeal,
     PostFeedback,
     PostModerationReview,
+    Hashtag,
+    PostHashtag,
+    PostMention,
+    CommentMention,
     AiFeatureSetting,
     AiUsageLog,
     AiConversation,

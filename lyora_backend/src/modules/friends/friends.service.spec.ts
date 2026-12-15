@@ -401,4 +401,71 @@ describe('FriendsService', () => {
       expect(res.meta.hasNextPage).toBe(true);
     });
   });
+
+  describe('getMentionSuggestions', () => {
+    it('ưu tiên bạn bè ACCEPTED trước rồi bổ sung client đang hoạt động, loại trừ bản thân và user bị chặn', async () => {
+      friendshipRepo.find = jest.fn().mockResolvedValue([
+        {
+          id: 'f-1',
+          userId: 'user-1',
+          friendId: 'friend-1',
+          status: FriendshipStatus.ACCEPTED,
+        },
+        {
+          id: 'f-block',
+          userId: 'blocked-1',
+          friendId: 'user-1',
+          status: FriendshipStatus.BLOCKED,
+        },
+      ]);
+
+      (userRepo.find as jest.Mock).mockResolvedValue([
+        {
+          id: 'friend-1',
+          fullName: 'Nguyễn Minh An',
+          avatarUrl: 'https://cdn/friend.png',
+        },
+      ]);
+
+      const otherQb = {
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([
+          {
+            id: 'client-2',
+            fullName: 'Trần Anh Khoa',
+            avatarUrl: null,
+          },
+        ]),
+      };
+      userRepo.createQueryBuilder = jest.fn().mockReturnValue(otherQb);
+
+      const suggestions = await service.getMentionSuggestions('user-1', {
+        q: 'An',
+        limit: 5,
+      });
+
+      expect(suggestions).toEqual([
+        {
+          id: 'friend-1',
+          fullName: 'Nguyễn Minh An',
+          avatarUrl: 'https://cdn/friend.png',
+          isFriend: true,
+        },
+        {
+          id: 'client-2',
+          fullName: 'Trần Anh Khoa',
+          avatarUrl: null,
+          isFriend: false,
+        },
+      ]);
+      expect(otherQb.andWhere).toHaveBeenCalledWith(
+        'u.id NOT IN (:...excludedIds)',
+        { excludedIds: ['user-1', 'friend-1', 'blocked-1'] },
+      );
+    });
+  });
 });
