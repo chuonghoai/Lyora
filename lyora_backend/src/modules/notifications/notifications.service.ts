@@ -91,6 +91,30 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
     'duoc phan cong tham gia ho tro hoi thoai support admin assigned collaborator',
   [NotificationType.SUPPORT_OUTREACH_INITIATED]:
     'quan tri vien chu dong lien he trao doi khieu nai support outreach initiated appeal',
+  [NotificationType.GROUP_JOIN_REQUEST]:
+    'hoi nhom yeu cau gia nhap xin vao nhom cho duyet group join request',
+  [NotificationType.GROUP_JOIN_APPROVED]:
+    'hoi nhom chap nhan gia nhap duoc duyet vao nhom group join approved',
+  [NotificationType.GROUP_JOIN_REJECTED]:
+    'hoi nhom tu choi gia nhap khong duoc duyet group join rejected',
+  [NotificationType.GROUP_INVITATION]:
+    'loi moi tham gia hoi nhom cong dong group invitation',
+  [NotificationType.GROUP_POST_PENDING]:
+    'bai viet trong hoi nhom cho duyet kiem duyet group post pending',
+  [NotificationType.GROUP_POST_APPROVED]:
+    'bai viet trong hoi nhom da duoc duyet dang bai group post approved',
+  [NotificationType.GROUP_POST_REJECTED]:
+    'bai viet trong hoi nhom bi tu choi ly do xoa group post rejected',
+  [NotificationType.GROUP_ROLE_UPDATED]:
+    'cap nhat vai tro quan tri vien hoi nhom group role updated',
+  [NotificationType.GROUP_MEMBER_REMOVED]:
+    'bi xoa khoi hoi nhom cong dong group member removed',
+  [NotificationType.GROUP_LOCKED]:
+    'hoi nhom bi tam khoa quan tri vien group locked',
+  [NotificationType.GROUP_UNLOCKED]:
+    'hoi nhom duoc mo khoa hoat dong tro lai group unlocked',
+  [NotificationType.GROUP_REMOVED]:
+    'hoi nhom da bi giai tan xoa go group removed',
 };
 
 function normalizeSearchText(input: string): string {
@@ -150,6 +174,27 @@ export interface CreateSupportNoticeParams {
     | NotificationType.SUPPORT_ADMIN_REMOVED
     | NotificationType.SUPPORT_ADMIN_ASSIGNED
     | NotificationType.SUPPORT_OUTREACH_INITIATED;
+  title: string;
+  description: string;
+  targetPath?: string | null;
+}
+
+export interface CreateGroupNoticeParams {
+  recipientId: string;
+  actorId: string;
+  type:
+    | NotificationType.GROUP_JOIN_REQUEST
+    | NotificationType.GROUP_JOIN_APPROVED
+    | NotificationType.GROUP_JOIN_REJECTED
+    | NotificationType.GROUP_INVITATION
+    | NotificationType.GROUP_POST_PENDING
+    | NotificationType.GROUP_POST_APPROVED
+    | NotificationType.GROUP_POST_REJECTED
+    | NotificationType.GROUP_ROLE_UPDATED
+    | NotificationType.GROUP_MEMBER_REMOVED
+    | NotificationType.GROUP_LOCKED
+    | NotificationType.GROUP_UNLOCKED
+    | NotificationType.GROUP_REMOVED;
   title: string;
   description: string;
   targetPath?: string | null;
@@ -242,6 +287,19 @@ export class NotificationsService {
       title: params.title.slice(0, 255),
       description: params.description.slice(0, 500),
       targetPath: params.targetPath ?? null,
+    });
+  }
+
+  async createGroupNotice(
+    params: CreateGroupNoticeParams,
+  ): Promise<NotificationResponse> {
+    return this.createAndEmit({
+      recipientId: params.recipientId,
+      actorId: params.actorId,
+      type: params.type,
+      title: params.title.slice(0, 255),
+      description: params.description.slice(0, 500),
+      targetPath: params.targetPath ?? '/groups',
     });
   }
 

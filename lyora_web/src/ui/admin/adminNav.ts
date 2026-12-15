@@ -4,6 +4,7 @@ export type AdminNavIconName =
   | 'dashboard'
   | 'users'
   | 'posts'
+  | 'groups'
   | 'support'
   | 'messages'
   | 'comments'
@@ -58,6 +59,13 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         label: 'Quản lý bài viết',
         path: ROUTES.ADMIN.POSTS,
         icon: 'posts',
+        implemented: true,
+      },
+      {
+        id: 'groups',
+        label: 'Quản lý hội nhóm',
+        path: ROUTES.ADMIN.GROUPS,
+        icon: 'groups',
         implemented: true,
       },
       {

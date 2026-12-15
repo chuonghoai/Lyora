@@ -11,6 +11,7 @@ import { PostMediaItem } from './post-media.interface';
 import type { MentionResponseItem } from '../../hashtags/interfaces/hashtag.interface';
 import type {
   PostAppealSummaryResponse,
+  PostGroupSummaryResponse,
   PostViolationFlagResponse,
   SharedPostPreviewResponse,
 } from './post-response.interface';
@@ -61,6 +62,8 @@ export interface AdminPostItemResponse {
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds: string[];
+  group?: PostGroupSummaryResponse | null;
+  groupApprovalStatus?: string | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreviewResponse | null;
   moderationStatus: PostModerationStatus;

@@ -50,6 +50,7 @@ export interface IPostRepository {
   getFriends(): Promise<ApiResponse<PostAuthor[]>>;
   uploadMedia(files: File[]): Promise<ApiResponse<PostMediaItem[]>>;
   createPost(payload: CreatePostPayload): Promise<ApiResponse<Post>>;
+  deletePost(postId: string): Promise<ApiResponse<null>>;
   updatePost(
     postId: string,
     payload: Omit<UpdatePostPayload, 'postId'>,
@@ -203,6 +204,12 @@ export class PostRepository implements IPostRepository {
     return apiClient.post<ApiResponse<Post>, ApiResponse<Post>>(
       CORE_CONSTANTS.API_ENDPOINTS.POSTS,
       payload,
+    );
+  }
+
+  async deletePost(postId: string): Promise<ApiResponse<null>> {
+    return apiClient.delete<ApiResponse<null>, ApiResponse<null>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}`,
     );
   }
 

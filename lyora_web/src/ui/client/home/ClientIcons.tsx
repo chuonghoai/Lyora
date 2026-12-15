@@ -561,3 +561,18 @@ export const VolumeOffIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) =>
     <path strokeLinecap="round" strokeLinejoin="round" d="m16 9.5 5 5m0-5-5 5" />
   </svg>
 );
+
+export const GroupsCommunityIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <circle cx="9" cy="7" r="3" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 20v-1.5a4.5 4.5 0 0 1 9 0V20" />
+    <circle cx="16.5" cy="8.5" r="2.5" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M14.5 20v-1.2a3.8 3.8 0 0 1 6.5-2.6V20" />
+  </svg>
+);
+
+export const TrashIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12Z" />
+  </svg>
+);

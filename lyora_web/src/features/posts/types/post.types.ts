@@ -1,10 +1,20 @@
 import type { MediaViolationInfo, PaginationMeta } from '@/core';
+import type { GroupMemberRole, GroupPrivacy } from '@/features/groups/types/group.types';
 import type {
   TextMentionInput,
   TextMentionItem,
 } from '@/features/hashtags/types/hashtag.types';
 
 export type PostVisibility = 'PUBLIC' | 'FRIENDS' | 'PRIVATE';
+
+export type GroupPostApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface PostGroupSummary {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  privacy: GroupPrivacy;
+}
 
 export type ReactionType = 'LIKE' | 'LOVE' | 'HAHA' | 'WOW' | 'SAD' | 'ANGRY';
 
@@ -93,6 +103,10 @@ export interface Post {
   taggedUsers?: PostTaggedUser[];
   hashtags?: string[];
   mentions?: TextMentionItem[];
+  group?: PostGroupSummary | null;
+  groupApprovalStatus?: GroupPostApprovalStatus | null;
+  groupPinnedAt?: string | null;
+  authorGroupRole?: GroupMemberRole | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreview | null;
   moderationStatus?: PostModerationStatus;
@@ -129,7 +143,7 @@ export interface CreatePostAppealPayload {
   reasonDetail: string;
 }
 
-export type PostsFeedFilter = 'all' | 'mine' | 'friends' | 'saved';
+export type PostsFeedFilter = 'all' | 'mine' | 'friends' | 'saved' | 'groups';
 
 /**
  * `latest`: mới nhất trước (mặc định).
@@ -144,6 +158,7 @@ export interface PostsQueryParams {
   search?: string;
   hashtag?: string;
   filter?: PostsFeedFilter;
+  groupId?: string;
   authorId?: string;
   visibility?: PostVisibility;
   mediaType?: PostMediaType;
@@ -161,6 +176,7 @@ export interface CreatePostPayload {
   media?: PostMediaItem[];
   taggedUserIds?: string[];
   mentions?: TextMentionInput[];
+  groupId?: string;
 }
 
 export interface UpdatePostPayload {
@@ -330,6 +346,8 @@ export interface AdminPostItem {
   visibility: PostVisibility;
   media: PostMediaItem[];
   taggedUserIds: string[];
+  group?: PostGroupSummary | null;
+  groupApprovalStatus?: GroupPostApprovalStatus | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreview | null;
   moderationStatus: PostModerationStatus;

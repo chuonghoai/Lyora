@@ -90,4 +90,8 @@ export class CreatePostDto {
   @ValidateNested({ each: true })
   @Type(() => MentionInputDto)
   mentions?: MentionInputDto[];
+
+  @IsOptional()
+  @IsUUID('4', { message: 'Mã hội nhóm không hợp lệ' })
+  groupId?: string;
 }

@@ -10,8 +10,9 @@ import {
   LoadingSpinner,
   LoadingState,
 } from '@/core';
+import { useGroupsQuery } from '@/features/groups';
 import { useTrendingHashtagsQuery } from '@/features/hashtags';
-import { getClientHashtagPath, getClientProfilePath } from '@/routes/paths';
+import { getClientGroupDetailPath, getClientHashtagPath, getClientProfilePath, ROUTES } from '@/routes/paths';
 import {
   AvatarViolationButton,
   ViolationDetailModal,
@@ -33,6 +34,7 @@ import {
   ChatBubbleOutlineIcon,
   EditIcon,
   GlobeIcon,
+  GroupsCommunityIcon,
   ICON_SCALE_ANIMATION,
   LockIcon,
   MailIcon,
@@ -61,6 +63,8 @@ const PostSkeletonCard: React.FC = () => (
 export default function HomeView(): React.ReactElement {
   const controller = useHomeController();
   const trendingHashtagsQuery = useTrendingHashtagsQuery(6);
+  const joinedGroupsQuery = useGroupsQuery({ scope: 'joined', limit: 4 });
+  const joinedGroups = joinedGroupsQuery.data?.items ?? [];
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
   const profileUser = controller.profileUser;
@@ -303,6 +307,66 @@ export default function HomeView(): React.ReactElement {
                 </Button>
               </div>
             </form>
+          )}
+        </div>
+
+        {/* Khối Hội nhóm của bạn */}
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-foreground">
+              Hội nhóm của bạn
+            </h2>
+            <Link
+              to={ROUTES.CLIENT.GROUPS}
+              className="text-xs font-semibold text-primary hover:underline"
+            >
+              Xem tất cả
+            </Link>
+          </div>
+          {joinedGroups.length === 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs text-muted">
+                Tham gia các hội nhóm cùng sở thích để cập nhật bài viết ngay trên bảng tin.
+              </p>
+              <Link
+                to={`${ROUTES.CLIENT.GROUPS}?tab=discover`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-2.5 py-1.5 text-xs font-semibold text-primary-active hover:bg-secondary-strong/50"
+              >
+                <GroupsCommunityIcon className="w-3.5 h-3.5" />
+                <span>Khám phá hội nhóm</span>
+              </Link>
+            </div>
+          ) : (
+            <ul className="space-y-1.5">
+              {joinedGroups.map((group) => (
+                <li key={group.id}>
+                  <Link
+                    to={getClientGroupDetailPath(group.id)}
+                    className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-background transition-colors"
+                  >
+                    {group.avatarUrl ? (
+                      <AppImage
+                        src={group.avatarUrl}
+                        alt={group.name}
+                        className="h-8 w-8 rounded-lg border border-border object-cover shrink-0"
+                      />
+                    ) : (
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-secondary text-xs font-bold text-primary-active">
+                        {group.name.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {group.name}
+                      </p>
+                      <p className="truncate text-[11px] text-muted tabular-nums">
+                        {group.membersCount.toLocaleString('vi-VN')} thành viên
+                      </p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </aside>

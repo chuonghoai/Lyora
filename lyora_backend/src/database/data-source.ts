@@ -10,6 +10,8 @@ import { ConversationMember } from '../modules/conversations/entities/conversati
 import { Conversation } from '../modules/conversations/entities/conversation.entity';
 import { IdempotencyRecord } from '../modules/conversations/entities/idempotency-record.entity';
 import { Friendship } from '../modules/friends/entities/friendship.entity';
+import { GroupMember } from '../modules/groups/entities/group-member.entity';
+import { Group } from '../modules/groups/entities/group.entity';
 import { CommentMention } from '../modules/hashtags/entities/comment-mention.entity';
 import { Hashtag } from '../modules/hashtags/entities/hashtag.entity';
 import { PostHashtag } from '../modules/hashtags/entities/post-hashtag.entity';
@@ -45,6 +47,8 @@ export const AppDataSource = new DataSource({
   entities: [
     User,
     Friendship,
+    Group,
+    GroupMember,
     Notification,
     PlatformActivityHourly,
     Conversation,

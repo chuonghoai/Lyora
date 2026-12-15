@@ -42,6 +42,7 @@ export function useInfinitePostsQuery(
     search: params.search?.trim() || undefined,
     hashtag: params.hashtag?.trim() || undefined,
     filter: params.filter ?? 'all',
+    groupId: params.groupId?.trim() || undefined,
     authorId: params.authorId?.trim() || undefined,
     visibility: params.visibility,
     mediaType: params.mediaType,
@@ -744,6 +745,19 @@ export function useCreateCommentMutation() {
       );
       void queryClient.invalidateQueries({ queryKey: postKeys.detail(postId) });
       void queryClient.invalidateQueries({ queryKey: postKeys.comments(postId) });
+    },
+  });
+}
+
+export function useDeletePostMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation<void, unknown, string>({
+    mutationFn: (postId: string) => postService.deletePost(postId),
+    onSuccess: (_data, postId) => {
+      queryClient.removeQueries({ queryKey: postKeys.detail(postId) });
+      void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: ['groups'] });
     },
   });
 }

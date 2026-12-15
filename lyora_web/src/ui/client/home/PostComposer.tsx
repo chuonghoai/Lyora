@@ -91,13 +91,21 @@ export const PostComposer: React.FC<PostComposerProps> = ({ controller }) => {
             onClick={controller.handleExpandComposer}
             className="w-full rounded-full border border-border bg-background px-4 py-2.5 text-left text-sm text-muted hover:bg-secondary/40 hover:text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
-            {displayName} ơi, bạn đang nghĩ gì thế?
+            {controller.groupId
+              ? `${displayName} ơi, viết gì đó cho nhóm ${controller.groupName ?? ''}...`
+              : `${displayName} ơi, bạn đang nghĩ gì thế?`}
           </button>
         ) : (
           <div className="flex-1 flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-sm font-semibold text-foreground">{displayName}</p>
-              <div className="mt-1 inline-flex rounded-lg border border-border bg-background p-0.5">
+              {controller.groupId ? (
+                <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-2.5 py-1 text-xs font-medium text-primary-active">
+                  <UsersIcon className="w-3.5 h-3.5" />
+                  <span>Đăng vào nhóm {controller.groupName}</span>
+                </div>
+              ) : (
+                <div className="mt-1 inline-flex rounded-lg border border-border bg-background p-0.5">
                 <button
                   type="button"
                   onClick={() => controller.handleComposerVisibilityChange('PUBLIC')}
@@ -135,6 +143,7 @@ export const PostComposer: React.FC<PostComposerProps> = ({ controller }) => {
                   <span>Riêng tư</span>
                 </button>
               </div>
+              )}
             </div>
 
             <button
@@ -152,6 +161,17 @@ export const PostComposer: React.FC<PostComposerProps> = ({ controller }) => {
       {/* Expanded Editor Form */}
       {controller.isComposerExpanded ? (
         <form onSubmit={controller.handleSubmitPost} className="space-y-3 pt-1">
+          {controller.groupId &&
+            controller.groupRequirePostApproval &&
+            !controller.isGroupAdmin && (
+              <div
+                role="note"
+                className="rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs text-foreground"
+              >
+                <span className="font-semibold text-warning">Chế độ kiểm duyệt đang bật:</span>{' '}
+                Bài viết của bạn sẽ được làm mờ tạm thời cho đến khi quản trị viên nhóm phê duyệt.
+              </div>
+            )}
           <div>
             <SocialAutocompleteTextarea
               id="lyora-post-composer-input"
@@ -161,7 +181,11 @@ export const PostComposer: React.FC<PostComposerProps> = ({ controller }) => {
               onValueChange={controller.handleComposerValueChange}
               enableHashtag
               enableMention
-              placeholder={`${displayName} ơi, hãy chia sẻ câu chuyện, cảm nghĩ hoặc hình ảnh hôm nay... (dùng #hashtag hoặc @nhắc tên)`}
+              placeholder={
+                controller.groupId
+                  ? `Chia sẻ suy nghĩ, câu hỏi hoặc hình ảnh với nhóm ${controller.groupName ?? ''}... (dùng #hashtag hoặc @nhắc tên)`
+                  : `${displayName} ơi, hãy chia sẻ câu chuyện, cảm nghĩ hoặc hình ảnh hôm nay... (dùng #hashtag hoặc @nhắc tên)`
+              }
               aria-invalid={controller.composerError ? 'true' : 'false'}
               className={`w-full resize-y rounded-xl border bg-background/50 p-3.5 text-sm sm:text-base text-foreground placeholder:text-muted focus:bg-card focus:outline-none focus:ring-2 transition-colors ${
                 controller.composerError

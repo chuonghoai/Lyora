@@ -25,6 +25,7 @@ import {
   ChevronRightIcon,
   CloseIcon,
   FilmPlayIcon,
+  GroupsCommunityIcon,
   HelpCircleIcon,
   HomeFeedIcon,
   ICON_SCALE_ANIMATION,
@@ -341,6 +342,20 @@ export const ClientLayout: React.FC = () => {
 
             <button
               type="button"
+              onClick={controller.handleNavigateGroups}
+              aria-current={controller.isGroupsRoute ? "page" : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                controller.isGroupsRoute
+                  ? "bg-secondary text-primary"
+                  : "text-muted hover:bg-background hover:text-foreground"
+              }`}
+            >
+              <GroupsCommunityIcon className="w-4 h-4" />
+              <span>Hội nhóm</span>
+            </button>
+
+            <button
+              type="button"
               onClick={controller.handleOpenProfile}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                 controller.isProfileRoute
@@ -353,8 +368,21 @@ export const ClientLayout: React.FC = () => {
             </button>
           </nav>
 
-          {/* Far Right: Mobile Create Post + Notifications & User Account Dropdown */}
+          {/* Far Right: Mobile Groups + Mobile Create Post + Notifications & User Account Dropdown */}
           <div className="justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={controller.handleNavigateGroups}
+              aria-label="Hội nhóm cộng đồng"
+              title="Hội nhóm"
+              className={`md:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                controller.isGroupsRoute
+                  ? "bg-secondary text-primary"
+                  : "bg-background text-foreground hover:bg-secondary/60"
+              }`}
+            >
+              <GroupsCommunityIcon className="w-5 h-5" />
+            </button>
             <button
               type="button"
               onClick={controller.handleOpenComposer}

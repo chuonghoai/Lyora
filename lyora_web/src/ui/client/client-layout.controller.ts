@@ -30,6 +30,7 @@ import {
 } from "@/features/notifications";
 import { friendsKeys } from "@/features/friends/hooks/friends.keys";
 import { notificationsKeys } from "@/features/notifications/hooks/notifications.keys";
+import { groupKeys } from "@/features/groups/hooks/group.keys";
 import { postKeys, type PostsFeedFilter } from "@/features/posts";
 import { supportKeys } from "@/features/support";
 import {
@@ -381,6 +382,10 @@ export function useClientLayoutController() {
         if (notificationType?.startsWith("SUPPORT_")) {
           void queryClient.invalidateQueries({ queryKey: supportKeys.all });
         }
+        if (notificationType?.startsWith("GROUP_")) {
+          void queryClient.invalidateQueries({ queryKey: groupKeys.all });
+          void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+        }
         if (notificationType === "POST_VIOLATION_FLAGGED") {
           toast.error(
             notificationTitle ?? "Một bài viết của bạn vừa bị đánh dấu vi phạm.",
@@ -597,6 +602,9 @@ export function useClientLayoutController() {
   const isMessagesRoute = location.pathname === ROUTES.CLIENT.MESSAGES;
   const isSupportRoute = location.pathname === ROUTES.CLIENT.SUPPORT;
   const isFriendsRoute = location.pathname === ROUTES.CLIENT.FRIENDS;
+  const isGroupsRoute =
+    location.pathname === ROUTES.CLIENT.GROUPS ||
+    location.pathname.startsWith(`${ROUTES.CLIENT.GROUPS}/`);
   const isVideosRoute = location.pathname === ROUTES.CLIENT.VIDEOS;
   const isHomeRoute = location.pathname === ROUTES.CLIENT.ROOT;
   const isProfileRoute = isClientProfilePathname(location.pathname);
@@ -651,6 +659,16 @@ export function useClientLayoutController() {
     if (location.pathname !== ROUTES.CLIENT.FRIENDS) {
       navigate(ROUTES.CLIENT.FRIENDS);
     }
+  };
+
+  const handleNavigateGroups = () => {
+    setIsAccountMenuOpen(false);
+    setAccountMenuPanel("main");
+    setIsNotificationOpen(false);
+    if (location.pathname !== ROUTES.CLIENT.GROUPS) {
+      navigate(ROUTES.CLIENT.GROUPS);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleNavigateVideos = () => {
@@ -775,6 +793,15 @@ export function useClientLayoutController() {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
+    if (
+      rawPath === ROUTES.CLIENT.GROUPS ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.GROUPS}?`) ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.GROUPS}/`)
+    ) {
+      navigate(rawPath);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     if (rawPath === ROUTES.CLIENT.FRIENDS || item.targetRoute === "friends") {
       handleNavigateFriends();
       return;
@@ -855,6 +882,7 @@ export function useClientLayoutController() {
     isMessagesRoute,
     isSupportRoute,
     isFriendsRoute,
+    isGroupsRoute,
     isVideosRoute,
     isHomeRoute,
     isProfileRoute,
@@ -892,6 +920,7 @@ export function useClientLayoutController() {
     handleNavigateMessages,
     handleNavigateSupport,
     handleNavigateFriends,
+    handleNavigateGroups,
     handleNavigateVideos,
     handleOpenProfile,
     handleSelectFontScale,

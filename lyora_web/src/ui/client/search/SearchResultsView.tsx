@@ -12,11 +12,14 @@ import {
 } from '@/core';
 import type { FriendDiscoveryItem } from '@/features/friends';
 import type { Post, PostMediaItem } from '@/features/posts';
-import { getClientHashtagPath, getClientPostDetailPath, getClientProfilePath } from '@/routes/paths';
+import { getClientGroupDetailPath, getClientHashtagPath, getClientPostDetailPath, getClientProfilePath } from '@/routes/paths';
 import { SocialRichText } from '@/ui/shared/SocialRichText';
 import {
   CheckIcon,
   ClockIcon,
+  GlobeIcon,
+  GroupsCommunityIcon,
+  LockIcon,
   SearchIcon,
   UserCheckIcon,
   UserPlusIcon,
@@ -33,9 +36,9 @@ import {
 const tabs: Array<{ id: SearchResultTab; label: string }> = [
   { id: 'all', label: 'Tất cả' },
   { id: 'people', label: 'Mọi người' },
+  { id: 'groups', label: 'Hội nhóm' },
   { id: 'posts', label: 'Bài viết' },
   { id: 'hashtags', label: 'Hashtag' },
-  { id: 'pages', label: 'Trang' },
 ];
 
 function PersonResultCard({
@@ -215,6 +218,9 @@ export default function SearchResultsView(): React.ReactElement {
   const showPeople =
     !controller.isHashtagSearch &&
     (controller.activeTab === 'all' || controller.activeTab === 'people');
+  const showGroups =
+    !controller.isHashtagSearch &&
+    (controller.activeTab === 'all' || controller.activeTab === 'groups');
   const showHashtags =
     controller.activeTab === 'all' || controller.activeTab === 'hashtags';
   const showPosts = controller.activeTab === 'all' || controller.activeTab === 'posts';
@@ -281,17 +287,72 @@ export default function SearchResultsView(): React.ReactElement {
         </nav>
       </header>
 
-      {controller.activeTab === 'pages' ? (
-        <section className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-          <UsersIcon className="mx-auto h-7 w-7 text-muted" />
-          <h2 className="mt-3 font-semibold text-foreground">Trang sẽ sớm có mặt</h2>
-          <p className="mt-1 text-sm text-muted">
-            Lyora chưa có hệ thống Trang và Theo dõi trang để tìm kiếm.
-          </p>
-        </section>
-      ) : (
-        <>
-          {showHashtags && (
+        {showGroups && (
+          <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
+            <h2 className="text-lg font-semibold text-foreground">Hội nhóm</h2>
+            {controller.isLoadingGroups ? (
+              <LoadingState
+                variant="skeleton-list"
+                count={2}
+                label="Đang tìm kiếm hội nhóm..."
+              />
+            ) : controller.isGroupsError ? (
+              <ErrorState
+                compact
+                title="Không thể tìm kiếm hội nhóm"
+                description="Kết nối đến máy chủ bị gián đoạn. Vui lòng thử lại."
+                onRetry={controller.handleRetryGroups}
+              />
+            ) : controller.groups.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<GroupsCommunityIcon className="h-5 w-5" />}
+                title="Không tìm thấy hội nhóm phù hợp"
+                description={`Không có hội nhóm nào khớp với từ khóa "${controller.query}".`}
+              />
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {controller.groups.map((group) => (
+                  <Link
+                    key={group.id}
+                    to={getClientGroupDetailPath(group.id)}
+                    className="flex items-center gap-3 rounded-xl border border-border bg-background/40 p-3 hover:border-secondary-strong hover:bg-background transition-colors"
+                  >
+                    {group.avatarUrl ? (
+                      <AppImage
+                        src={group.avatarUrl}
+                        alt={group.name}
+                        className="h-11 w-11 shrink-0 rounded-xl border border-border object-cover"
+                      />
+                    ) : (
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-secondary font-bold text-primary-active">
+                        {group.name.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-foreground">
+                        {group.name}
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                        {group.privacy === 'PRIVATE' ? (
+                          <LockIcon className="h-3 w-3 text-warning" />
+                        ) : (
+                          <GlobeIcon className="h-3 w-3 text-primary" />
+                        )}
+                        <span>{group.privacy === 'PRIVATE' ? 'Riêng tư' : 'Công khai'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
+                          {group.membersCount.toLocaleString('vi-VN')} thành viên
+                        </span>
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+        {showHashtags && (
             <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
               <h2 className="text-lg font-semibold text-foreground">Hashtag</h2>
               {controller.isLoadingHashtags ? (
@@ -433,8 +494,6 @@ export default function SearchResultsView(): React.ReactElement {
               )}
             </section>
           )}
-        </>
-      )}
 
       <MediaLightboxModal
         controller={{

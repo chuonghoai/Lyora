@@ -41,6 +41,14 @@ export const AdminNavIcon: React.FC<{ name: AdminNavIconName; className?: string
         <path d="M8 17h5" />
       </>
     ),
+    groups: (
+      <>
+        <circle cx="9" cy="7" r="3" />
+        <path d="M3 20v-1.5a4.5 4.5 0 0 1 9 0V20" />
+        <circle cx="16.5" cy="8.5" r="2.5" />
+        <path d="M14.5 20v-1.2a3.8 3.8 0 0 1 6.5-2.6V20" />
+      </>
+    ),
     support: (
       <>
         <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
