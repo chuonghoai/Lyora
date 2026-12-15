@@ -12,13 +12,13 @@ import {
 } from '@/core';
 import { getClientProfilePath, ROUTES } from '@/routes/paths';
 import {
-  ChevronLeftIcon,
   ClockIcon,
   GlobeIcon,
   GroupsCommunityIcon,
   LockIcon,
   SettingsIcon,
   ShieldCheckIcon,
+  UserCircleIcon,
   UserPlusIcon,
   UsersIcon,
 } from '../home/ClientIcons';
@@ -31,6 +31,7 @@ import { PostReactionsModal } from '../home/PostReactionsModal';
 import { PostSharesModal } from '../home/PostSharesModal';
 import { SharePostModal } from '../home/SharePostModal';
 import { GroupInviteFriendsModal } from './GroupInviteFriendsModal';
+import { GroupMyProfileSection } from './GroupMyProfileSection';
 import { GroupPendingPostCard } from './GroupPendingPostCard';
 import { GroupRejectReasonModal } from './GroupRejectReasonModal';
 import { GroupSettingsPanel } from './GroupSettingsPanel';
@@ -43,7 +44,7 @@ export default function GroupDetailView(): React.ReactElement {
 
   if (controller.isLoadingGroup) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4">
+      <div className="w-full space-y-4">
         <LoadingState variant="skeleton-cards" count={2} label="Đang tải thông tin hội nhóm..." />
       </div>
     );
@@ -73,20 +74,10 @@ export default function GroupDetailView(): React.ReactElement {
   const pendingPostsCount = group.pendingPostsCount ?? 0;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <Link
-          to={ROUTES.CLIENT.GROUPS}
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-muted hover:text-foreground"
-        >
-          <ChevronLeftIcon className="w-4 h-4" />
-          <span>Tất cả hội nhóm</span>
-        </Link>
-      </div>
-
+    <div className="w-full space-y-4">
       {/* Header Nhóm */}
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-        <div className="relative h-40 sm:h-56 w-full bg-secondary/45">
+      <section className="mx-auto w-[92%] overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        <div className="relative h-56 sm:h-72 md:h-80 lg:h-[360px] w-full bg-secondary/45">
           {group.coverUrl ? (
             <AppImage
               src={group.coverUrl}
@@ -98,24 +89,38 @@ export default function GroupDetailView(): React.ReactElement {
           )}
         </div>
 
-        <div className="p-4 sm:p-6 pt-0">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-10 sm:-mt-12">
-            <div className="flex items-end gap-4 min-w-0">
-              <div className="relative z-10 h-20 w-20 sm:h-24 sm:w-24 shrink-0 overflow-hidden rounded-2xl border-4 border-card bg-secondary shadow-sm flex items-center justify-center">
-                {group.avatarUrl ? (
-                  <AppImage
-                    src={group.avatarUrl}
-                    alt={group.name}
-                    className="h-full w-full rounded-none object-cover"
-                  />
-                ) : (
-                  <span className="text-2xl font-bold text-primary-active">
-                    {group.name.charAt(0).toUpperCase()}
-                  </span>
+        <div className="px-4 sm:px-6 pb-4 sm:pb-6 pt-0">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 -mt-14 sm:-mt-20 lg:-mt-24">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-4 min-w-0">
+              <div className="flex flex-col items-start gap-2.5 shrink-0">
+                <div className="relative z-10 h-28 w-28 sm:h-36 sm:w-36 lg:h-40 lg:w-40 overflow-hidden rounded-2xl border-4 border-card bg-secondary shadow-sm flex items-center justify-center">
+                  {group.avatarUrl ? (
+                    <AppImage
+                      src={group.avatarUrl}
+                      alt={group.name}
+                      className="h-full w-full rounded-none object-cover"
+                    />
+                  ) : (
+                    <span className="text-4xl sm:text-5xl font-bold text-primary-active">
+                      {group.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+
+                {controller.isApprovedMember && (
+                  <Button
+                    type="button"
+                    variant={controller.activeTab === 'my-profile' ? 'primary' : 'secondary'}
+                    onClick={() => controller.handleOpenMyProfile('posts')}
+                    className="h-8 px-3 text-xs"
+                  >
+                    <UserCircleIcon className="w-4 h-4" />
+                    <span>Thông tin cá nhân trong nhóm</span>
+                  </Button>
                 )}
               </div>
 
-              <div className="min-w-0 pt-2">
+              <div className="min-w-0 pt-1 sm:pb-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-xl sm:text-2xl font-bold text-foreground truncate">
                     {group.name}
@@ -349,8 +354,8 @@ export default function GroupDetailView(): React.ReactElement {
         <>
           {/* TAB 1: THẢO LUẬN */}
           {controller.activeTab === 'discussion' && (
-            <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-6 items-start">
-              <div className="space-y-4">
+            <div className="mx-auto w-full max-w-[1440px] lg:pl-8 xl:pl-12 lg:grid lg:grid-cols-[minmax(0,952px)_320px] xl:grid-cols-[minmax(0,980px)_340px] lg:justify-center lg:gap-6 items-start">
+              <div className="w-full max-w-[980px] space-y-4">
                 {controller.isApprovedMember && !group.isLocked && (
                   <PostComposer controller={controller.feedController} />
                 )}
@@ -455,7 +460,7 @@ export default function GroupDetailView(): React.ReactElement {
 
           {/* TAB 2: THÀNH VIÊN */}
           {controller.activeTab === 'members' && (
-            <section className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+            <section className="mx-auto w-full max-w-[1076px] rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-base font-bold text-foreground">
                   Thành viên hội nhóm ({group.membersCount})
@@ -471,6 +476,13 @@ export default function GroupDetailView(): React.ReactElement {
 
               {controller.isLoadingMembers ? (
                 <LoadingState variant="skeleton-list" count={4} label="Đang tải danh sách thành viên..." />
+              ) : controller.isMembersError ? (
+                <ErrorState
+                  compact
+                  title="Không thể tải danh sách thành viên"
+                  description="Vui lòng thử lại sau."
+                  onRetry={controller.handleRetryMembers}
+                />
               ) : controller.members.length === 0 ? (
                 <EmptyState
                   compact
@@ -521,6 +533,11 @@ export default function GroupDetailView(): React.ReactElement {
                               <p className="text-sm font-semibold text-foreground truncate">
                                 {member.user.fullName}
                               </p>
+                              {isSelf && (
+                                <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-primary-active">
+                                  Bạn
+                                </span>
+                              )}
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${roleBadge.cls}`}
                               >
@@ -608,14 +625,40 @@ export default function GroupDetailView(): React.ReactElement {
 
           {/* TAB 3: YÊU CẦU GIA NHẬP (ADMIN NHÓM) */}
           {controller.activeTab === 'requests' && controller.isGroupAdmin && (
-            <section className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-foreground">
-                  Yêu cầu gia nhập đang chờ ({pendingRequestsCount})
-                </h2>
-                <p className="text-xs text-muted mt-0.5">
-                  Kiểm tra thông tin và câu trả lời xét duyệt trước khi chấp thuận thành viên mới.
-                </p>
+            <section className="mx-auto w-full max-w-[1076px] rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-foreground">
+                    Yêu cầu gia nhập đang chờ ({pendingRequestsCount})
+                  </h2>
+                  <p className="text-xs text-muted mt-0.5">
+                    Kiểm tra thông tin và câu trả lời xét duyệt trước khi chấp thuận thành viên mới.
+                  </p>
+                </div>
+
+                {controller.joinRequests.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={controller.isBulkRequestsBusy}
+                      onClick={controller.handleOpenRejectAllRequestsConfirm}
+                      className="h-8 px-3 text-xs border-error/40 text-error hover:bg-error/10"
+                    >
+                      Từ chối tất cả
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={group.isLocked || controller.isBulkRequestsBusy}
+                      isLoading={controller.isApprovingAllRequests}
+                      onClick={controller.handleOpenApproveAllRequestsConfirm}
+                      className="h-8 px-3 text-xs"
+                    >
+                      Phê duyệt tất cả
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {controller.isLoadingRequests ? (
@@ -705,14 +748,40 @@ export default function GroupDetailView(): React.ReactElement {
 
           {/* TAB 4: DUYỆT BÀI VIẾT (ADMIN NHÓM) */}
           {controller.activeTab === 'pending-posts' && controller.isGroupAdmin && (
-            <section className="space-y-4">
-              <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-                <h2 className="text-base font-bold text-foreground">
-                  Bài viết chờ phê duyệt ({pendingPostsCount})
-                </h2>
-                <p className="text-xs text-muted mt-0.5">
-                  Xem xét nội dung thành viên đã gửi. Bấm Duyệt để hiển thị lên nhóm hoặc Từ chối kèm lý do để gỡ bài viết.
-                </p>
+            <section className="mx-auto w-full max-w-[1076px] space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-foreground">
+                    Bài viết chờ phê duyệt ({pendingPostsCount})
+                  </h2>
+                  <p className="text-xs text-muted mt-0.5">
+                    Xem xét nội dung thành viên đã gửi. Bấm Duyệt để hiển thị lên nhóm hoặc Từ chối kèm lý do để thông báo tác giả.
+                  </p>
+                </div>
+
+                {controller.pendingPosts.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={controller.isBulkPostsBusy}
+                      onClick={controller.handleOpenRejectAllPostsModal}
+                      className="h-8 px-3 text-xs border-error/40 text-error hover:bg-error/10"
+                    >
+                      Từ chối tất cả
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={group.isLocked || controller.isBulkPostsBusy}
+                      isLoading={controller.isApprovingAllPosts}
+                      onClick={controller.handleOpenApproveAllPostsConfirm}
+                      className="h-8 px-3 text-xs"
+                    >
+                      Phê duyệt tất cả
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {controller.isLoadingPendingPosts ? (
@@ -751,6 +820,33 @@ export default function GroupDetailView(): React.ReactElement {
               onOpenDeleteGroup={controller.handleOpenDeleteGroupConfirm}
             />
           )}
+
+          {/* TAB 6: THÔNG TIN CÁ NHÂN TRONG NHÓM */}
+          {controller.activeTab === 'my-profile' && controller.isApprovedMember && (
+            <GroupMyProfileSection
+              group={group}
+              currentUser={controller.currentUser}
+              section={controller.myProfileSection}
+              summary={controller.myProfileSummary}
+              posts={controller.myPosts}
+              pagination={controller.myPostsPagination}
+              page={controller.myPostsPage}
+              isLoading={controller.isLoadingMyPosts}
+              isError={controller.isMyPostsError}
+              isGroupAdmin={controller.isGroupAdmin}
+              feedController={controller.feedController}
+              onSelectSection={controller.handleSelectMyProfileSection}
+              onChangePage={controller.handleChangeMyPostsPage}
+              onRetry={controller.handleRetryMyPosts}
+              onOpenPostDetail={controller.handleOpenPostDetailPage}
+              onOpenUserProfile={controller.handleOpenUserProfile}
+              onOpenLightbox={controller.feedController.handleOpenLightbox}
+              onTogglePinGroupPost={(target) =>
+                void controller.handleTogglePinPost(target)
+              }
+              onRemoveGroupPost={controller.handleRequestRemoveGroupPost}
+            />
+          )}
         </>
       )}
 
@@ -785,11 +881,55 @@ export default function GroupDetailView(): React.ReactElement {
 
       <GroupRejectReasonModal
         isOpen={Boolean(controller.rejectTargetPost)}
-        title="Từ chối & Xóa bài viết chờ duyệt"
-        description="Bài viết sẽ bị xóa khỏi hàng chờ và tác giả sẽ nhận được thông báo kèm lý do từ chối."
+        title="Từ chối bài viết chờ duyệt"
+        description="Bài viết sẽ không hiển thị trong nhóm và tác giả sẽ nhận được thông báo kèm lý do từ chối."
+        confirmLabel="Từ chối bài viết"
         isSubmitting={controller.isRejectingPost}
         onClose={controller.handleCloseRejectPostModal}
         onSubmit={controller.handleRejectPendingPost}
+      />
+
+      <GroupRejectReasonModal
+        isOpen={controller.isRejectAllPostsModalOpen}
+        title="Từ chối tất cả bài viết chờ duyệt"
+        description={`Toàn bộ ${pendingPostsCount} bài viết đang chờ sẽ được chuyển sang trạng thái bị từ chối và gửi lý do tới tác giả.`}
+        confirmLabel="Từ chối tất cả"
+        isSubmitting={controller.isRejectingAllPosts}
+        onClose={controller.handleCloseRejectAllPostsModal}
+        onSubmit={controller.handleRejectAllPendingPosts}
+      />
+
+      <ConfirmModal
+        isOpen={controller.isApproveAllRequestsConfirmOpen}
+        title="Phê duyệt tất cả yêu cầu gia nhập?"
+        description={`Xác nhận phê duyệt toàn bộ ${pendingRequestsCount} yêu cầu đang chờ vào nhóm "${group.name}".`}
+        confirmLabel="Phê duyệt tất cả"
+        variant="primary"
+        isLoading={controller.isApprovingAllRequests}
+        onCancel={controller.handleCloseApproveAllRequestsConfirm}
+        onConfirm={() => void controller.handleApproveAllRequests()}
+      />
+
+      <ConfirmModal
+        isOpen={controller.isRejectAllRequestsConfirmOpen}
+        title="Từ chối tất cả yêu cầu gia nhập?"
+        description={`Xác nhận từ chối toàn bộ ${pendingRequestsCount} yêu cầu gia nhập đang chờ trong nhóm "${group.name}".`}
+        confirmLabel="Từ chối tất cả"
+        variant="danger"
+        isLoading={controller.isRejectingAllRequests}
+        onCancel={controller.handleCloseRejectAllRequestsConfirm}
+        onConfirm={() => void controller.handleRejectAllRequests()}
+      />
+
+      <ConfirmModal
+        isOpen={controller.isApproveAllPostsConfirmOpen}
+        title="Phê duyệt tất cả bài viết chờ duyệt?"
+        description={`Toàn bộ ${pendingPostsCount} bài viết đang chờ sẽ được phê duyệt và hiển thị trong nhóm "${group.name}".`}
+        confirmLabel="Phê duyệt tất cả"
+        variant="primary"
+        isLoading={controller.isApprovingAllPosts}
+        onCancel={controller.handleCloseApproveAllPostsConfirm}
+        onConfirm={() => void controller.handleApproveAllPendingPosts()}
       />
 
       <ConfirmModal

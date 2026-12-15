@@ -104,6 +104,8 @@ export interface PostResponse {
   mentions?: MentionResponseItem[];
   group?: PostGroupSummaryResponse | null;
   groupApprovalStatus?: GroupPostApprovalStatus | null;
+  groupRejectionReason?: string | null;
+  groupReviewedAt?: string | null;
   groupPinnedAt?: string | null;
   authorGroupRole?: GroupMemberRole | null;
   sharedPostId?: string | null;

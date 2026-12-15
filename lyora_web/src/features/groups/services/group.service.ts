@@ -12,10 +12,13 @@ import type {
   AdminGroupsQueryParams,
   AdminUpdateGroupSettingsPayload,
   CreateGroupPayload,
+  GroupBulkActionResult,
   GroupDetail,
   GroupMemberItem,
   GroupMemberRole,
   GroupMembersQueryParams,
+  GroupMyPostsQueryParams,
+  GroupMyPostsResult,
   GroupsQueryParams,
   JoinGroupPayload,
   PaginatedAdminGroupsResult,
@@ -161,6 +164,22 @@ export class GroupService {
     await this.repository.rejectJoinRequest(groupId, memberId, reason?.trim() || undefined);
   }
 
+  async approveAllJoinRequests(groupId: string): Promise<GroupBulkActionResult> {
+    const response = await this.repository.approveAllJoinRequests(groupId);
+    return response.data;
+  }
+
+  async rejectAllJoinRequests(
+    groupId: string,
+    reason?: string,
+  ): Promise<GroupBulkActionResult> {
+    const response = await this.repository.rejectAllJoinRequests(
+      groupId,
+      reason?.trim() || undefined,
+    );
+    return response.data;
+  }
+
   async updateMemberRole(
     groupId: string,
     userId: string,
@@ -206,6 +225,42 @@ export class GroupService {
       items,
       meta: response.meta ?? buildFallbackMeta(page, limit, items.length),
     };
+  }
+
+  async approveAllPendingPosts(groupId: string): Promise<GroupBulkActionResult> {
+    const response = await this.repository.approveAllPendingPosts(groupId);
+    return response.data;
+  }
+
+  async rejectAllPendingPosts(
+    groupId: string,
+    reason: string,
+  ): Promise<GroupBulkActionResult> {
+    const parsed = rejectGroupReasonSchema.safeParse({ reason });
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message ?? 'Lý do từ chối bài viết chưa hợp lệ',
+      );
+    }
+    const response = await this.repository.rejectAllPendingPosts(
+      groupId,
+      parsed.data.reason,
+    );
+    return response.data;
+  }
+
+  async getMyPosts(
+    groupId: string,
+    params: GroupMyPostsQueryParams = {},
+  ): Promise<GroupMyPostsResult> {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 10;
+    const response = await this.repository.getMyPosts(groupId, {
+      page,
+      limit,
+      status: params.status ?? 'published',
+    });
+    return response.data;
   }
 
   async approvePost(groupId: string, postId: string): Promise<Post> {

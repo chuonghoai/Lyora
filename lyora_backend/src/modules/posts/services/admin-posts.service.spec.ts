@@ -318,7 +318,7 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       search: 'kiểm duyệt',
     });
 
-    expect(andWhere).toHaveBeenCalledTimes(5);
+    expect(andWhere).toHaveBeenCalledTimes(6);
     expect(res.meta.totalItems).toBe(1);
     expect(res.items[0]?.author.email).toBe('minhthu@lyora.vn');
     expect(res.items[0]?.author.role).toBe(UserRole.CLIENT);
@@ -1200,7 +1200,10 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       hashtags: ['  ', '##'],
     });
 
-    expect(qbMock.andWhere).not.toHaveBeenCalled();
+    expect(qbMock.andWhere).not.toHaveBeenCalledWith(
+      expect.stringContaining('post_hashtags'),
+      expect.anything(),
+    );
   });
 
   it('transforms and validates AdminPostQueryDto hashtags field', async () => {

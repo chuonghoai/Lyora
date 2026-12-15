@@ -1080,7 +1080,9 @@ export const ClientLayout: React.FC = () => {
             ? "flex-1 w-full pb-16 md:pb-0"
             : controller.isVideosRoute
               ? "flex-1 min-h-0 w-full px-3 sm:px-5 lg:px-6 pt-3 pb-24 md:pb-10 lg:py-4 lg:overflow-hidden flex flex-col"
-              : "flex-1 w-full px-3 sm:px-5 lg:px-6 py-5 pb-24 md:pb-10"
+              : controller.isGroupDetailRoute
+                ? "flex-1 w-full px-2 sm:px-3 lg:px-4 py-4 pb-24 md:pb-8"
+                : "flex-1 w-full px-3 sm:px-5 lg:px-6 py-5 pb-24 md:pb-10"
         }
       >
         <Outlet />

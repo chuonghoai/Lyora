@@ -28,6 +28,7 @@ import {
   GroupRuleDto,
 } from './dto/create-group.dto';
 import { GroupMemberQueryDto } from './dto/group-member-query.dto';
+import { GroupMyPostsQueryDto } from './dto/group-my-posts-query.dto';
 import { GroupQueryDto } from './dto/group-query.dto';
 import { InviteGroupMembersDto } from './dto/invite-group-members.dto';
 import { JoinGroupDto } from './dto/join-group.dto';
@@ -53,10 +54,12 @@ import type {
   GroupRule,
 } from './interfaces/group-data.interface';
 import type {
+  GroupBulkActionResponse,
   GroupDetailResponse,
   GroupJoinRequestResponse,
   GroupMemberResponse,
   GroupMembershipSnapshotResponse,
+  GroupMyPostsPayloadResponse,
   GroupSummaryResponse,
   GroupUserSummaryResponse,
   PaginatedGroupJoinRequestsResponse,
@@ -224,8 +227,8 @@ export class GroupsService {
     if (scope === 'joined') {
       qb.innerJoin(
         GroupMember,
-        'myMem',
-        'myMem."groupId" = grp.id AND myMem."userId" = :viewerId AND myMem.status = :approvedStatus AND myMem."deletedAt" IS NULL',
+        'gm',
+        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.deletedAt IS NULL',
         {
           viewerId: currentUser.id,
           approvedStatus: GroupMemberStatus.APPROVED,
@@ -234,8 +237,8 @@ export class GroupsService {
     } else if (scope === 'managed') {
       qb.innerJoin(
         GroupMember,
-        'myMem',
-        'myMem."groupId" = grp.id AND myMem."userId" = :viewerId AND myMem.status = :approvedStatus AND myMem.role IN (:...adminRoles) AND myMem."deletedAt" IS NULL',
+        'gm',
+        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.role IN (:...adminRoles) AND gm.deletedAt IS NULL',
         {
           viewerId: currentUser.id,
           approvedStatus: GroupMemberStatus.APPROVED,
@@ -245,12 +248,12 @@ export class GroupsService {
     } else if (scope === 'invited') {
       qb.innerJoin(
         GroupMember,
-        'myMem',
-        'myMem."groupId" = grp.id AND myMem."userId" = :viewerId AND myMem.status = :invitedStatus AND myMem."deletedAt" IS NULL',
+        'gm',
+        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :invitedStatus AND gm.deletedAt IS NULL',
         { viewerId: currentUser.id, invitedStatus: GroupMemberStatus.INVITED },
-      ).andWhere('grp."isLocked" = false');
+      ).andWhere('grp.isLocked = false');
     } else {
-      qb.andWhere('grp."isLocked" = false');
+      qb.andWhere('grp.isLocked = false');
     }
 
     if (query.privacy) {
@@ -618,7 +621,7 @@ export class GroupsService {
     const qb = this.groupMemberRepository
       .createQueryBuilder('member')
       .leftJoinAndSelect('member.user', 'user')
-      .where('member."groupId" = :groupId', { groupId: group.id })
+      .where('member.groupId = :groupId', { groupId: group.id })
       .andWhere('member.status = :approvedStatus', {
         approvedStatus: GroupMemberStatus.APPROVED,
       });
@@ -631,13 +634,9 @@ export class GroupsService {
       qb.andWhere('user.fullName ILIKE :pattern', { pattern });
     }
 
-    qb.addSelect(
-      `CASE WHEN member.role = 'OWNER' THEN 0 WHEN member.role = 'ADMIN' THEN 1 ELSE 2 END`,
-      'role_priority',
-    )
-      .orderBy('role_priority', 'ASC')
-      .addOrderBy('member."joinedAt"', 'ASC')
-      .addOrderBy('member."createdAt"', 'ASC');
+    qb.orderBy('member.role', 'ASC')
+      .addOrderBy('member.joinedAt', 'ASC')
+      .addOrderBy('member.createdAt', 'ASC');
 
     const [members, totalItems] = await qb
       .skip((page - 1) * limit)
@@ -671,7 +670,7 @@ export class GroupsService {
     const qb = this.groupMemberRepository
       .createQueryBuilder('member')
       .leftJoinAndSelect('member.user', 'user')
-      .where('member."groupId" = :groupId', { groupId })
+      .where('member.groupId = :groupId', { groupId })
       .andWhere('member.status = :pendingStatus', {
         pendingStatus: GroupMemberStatus.PENDING,
       });
@@ -682,7 +681,7 @@ export class GroupsService {
     }
 
     const [requests, totalItems] = await qb
-      .orderBy('member."createdAt"', 'DESC')
+      .orderBy('member.createdAt', 'DESC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
@@ -796,6 +795,106 @@ export class GroupsService {
         : 'Quản trị viên nhóm đã từ chối yêu cầu gia nhập của bạn.',
       targetPath: `/groups/${group.id}`,
     });
+  }
+
+  async approveAllJoinRequests(
+    currentUser: AuthenticatedUser,
+    groupId: string,
+  ): Promise<GroupBulkActionResponse> {
+    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
+    this.assertGroupUnlocked(group);
+
+    const pendingRequests = await this.groupMemberRepository.find({
+      where: {
+        groupId: group.id,
+        status: GroupMemberStatus.PENDING,
+      },
+    });
+    if (pendingRequests.length === 0) {
+      return { processedCount: 0 };
+    }
+
+    const requestIds = pendingRequests.map((req) => req.id);
+    const now = new Date();
+
+    await this.dataSource.transaction(async (manager) => {
+      const memberRepo = manager.getRepository(GroupMember);
+      const groupRepo = manager.getRepository(Group);
+
+      await memberRepo.update(
+        { id: In(requestIds) },
+        {
+          status: GroupMemberStatus.APPROVED,
+          role: GroupMemberRole.MEMBER,
+          joinedAt: now,
+          reviewedById: currentUser.id,
+          reviewedAt: now,
+        },
+      );
+      await groupRepo.increment(
+        { id: group.id },
+        'membersCount',
+        pendingRequests.length,
+      );
+    });
+
+    await Promise.all([
+      ...pendingRequests.map((req) =>
+        this.postsService.invalidateUserFeedSnapshot(req.userId),
+      ),
+      ...pendingRequests.map((req) =>
+        this.sendDirectGroupNotice({
+          recipientId: req.userId,
+          actorId: currentUser.id,
+          type: NotificationType.GROUP_JOIN_APPROVED,
+          title: `Yêu cầu gia nhập nhóm ${group.name} đã được phê duyệt`,
+          description:
+            'Bạn hiện đã là thành viên chính thức và có thể đăng bài thảo luận.',
+          targetPath: `/groups/${group.id}`,
+        }),
+      ),
+    ]);
+
+    return { processedCount: pendingRequests.length };
+  }
+
+  async rejectAllJoinRequests(
+    currentUser: AuthenticatedUser,
+    groupId: string,
+    dto?: RejectJoinRequestDto,
+  ): Promise<GroupBulkActionResponse> {
+    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
+
+    const pendingRequests = await this.groupMemberRepository.find({
+      where: {
+        groupId: group.id,
+        status: GroupMemberStatus.PENDING,
+      },
+    });
+    if (pendingRequests.length === 0) {
+      return { processedCount: 0 };
+    }
+
+    const requestIds = pendingRequests.map((req) => req.id);
+    await this.groupMemberRepository.softDelete(requestIds);
+
+    const trimmedReason = dto?.reason?.trim();
+    await Promise.all(
+      pendingRequests.map((req) =>
+        this.sendDirectGroupNotice({
+          recipientId: req.userId,
+          actorId: currentUser.id,
+          type: NotificationType.GROUP_JOIN_REJECTED,
+          title: `Yêu cầu gia nhập nhóm ${group.name} chưa được chấp nhận`,
+          description: trimmedReason
+            ? `Lý do: ${trimmedReason}`
+            : 'Quản trị viên nhóm đã từ chối yêu cầu gia nhập của bạn.',
+          targetPath: `/groups/${group.id}`,
+        }),
+      ),
+    );
+
+    return { processedCount: pendingRequests.length };
   }
 
   async updateMemberRole(
@@ -1203,8 +1302,9 @@ export class GroupsService {
         groupReviewedById: currentUser.id,
         groupReviewedAt: new Date(),
       });
-      await postRepo.softDelete(post.id);
     });
+
+    await this.postsService.invalidateUserFeedSnapshot(post.authorId);
 
     if (post.authorId !== currentUser.id) {
       await this.sendDirectGroupNotice({
@@ -1213,9 +1313,222 @@ export class GroupsService {
         type: NotificationType.GROUP_POST_REJECTED,
         title: `Bài viết của bạn trong nhóm ${group.name} đã bị từ chối`,
         description: `Lý do: ${reason}`,
-        targetPath: `/groups/${group.id}`,
+        targetPath: `/post/${post.id}`,
       });
     }
+  }
+
+  async approveAllPendingPosts(
+    currentUser: AuthenticatedUser,
+    groupId: string,
+  ): Promise<GroupBulkActionResponse> {
+    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
+    this.assertGroupUnlocked(group);
+
+    const pendingPosts = await this.postRepository.find({
+      where: {
+        groupId: group.id,
+        groupApprovalStatus: GroupPostApprovalStatus.PENDING,
+      },
+    });
+    if (pendingPosts.length === 0) {
+      return { processedCount: 0 };
+    }
+
+    const postIds = pendingPosts.map((post) => post.id);
+    const now = new Date();
+
+    await this.dataSource.transaction(async (manager) => {
+      const postRepo = manager.getRepository(Post);
+      const groupRepo = manager.getRepository(Group);
+
+      await postRepo.update(
+        { id: In(postIds) },
+        {
+          groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+          groupReviewedById: currentUser.id,
+          groupReviewedAt: now,
+          groupRejectionReason: null,
+        },
+      );
+      await groupRepo.increment(
+        { id: group.id },
+        'postsCount',
+        pendingPosts.length,
+      );
+    });
+
+    const uniqueAuthors = [...new Set(pendingPosts.map((p) => p.authorId))];
+    await Promise.all([
+      ...uniqueAuthors.map((authorId) =>
+        this.postsService.invalidateUserFeedSnapshot(authorId),
+      ),
+      ...pendingPosts
+        .filter((post) => post.authorId !== currentUser.id)
+        .map((post) =>
+          this.sendDirectGroupNotice({
+            recipientId: post.authorId,
+            actorId: currentUser.id,
+            type: NotificationType.GROUP_POST_APPROVED,
+            title: `Bài viết của bạn trong nhóm ${group.name} đã được duyệt`,
+            description: `Nội dung: ${summarizePostExcerpt(post.content)}`,
+            targetPath: `/groups/${group.id}`,
+          }),
+        ),
+    ]);
+
+    return { processedCount: pendingPosts.length };
+  }
+
+  async rejectAllPendingPosts(
+    currentUser: AuthenticatedUser,
+    groupId: string,
+    dto: RejectGroupPostDto,
+  ): Promise<GroupBulkActionResponse> {
+    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
+
+    const pendingPosts = await this.postRepository.find({
+      where: {
+        groupId: group.id,
+        groupApprovalStatus: GroupPostApprovalStatus.PENDING,
+      },
+    });
+    if (pendingPosts.length === 0) {
+      return { processedCount: 0 };
+    }
+
+    const postIds = pendingPosts.map((post) => post.id);
+    const reason = dto.reason.trim();
+    const now = new Date();
+
+    await this.dataSource.transaction(async (manager) => {
+      const postRepo = manager.getRepository(Post);
+      await postRepo.update(
+        { id: In(postIds) },
+        {
+          groupApprovalStatus: GroupPostApprovalStatus.REJECTED,
+          groupRejectionReason: reason,
+          groupReviewedById: currentUser.id,
+          groupReviewedAt: now,
+        },
+      );
+    });
+
+    const uniqueAuthors = [...new Set(pendingPosts.map((p) => p.authorId))];
+    await Promise.all([
+      ...uniqueAuthors.map((authorId) =>
+        this.postsService.invalidateUserFeedSnapshot(authorId),
+      ),
+      ...pendingPosts
+        .filter((post) => post.authorId !== currentUser.id)
+        .map((post) =>
+          this.sendDirectGroupNotice({
+            recipientId: post.authorId,
+            actorId: currentUser.id,
+            type: NotificationType.GROUP_POST_REJECTED,
+            title: `Bài viết của bạn trong nhóm ${group.name} đã bị từ chối`,
+            description: `Lý do: ${reason}`,
+            targetPath: `/post/${post.id}`,
+          }),
+        ),
+    ]);
+
+    return { processedCount: pendingPosts.length };
+  }
+
+  async getMyPosts(
+    currentUser: AuthenticatedUser,
+    groupId: string,
+    query: GroupMyPostsQueryDto,
+  ): Promise<GroupMyPostsPayloadResponse> {
+    const group = await this.getGroupOrThrow(groupId);
+    const membership = await this.groupMemberRepository.findOne({
+      where: {
+        groupId: group.id,
+        userId: currentUser.id,
+        status: GroupMemberStatus.APPROVED,
+      },
+    });
+    if (!membership) {
+      throw new ForbiddenException(
+        'Bạn cần là thành viên của hội nhóm để xem thông tin cá nhân trong nhóm',
+      );
+    }
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const status = query.status ?? 'published';
+
+    const listQb = this.postRepository
+      .createQueryBuilder('post')
+      .leftJoinAndSelect('post.author', 'author')
+      .where('post.groupId = :groupId', { groupId: group.id })
+      .andWhere('post.authorId = :authorId', { authorId: currentUser.id });
+
+    if (status === 'rejected') {
+      listQb
+        .andWhere('post.groupApprovalStatus = :rejectedStatus', {
+          rejectedStatus: GroupPostApprovalStatus.REJECTED,
+        })
+        .orderBy('post.groupReviewedAt', 'DESC', 'NULLS LAST')
+        .addOrderBy('post.createdAt', 'DESC');
+    } else {
+      listQb
+        .andWhere('post.groupApprovalStatus IN (:...publishedStatuses)', {
+          publishedStatuses: [
+            GroupPostApprovalStatus.APPROVED,
+            GroupPostApprovalStatus.PENDING,
+          ],
+        })
+        .orderBy('post.createdAt', 'DESC');
+    }
+
+    const [[posts, totalItems], publishedCount, pendingCount, rejectedCount] =
+      await Promise.all([
+        listQb
+          .skip((page - 1) * limit)
+          .take(limit)
+          .getManyAndCount(),
+        this.postRepository.count({
+          where: {
+            groupId: group.id,
+            authorId: currentUser.id,
+            groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+          },
+        }),
+        this.postRepository.count({
+          where: {
+            groupId: group.id,
+            authorId: currentUser.id,
+            groupApprovalStatus: GroupPostApprovalStatus.PENDING,
+          },
+        }),
+        this.postRepository.count({
+          where: {
+            groupId: group.id,
+            authorId: currentUser.id,
+            groupApprovalStatus: GroupPostApprovalStatus.REJECTED,
+          },
+        }),
+      ]);
+
+    const items = await this.postsService.hydratePostsForViewer(
+      posts,
+      currentUser,
+    );
+
+    const joinedAtDate = membership.joinedAt ?? membership.createdAt ?? null;
+    return {
+      posts: items,
+      pagination: new PaginationMetaDto(page, limit, totalItems),
+      summary: {
+        joinedAt: joinedAtDate ? joinedAtDate.toISOString() : null,
+        role: membership.role,
+        publishedCount,
+        pendingCount,
+        rejectedCount,
+      },
+    };
   }
 
   async pinPost(

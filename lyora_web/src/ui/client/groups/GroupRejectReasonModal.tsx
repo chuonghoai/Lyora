@@ -17,7 +17,7 @@ export const GroupRejectReasonModal: React.FC<GroupRejectReasonModalProps> = ({
   isOpen,
   title,
   description,
-  confirmLabel = 'Từ chối & Xóa bài',
+  confirmLabel = 'Từ chối bài viết',
   isSubmitting,
   onClose,
   onSubmit,

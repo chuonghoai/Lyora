@@ -8,6 +8,7 @@ import {
 } from '../../../common/constants/redis-keys.constant';
 import { RedisService } from '../../../redis/redis.service';
 import { AiRuntimeConfigService } from '../../ai/services/ai-runtime-config.service';
+import { GroupPostApprovalStatus } from '../../groups/enums/group.enums';
 import { PostComment } from '../entities/post-comment.entity';
 import { PostFeedback } from '../entities/post-feedback.entity';
 import { PostReaction } from '../entities/post-reaction.entity';
@@ -25,6 +26,8 @@ export interface FeedCandidate {
   topics?: string[] | null;
   media?: unknown[] | null;
   taggedUserIds?: string[] | null;
+  groupId?: string | null;
+  groupApprovalStatus?: GroupPostApprovalStatus | null;
 }
 
 /** Tín hiệu cá nhân hóa của người xem, tính một lần cho mỗi lần dựng snapshot. */
@@ -236,7 +239,12 @@ export function rankFeedCandidates(
   now: number = Date.now(),
   weights: FeedRankingWeights = FEED_RANKING_WEIGHTS,
 ): string[] {
-  const scored = candidates
+  const eligible = candidates.filter(
+    (post) =>
+      post.groupApprovalStatus !== GroupPostApprovalStatus.REJECTED &&
+      post.groupApprovalStatus !== GroupPostApprovalStatus.PENDING,
+  );
+  const scored = eligible
     .map((post) => ({
       id: post.id,
       authorId: post.authorId,

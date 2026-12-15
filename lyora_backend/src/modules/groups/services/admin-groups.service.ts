@@ -177,14 +177,14 @@ export class AdminGroupsService {
       });
     }
     if (query.status === 'ACTIVE') {
-      qb.andWhere('grp."isLocked" = false');
+      qb.andWhere('grp.isLocked = false');
     } else if (query.status === 'LOCKED') {
-      qb.andWhere('grp."isLocked" = true');
+      qb.andWhere('grp.isLocked = true');
     }
     if (query.requirePostApproval === 'true') {
-      qb.andWhere('grp."requirePostApproval" = true');
+      qb.andWhere('grp.requirePostApproval = true');
     } else if (query.requirePostApproval === 'false') {
-      qb.andWhere('grp."requirePostApproval" = false');
+      qb.andWhere('grp.requirePostApproval = false');
     }
 
     const keyword = query.search?.trim();
@@ -235,7 +235,7 @@ export class AdminGroupsService {
     const qb = this.groupMemberRepository
       .createQueryBuilder('member')
       .leftJoinAndSelect('member.user', 'user')
-      .where('member."groupId" = :groupId', { groupId })
+      .where('member.groupId = :groupId', { groupId })
       .andWhere('member.status = :approvedStatus', {
         approvedStatus: GroupMemberStatus.APPROVED,
       });
@@ -256,12 +256,7 @@ export class AdminGroupsService {
       );
     }
 
-    qb.addSelect(
-      `CASE WHEN member.role = 'OWNER' THEN 0 WHEN member.role = 'ADMIN' THEN 1 ELSE 2 END`,
-      'role_priority',
-    )
-      .orderBy('role_priority', 'ASC')
-      .addOrderBy('member."joinedAt"', 'ASC');
+    qb.orderBy('member.role', 'ASC').addOrderBy('member.joinedAt', 'ASC');
 
     const [members, totalItems] = await qb
       .skip((page - 1) * limit)
@@ -295,7 +290,11 @@ export class AdminGroupsService {
     const qb = this.postRepository
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.author', 'author')
-      .where('post."groupId" = :groupId', { groupId });
+      .where('post.groupId = :groupId', { groupId })
+      .andWhere(
+        '(post.groupApprovalStatus IS NULL OR post.groupApprovalStatus != :rejectedGroupStatus)',
+        { rejectedGroupStatus: GroupPostApprovalStatus.REJECTED },
+      );
 
     const keyword = query.search?.trim();
     if (keyword) {

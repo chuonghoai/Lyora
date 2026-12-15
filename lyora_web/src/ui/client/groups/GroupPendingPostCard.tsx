@@ -87,7 +87,7 @@ export const GroupPendingPostCard: React.FC<GroupPendingPostCardProps> = ({
           className="h-9 px-3.5 text-xs border-error/40 text-error hover:bg-error/10"
         >
           <CloseIcon className="w-3.5 h-3.5" />
-          <span>Từ chối & Xóa</span>
+          <span>Từ chối</span>
         </Button>
         <Button
           type="button"

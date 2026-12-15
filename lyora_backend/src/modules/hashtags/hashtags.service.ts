@@ -17,6 +17,7 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { RedisService } from '../../redis/redis.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
+import { GroupPostApprovalStatus } from '../groups/enums/group.enums';
 import { Post } from '../posts/entities/post.entity';
 import {
   PostModerationStatus,
@@ -489,10 +490,11 @@ export class HashtagsService {
       .leftJoin(
         Post,
         'p',
-        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND p."deletedAt" IS NULL',
+        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND (p."groupId" IS NULL OR p."groupApprovalStatus" = :approvedGroupPostStatus) AND p."deletedAt" IS NULL',
         {
           activePostStatus: PostModerationStatus.ACTIVE,
           publicVisibility: PostVisibility.PUBLIC,
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
         },
       )
       .select('h.id', 'id')
@@ -554,10 +556,11 @@ export class HashtagsService {
       .leftJoin(
         Post,
         'p',
-        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND p."deletedAt" IS NULL',
+        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND (p."groupId" IS NULL OR p."groupApprovalStatus" = :approvedGroupPostStatus) AND p."deletedAt" IS NULL',
         {
           activePostStatus: PostModerationStatus.ACTIVE,
           publicVisibility: PostVisibility.PUBLIC,
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
         },
       )
       .select('h.id', 'id')
@@ -642,10 +645,11 @@ export class HashtagsService {
       .innerJoin(
         Post,
         'p',
-        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND p."deletedAt" IS NULL',
+        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND (p."groupId" IS NULL OR p."groupApprovalStatus" = :approvedGroupPostStatus) AND p."deletedAt" IS NULL',
         {
           activePostStatus: PostModerationStatus.ACTIVE,
           publicVisibility: PostVisibility.PUBLIC,
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
         },
       )
       .select('COUNT(DISTINCT p.id)', 'postsCount')

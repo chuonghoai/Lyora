@@ -1,4 +1,5 @@
 import { PaginationMetaDto } from '../../../common/dto/api-response.dto';
+import type { PostResponse } from '../../posts/interfaces/post-response.interface';
 import type { ProfileMediaViolationDto } from '../../users/dto/flag-profile-media-violation.dto';
 import {
   GroupJoinPolicy,
@@ -130,4 +131,22 @@ export interface AdminGroupDetailResponse extends AdminGroupItemResponse {
 export interface PaginatedAdminGroupsResponse {
   items: AdminGroupItemResponse[];
   meta: PaginationMetaDto;
+}
+
+export interface GroupBulkActionResponse {
+  processedCount: number;
+}
+
+export interface GroupMyProfileSummaryResponse {
+  joinedAt: string | null;
+  role: GroupMemberRole;
+  publishedCount: number;
+  pendingCount: number;
+  rejectedCount: number;
+}
+
+export interface GroupMyPostsPayloadResponse {
+  posts: PostResponse[];
+  pagination: PaginationMetaDto;
+  summary: GroupMyProfileSummaryResponse;
 }

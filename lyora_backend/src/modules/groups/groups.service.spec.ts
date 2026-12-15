@@ -85,10 +85,12 @@ describe('GroupsService', () => {
       findOne: jest.fn(),
       find: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
+      update: jest.fn().mockResolvedValue(undefined),
       softDelete: jest.fn().mockResolvedValue(undefined),
     };
     postRepo = {
       findOne: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
       update: jest.fn().mockResolvedValue(undefined),
       softDelete: jest.fn().mockResolvedValue(undefined),
@@ -311,7 +313,7 @@ describe('GroupsService', () => {
     );
   });
 
-  it('rejects pending post with reason, soft-deletes it, and sends reason notification', async () => {
+  it('rejects pending post with reason, keeps post in DB (no softDelete), and notifies author linking to post detail', async () => {
     const grp = makeGroup({ requirePostApproval: true });
     const pendingPost = {
       id: postId,
@@ -342,13 +344,285 @@ describe('GroupsService', () => {
         groupRejectionReason: 'Nội dung quảng cáo sai quy định nhóm',
       }),
     );
-    expect(postRepo.softDelete).toHaveBeenCalledWith(postId);
+    expect(postRepo.softDelete).not.toHaveBeenCalled();
+    expect(postsService.invalidateUserFeedSnapshot).toHaveBeenCalledWith(
+      memberUser.id,
+    );
     expect(notificationsService.createGroupNotice).toHaveBeenCalledWith(
       expect.objectContaining({
         recipientId: memberUser.id,
         type: NotificationType.GROUP_POST_REJECTED,
         description: 'Lý do: Nội dung quảng cáo sai quy định nhóm',
+        targetPath: `/post/${postId}`,
       }),
+    );
+  });
+
+  it.each([
+    {
+      scope: 'joined' as const,
+      expectedCondition:
+        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.deletedAt IS NULL',
+    },
+    {
+      scope: 'managed' as const,
+      expectedCondition:
+        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.role IN (:...adminRoles) AND gm.deletedAt IS NULL',
+    },
+    {
+      scope: 'invited' as const,
+      expectedCondition:
+        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :invitedStatus AND gm.deletedAt IS NULL',
+    },
+  ])(
+    'uses lowercase gm alias and unquoted property paths in findAll for scope=$scope',
+    async ({ scope, expectedCondition }) => {
+      const qb = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        innerJoin: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+      };
+      groupRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+
+      const res = await service.findAll(ownerUser, {
+        page: 1,
+        limit: 30,
+        scope,
+      });
+
+      expect(res.items).toEqual([]);
+      expect(qb.innerJoin).toHaveBeenCalledWith(
+        GroupMember,
+        'gm',
+        expectedCondition,
+        expect.objectContaining({ viewerId: ownerUser.id }),
+      );
+      if (scope === 'invited') {
+        expect(qb.andWhere).toHaveBeenCalledWith('grp.isLocked = false');
+      }
+      expect(qb.orderBy).toHaveBeenCalledWith('grp.membersCount', 'DESC');
+      expect(qb.addOrderBy).toHaveBeenCalledWith('grp.createdAt', 'DESC');
+    },
+  );
+
+  it('uses unquoted grp.isLocked filter in findAll for scope=discover', async () => {
+    const qb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    groupRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+
+    await service.findAll(ownerUser, { page: 1, limit: 12, scope: 'discover' });
+
+    expect(qb.innerJoin).not.toHaveBeenCalled();
+    expect(qb.andWhere).toHaveBeenCalledWith('grp.isLocked = false');
+  });
+
+  it('uses unquoted TypeORM property paths in getMembers and getJoinRequests ordering', async () => {
+    const grp = makeGroup({ privacy: GroupPrivacy.PUBLIC });
+    groupRepo.findOne = jest.fn().mockResolvedValue(grp);
+    memberRepo.findOne = jest.fn().mockResolvedValue({
+      id: requestId,
+      groupId,
+      userId: ownerUser.id,
+      role: GroupMemberRole.OWNER,
+      status: GroupMemberStatus.APPROVED,
+    });
+
+    const createMemberQb = () => ({
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    });
+
+    const membersQb = createMemberQb();
+    const requestsQb = createMemberQb();
+    memberRepo.createQueryBuilder = jest
+      .fn()
+      .mockReturnValueOnce(membersQb)
+      .mockReturnValueOnce(requestsQb);
+
+    await service.getMembers(ownerUser, groupId, { page: 1, limit: 20 });
+    expect(membersQb.where).toHaveBeenCalledWith('member.groupId = :groupId', {
+      groupId,
+    });
+    expect(membersQb.addSelect).not.toHaveBeenCalled();
+    expect(membersQb.orderBy).toHaveBeenCalledWith('member.role', 'ASC');
+    expect(membersQb.addOrderBy).toHaveBeenCalledWith('member.joinedAt', 'ASC');
+    expect(membersQb.addOrderBy).toHaveBeenCalledWith(
+      'member.createdAt',
+      'ASC',
+    );
+
+    await service.getJoinRequests(ownerUser, groupId, { page: 1, limit: 20 });
+    expect(requestsQb.where).toHaveBeenCalledWith('member.groupId = :groupId', {
+      groupId,
+    });
+    expect(requestsQb.orderBy).toHaveBeenCalledWith('member.createdAt', 'DESC');
+  });
+
+  it('approves and rejects all pending join requests in bulk', async () => {
+    const grp = makeGroup();
+    const pendingReqs = [
+      { id: requestId, groupId, userId: memberUser.id },
+      {
+        id: '66666666-6666-4666-8666-666666666666',
+        groupId,
+        userId: '77777777-7777-4777-8777-777777777777',
+      },
+    ] as GroupMember[];
+
+    groupRepo.findOne = jest.fn().mockResolvedValue(grp);
+    memberRepo.findOne = jest.fn().mockResolvedValue({
+      id: 'owner-mem',
+      groupId,
+      userId: ownerUser.id,
+      role: GroupMemberRole.OWNER,
+      status: GroupMemberStatus.APPROVED,
+    });
+    memberRepo.find = jest.fn().mockResolvedValue(pendingReqs);
+
+    const approvedRes = await service.approveAllJoinRequests(
+      ownerUser,
+      groupId,
+    );
+    expect(approvedRes).toEqual({ processedCount: 2 });
+    expect(memberRepo.update).toHaveBeenCalled();
+    expect(groupRepo.increment).toHaveBeenCalledWith(
+      { id: groupId },
+      'membersCount',
+      2,
+    );
+
+    const rejectedRes = await service.rejectAllJoinRequests(ownerUser, groupId);
+    expect(rejectedRes).toEqual({ processedCount: 2 });
+    expect(memberRepo.softDelete).toHaveBeenCalledWith([
+      requestId,
+      '66666666-6666-4666-8666-666666666666',
+    ]);
+  });
+
+  it('approves and rejects all pending posts in bulk without deleting rejected posts', async () => {
+    const grp = makeGroup({ requirePostApproval: true });
+    const pendingPosts = [
+      { id: postId, groupId, authorId: memberUser.id, content: 'Bài 1' },
+      {
+        id: '88888888-8888-4888-8888-888888888888',
+        groupId,
+        authorId: memberUser.id,
+        content: 'Bài 2',
+      },
+    ] as Post[];
+
+    groupRepo.findOne = jest.fn().mockResolvedValue(grp);
+    memberRepo.findOne = jest.fn().mockResolvedValue({
+      id: 'owner-mem',
+      groupId,
+      userId: ownerUser.id,
+      role: GroupMemberRole.OWNER,
+      status: GroupMemberStatus.APPROVED,
+    });
+    postRepo.find = jest.fn().mockResolvedValue(pendingPosts);
+
+    const approvedRes = await service.approveAllPendingPosts(
+      ownerUser,
+      groupId,
+    );
+    expect(approvedRes).toEqual({ processedCount: 2 });
+    expect(groupRepo.increment).toHaveBeenCalledWith(
+      { id: groupId },
+      'postsCount',
+      2,
+    );
+
+    const rejectedRes = await service.rejectAllPendingPosts(
+      ownerUser,
+      groupId,
+      {
+        reason: 'Không phù hợp với chủ đề tuần này',
+      },
+    );
+    expect(rejectedRes).toEqual({ processedCount: 2 });
+    expect(postRepo.softDelete).not.toHaveBeenCalled();
+    expect(notificationsService.createGroupNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: memberUser.id,
+        type: NotificationType.GROUP_POST_REJECTED,
+        targetPath: `/post/${postId}`,
+      }),
+    );
+  });
+
+  it('returns member summary, joinedAt, and rejected posts in getMyPosts', async () => {
+    const grp = makeGroup();
+    const joinedAt = new Date('2026-12-02T08:00:00Z');
+    groupRepo.findOne = jest.fn().mockResolvedValue(grp);
+    memberRepo.findOne = jest.fn().mockResolvedValue({
+      id: requestId,
+      groupId,
+      userId: memberUser.id,
+      role: GroupMemberRole.MEMBER,
+      status: GroupMemberStatus.APPROVED,
+      joinedAt,
+      createdAt: joinedAt,
+    });
+
+    const postsQb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest
+        .fn()
+        .mockResolvedValue([
+          [{ id: postId, groupId, authorId: memberUser.id }],
+          1,
+        ]),
+    };
+    postRepo.createQueryBuilder = jest.fn().mockReturnValue(postsQb);
+    postRepo.count = jest
+      .fn()
+      .mockResolvedValueOnce(3)
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(2);
+
+    const result = await service.getMyPosts(memberUser, groupId, {
+      page: 1,
+      limit: 10,
+      status: 'rejected',
+    });
+
+    expect(result.posts).toHaveLength(1);
+    expect(result.summary).toEqual({
+      joinedAt: joinedAt.toISOString(),
+      role: GroupMemberRole.MEMBER,
+      publishedCount: 3,
+      pendingCount: 1,
+      rejectedCount: 2,
+    });
+    expect(postsQb.andWhere).toHaveBeenCalledWith(
+      'post.groupApprovalStatus = :rejectedStatus',
+      { rejectedStatus: GroupPostApprovalStatus.REJECTED },
     );
   });
 });

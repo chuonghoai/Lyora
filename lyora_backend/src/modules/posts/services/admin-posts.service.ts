@@ -16,6 +16,7 @@ import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user
 import { Friendship } from '../../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../../friends/enums/friendship-status.enum';
 import { Group } from '../../groups/entities/group.entity';
+import { GroupPostApprovalStatus } from '../../groups/enums/group.enums';
 import { HashtagsService } from '../../hashtags/hashtags.service';
 import type { MentionResponseItem } from '../../hashtags/interfaces/hashtag.interface';
 import { normalizeHashtagName } from '../../hashtags/utils/social-text.util';
@@ -479,7 +480,11 @@ export class AdminPostsService {
 
     const qb = this.postRepository
       .createQueryBuilder('post')
-      .leftJoinAndSelect('post.author', 'author');
+      .leftJoinAndSelect('post.author', 'author')
+      .andWhere(
+        '(post.groupApprovalStatus IS NULL OR post.groupApprovalStatus != :rejectedGroupStatus)',
+        { rejectedGroupStatus: GroupPostApprovalStatus.REJECTED },
+      );
 
     if (query.status && query.status !== 'ALL') {
       qb.andWhere('post.moderationStatus = :status', { status: query.status });

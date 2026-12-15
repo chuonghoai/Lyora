@@ -17,12 +17,15 @@ import {
   type ReactionType,
 } from '@/features/posts';
 import {
+  AlertTriangleIcon,
   ArrowLeftIcon,
   BookmarkIcon,
+  ClockIcon,
   CloseIcon,
   CommentIcon,
   CopyIcon,
   EditIcon,
+  GlobeIcon,
   ImageIcon,
   LockIcon,
   ReactionIcon,
@@ -433,7 +436,7 @@ export const ClientPostDetailView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {controller.isOwnPost && (
+          {controller.isOwnPost && !controller.isGroupRejected && (
             <Button
               type="button"
               variant="secondary"
@@ -444,101 +447,275 @@ export const ClientPostDetailView: React.FC = () => {
               <span>Chỉnh sửa bài viết</span>
             </Button>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void controller.handleCopyPostLink()}
-            className="h-8 px-3 py-1 text-xs gap-1.5"
-          >
-            <CopyIcon className="w-3.5 h-3.5 text-muted" />
-            <span>Sao chép liên kết</span>
-          </Button>
+          {!controller.isGroupRejected && !controller.isGroupPending && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void controller.handleCopyPostLink()}
+              className="h-8 px-3 py-1 text-xs gap-1.5"
+            >
+              <CopyIcon className="w-3.5 h-3.5 text-muted" />
+              <span>Sao chép liên kết</span>
+            </Button>
+          )}
         </div>
       </div>
 
       {/* Main Post Detail Card */}
       <article className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
-        {/* Author Header */}
+        {/* Author Header (hoặc Nhóm + Tác giả nếu là bài viết trong nhóm) */}
         <header className="flex items-start justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-5">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => controller.handleOpenUserProfile(post.author.id)}
-                aria-label={`Xem hồ sơ của ${post.author.fullName}`}
-                className="block rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              >
-                <PostAvatarChip
-                  name={post.author.fullName}
-                  avatarUrl={post.author.avatarUrl}
-                  avatarViolation={post.author.avatarViolation}
-                  sizeClass="h-11 w-11 text-sm"
-                />
-              </button>
-              {post.author.avatarViolation && (
-                <AvatarViolationButton
-                  size="sm"
-                  onClick={() =>
-                    setViolationModalTarget({
-                      kind: 'AVATAR',
-                      subjectName: post.author.fullName,
-                      reason: post.author.avatarViolation!.reason,
-                      flaggedAt: post.author.avatarViolation!.flaggedAt,
-                      evidenceUrl:
-                        post.author.avatarViolation!.evidenceUrl ??
-                        post.author.avatarUrl ??
-                        null,
-                    })
-                  }
-                />
-              )}
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
+          {post.group ? (
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => controller.handleOpenGroup(post.group!.id)}
+                  aria-label={`Mở hội nhóm ${post.group.name}`}
+                  className="block rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  {post.group.avatarUrl ? (
+                    <AppImage
+                      src={post.group.avatarUrl}
+                      alt={post.group.name}
+                      className="h-12 w-12 rounded-xl border border-border object-cover"
+                    />
+                  ) : (
+                    <span className="grid h-12 w-12 place-items-center rounded-xl border border-border bg-secondary text-base font-bold text-primary-active">
+                      {post.group.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => controller.handleOpenUserProfile(post.author.id)}
-                  className="text-sm sm:text-base font-semibold text-foreground hover:text-primary hover:underline truncate cursor-pointer text-left"
+                  aria-label={`Xem hồ sơ của ${post.author.fullName}`}
+                  className="absolute -bottom-1.5 -right-1.5 rounded-full ring-2 ring-card cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
-                  {post.author.fullName}
+                  <PostAvatarChip
+                    name={post.author.fullName}
+                    avatarUrl={post.author.avatarUrl}
+                    avatarViolation={post.author.avatarViolation}
+                    sizeClass="h-7 w-7 text-[11px]"
+                  />
                 </button>
-                {controller.isOwnPost && (
-                  <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-primary-active">
-                    Bạn
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => controller.handleOpenGroup(post.group!.id)}
+                    className="text-sm sm:text-base font-bold text-foreground hover:text-primary hover:underline truncate cursor-pointer text-left"
+                  >
+                    {post.group.name}
+                  </button>
+                  {post.violationFlag && (
+                    <PostViolationBadge
+                      onClick={() =>
+                        setViolationModalTarget({
+                          kind: 'POST',
+                          postId: post.id,
+                          subjectName: post.author.fullName,
+                          reason: post.violationFlag!.reason,
+                          flaggedAt: post.violationFlag!.flaggedAt,
+                          postExcerpt: post.content,
+                        })
+                      }
+                    />
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs text-muted mt-0.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => controller.handleOpenUserProfile(post.author.id)}
+                    className="font-semibold text-foreground hover:text-primary hover:underline truncate cursor-pointer"
+                  >
+                    {post.author.fullName}
+                  </button>
+                  {controller.isOwnPost && (
+                    <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-primary-active">
+                      Bạn
+                    </span>
+                  )}
+                  <span aria-hidden="true">·</span>
+                  <time dateTime={post.createdAt} title={formatDateTime(post.createdAt)}>
+                    {formatDateTime(post.createdAt)}
+                  </time>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    {post.group.privacy === 'PRIVATE' ? (
+                      <>
+                        <LockIcon className="w-3 h-3 text-warning" />
+                        <span>Nhóm riêng tư</span>
+                      </>
+                    ) : (
+                      <>
+                        <GlobeIcon className="w-3 h-3" />
+                        <span>Nhóm công khai</span>
+                      </>
+                    )}
                   </span>
-                )}
-                {post.sharedPost && (
-                  <span className="text-xs text-muted font-normal">
-                    đã chia sẻ một bài viết
-                  </span>
-                )}
-                {post.violationFlag && (
-                  <PostViolationBadge
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => controller.handleOpenUserProfile(post.author.id)}
+                  aria-label={`Xem hồ sơ của ${post.author.fullName}`}
+                  className="block rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <PostAvatarChip
+                    name={post.author.fullName}
+                    avatarUrl={post.author.avatarUrl}
+                    avatarViolation={post.author.avatarViolation}
+                    sizeClass="h-11 w-11 text-sm"
+                  />
+                </button>
+                {post.author.avatarViolation && (
+                  <AvatarViolationButton
+                    size="sm"
                     onClick={() =>
                       setViolationModalTarget({
-                        kind: 'POST',
-                        postId: post.id,
+                        kind: 'AVATAR',
                         subjectName: post.author.fullName,
-                        reason: post.violationFlag!.reason,
-                        flaggedAt: post.violationFlag!.flaggedAt,
-                        postExcerpt: post.content,
+                        reason: post.author.avatarViolation!.reason,
+                        flaggedAt: post.author.avatarViolation!.flaggedAt,
+                        evidenceUrl:
+                          post.author.avatarViolation!.evidenceUrl ??
+                          post.author.avatarUrl ??
+                          null,
                       })
                     }
                   />
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 text-xs text-muted mt-0.5 tabular-nums">
-                <time dateTime={post.createdAt} title={formatDateTime(post.createdAt)}>
-                  {formatDateTime(post.createdAt)}
-                </time>
-                <span aria-hidden="true">·</span>
-                <PostVisibilityBadge visibility={post.visibility} />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => controller.handleOpenUserProfile(post.author.id)}
+                    className="text-sm sm:text-base font-semibold text-foreground hover:text-primary hover:underline truncate cursor-pointer text-left"
+                  >
+                    {post.author.fullName}
+                  </button>
+                  {controller.isOwnPost && (
+                    <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-primary-active">
+                      Bạn
+                    </span>
+                  )}
+                  {post.sharedPost && (
+                    <span className="text-xs text-muted font-normal">
+                      đã chia sẻ một bài viết
+                    </span>
+                  )}
+                  {post.violationFlag && (
+                    <PostViolationBadge
+                      onClick={() =>
+                        setViolationModalTarget({
+                          kind: 'POST',
+                          postId: post.id,
+                          subjectName: post.author.fullName,
+                          reason: post.violationFlag!.reason,
+                          flaggedAt: post.violationFlag!.flaggedAt,
+                          postExcerpt: post.content,
+                        })
+                      }
+                    />
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs text-muted mt-0.5 tabular-nums">
+                  <time dateTime={post.createdAt} title={formatDateTime(post.createdAt)}>
+                    {formatDateTime(post.createdAt)}
+                  </time>
+                  <span aria-hidden="true">·</span>
+                  <PostVisibilityBadge visibility={post.visibility} />
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </header>
+
+        {/* Trạng thái bài viết bị quản trị viên nhóm từ chối (chỉ duy nhất tác giả thấy) */}
+        {controller.isGroupRejected && (
+          <section
+            role="alert"
+            aria-label="Thông báo bài viết bị quản trị viên nhóm từ chối"
+            className="mx-4 mt-4 sm:mx-6 rounded-xl border border-error/35 bg-error/10 p-4 space-y-2.5 text-xs sm:text-sm"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-error/35 bg-card px-2.5 py-0.5 text-[11px] font-semibold text-error">
+                <AlertTriangleIcon className="w-3.5 h-3.5" />
+                <span>Bài viết bị quản trị viên nhóm từ chối</span>
+              </span>
+              {post.groupReviewedAt && (
+                <span className="text-[11px] text-muted tabular-nums">
+                  Xét duyệt lúc {formatDateTime(post.groupReviewedAt)}
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-error/25 bg-card p-3 space-y-1">
+              <p className="text-xs font-bold text-error">
+                Lý do từ chối từ quản trị viên nhóm:
+              </p>
+              <p className="text-xs sm:text-sm text-foreground leading-relaxed whitespace-pre-line break-words">
+                {post.groupRejectionReason?.trim() ||
+                  'Nội dung bài viết chưa đáp ứng quy định của hội nhóm.'}
+              </p>
+            </div>
+
+            <p className="text-xs text-muted leading-relaxed">
+              Chỉ duy nhất bạn mới có thể xem bài viết này. Bài viết không hiển thị trong hội nhóm và không xuất hiện trong danh sách đề xuất của hệ thống.
+            </p>
+
+            {post.group && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => controller.handleOpenGroup(post.group!.id)}
+                  className="h-8 px-3 text-xs bg-card"
+                >
+                  Quay lại hội nhóm
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() =>
+                    controller.handleOpenGroupRejectedPosts(post.group!.id)
+                  }
+                  className="h-8 px-3 text-xs"
+                >
+                  Xem danh sách bài bị từ chối
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Trạng thái bài viết đang chờ quản trị viên nhóm phê duyệt */}
+        {controller.isGroupPending && (
+          <section
+            role="status"
+            aria-label="Bài viết đang chờ quản trị viên nhóm phê duyệt"
+            className="mx-4 mt-4 sm:mx-6 rounded-xl border border-warning/35 bg-warning/10 p-4 space-y-1.5 text-xs"
+          >
+            <div className="flex items-center gap-2 font-semibold text-warning">
+              <ClockIcon className="w-4 h-4 shrink-0" />
+              <span>Bài viết đang chờ quản trị viên nhóm phê duyệt</span>
+            </div>
+            <p className="text-foreground/85 leading-relaxed">
+              Hiện chỉ bạn và quản trị viên nhóm nhìn thấy bài viết này. Bài viết sẽ hiển thị công khai trong nhóm ngay sau khi được duyệt.
+            </p>
+          </section>
+        )}
 
         {/* Moderation & Full Appeal History Block (Owner Only, HIDDEN Only) */}
         {controller.isOwnPost && post.moderationStatus === 'HIDDEN' && (
@@ -680,8 +857,10 @@ export const ClientPostDetailView: React.FC = () => {
           </div>
         )}
 
-        {/* Interaction Stats */}
-        <div className="mx-4 sm:mx-6 py-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
+        {/* Interaction Stats + 4 Action Buttons + Comments (ẩn khi bài đang chờ duyệt hoặc bị từ chối trong nhóm) */}
+        {!controller.isGroupPending && !controller.isGroupRejected && (
+          <>
+            <div className="mx-4 sm:mx-6 py-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
           <div className="flex items-center gap-1.5 min-h-5">
             {post.reactionCount > 0 ? (
               <button
@@ -1054,6 +1233,8 @@ export const ClientPostDetailView: React.FC = () => {
             ) : null}
           </div>
         </section>
+          </>
+        )}
       </article>
 
       <PostReactionsModal controller={controller} />

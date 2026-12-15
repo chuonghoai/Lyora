@@ -7,11 +7,14 @@ import type {
   AdminGroupsQueryParams,
   AdminUpdateGroupSettingsPayload,
   CreateGroupPayload,
+  GroupBulkActionResult,
   GroupDetail,
   GroupJoinRequestItem,
   GroupMemberItem,
   GroupMemberRole,
   GroupMembersQueryParams,
+  GroupMyPostsQueryParams,
+  GroupMyPostsResult,
   GroupSummary,
   GroupsQueryParams,
   JoinGroupPayload,
@@ -48,6 +51,11 @@ export interface IGroupRepository {
     memberId: string,
     reason?: string,
   ): Promise<ApiResponse<null>>;
+  approveAllJoinRequests(groupId: string): Promise<ApiResponse<GroupBulkActionResult>>;
+  rejectAllJoinRequests(
+    groupId: string,
+    reason?: string,
+  ): Promise<ApiResponse<GroupBulkActionResult>>;
   updateMemberRole(
     groupId: string,
     userId: string,
@@ -66,6 +74,15 @@ export interface IGroupRepository {
     groupId: string,
     params: GroupMembersQueryParams,
   ): Promise<ApiResponse<Post[]>>;
+  approveAllPendingPosts(groupId: string): Promise<ApiResponse<GroupBulkActionResult>>;
+  rejectAllPendingPosts(
+    groupId: string,
+    reason: string,
+  ): Promise<ApiResponse<GroupBulkActionResult>>;
+  getMyPosts(
+    groupId: string,
+    params: GroupMyPostsQueryParams,
+  ): Promise<ApiResponse<GroupMyPostsResult>>;
   approvePost(groupId: string, postId: string): Promise<ApiResponse<Post>>;
   rejectPost(groupId: string, postId: string, reason: string): Promise<ApiResponse<null>>;
   pinPost(groupId: string, postId: string): Promise<ApiResponse<Post>>;
@@ -207,6 +224,30 @@ export class GroupRepository implements IGroupRepository {
     );
   }
 
+  async approveAllJoinRequests(
+    groupId: string,
+  ): Promise<ApiResponse<GroupBulkActionResult>> {
+    return apiClient.post<
+      ApiResponse<GroupBulkActionResult>,
+      ApiResponse<GroupBulkActionResult>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.GROUPS}/${encodeURIComponent(groupId)}/join-requests/approve-all`,
+    );
+  }
+
+  async rejectAllJoinRequests(
+    groupId: string,
+    reason?: string,
+  ): Promise<ApiResponse<GroupBulkActionResult>> {
+    return apiClient.post<
+      ApiResponse<GroupBulkActionResult>,
+      ApiResponse<GroupBulkActionResult>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.GROUPS}/${encodeURIComponent(groupId)}/join-requests/reject-all`,
+      reason ? { reason } : {},
+    );
+  }
+
   async updateMemberRole(
     groupId: string,
     userId: string,
@@ -256,6 +297,40 @@ export class GroupRepository implements IGroupRepository {
   ): Promise<ApiResponse<Post[]>> {
     return apiClient.get<ApiResponse<Post[]>, ApiResponse<Post[]>>(
       `${CORE_CONSTANTS.API_ENDPOINTS.GROUPS}/${encodeURIComponent(groupId)}/pending-posts`,
+      { params },
+    );
+  }
+
+  async approveAllPendingPosts(
+    groupId: string,
+  ): Promise<ApiResponse<GroupBulkActionResult>> {
+    return apiClient.post<
+      ApiResponse<GroupBulkActionResult>,
+      ApiResponse<GroupBulkActionResult>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.GROUPS}/${encodeURIComponent(groupId)}/pending-posts/approve-all`,
+    );
+  }
+
+  async rejectAllPendingPosts(
+    groupId: string,
+    reason: string,
+  ): Promise<ApiResponse<GroupBulkActionResult>> {
+    return apiClient.post<
+      ApiResponse<GroupBulkActionResult>,
+      ApiResponse<GroupBulkActionResult>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.GROUPS}/${encodeURIComponent(groupId)}/pending-posts/reject-all`,
+      { reason },
+    );
+  }
+
+  async getMyPosts(
+    groupId: string,
+    params: GroupMyPostsQueryParams,
+  ): Promise<ApiResponse<GroupMyPostsResult>> {
+    return apiClient.get<ApiResponse<GroupMyPostsResult>, ApiResponse<GroupMyPostsResult>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.GROUPS}/${encodeURIComponent(groupId)}/my-posts`,
       { params },
     );
   }

@@ -2,31 +2,10 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
 import { useAcceptedFriendsQuery } from '@/features/friends';
-import {
-  useApproveGroupJoinRequestMutation,
-  useApproveGroupPostMutation,
-  useCancelGroupJoinRequestMutation,
-  useDeleteGroupMutation,
-  useGroupDetailQuery,
-  useGroupJoinRequestsQuery,
-  useGroupMembersQuery,
-  useGroupPendingPostsQuery,
-  useInviteGroupFriendsMutation,
-  useJoinGroupMutation,
-  useLeaveCommunityGroupMutation,
-  usePinGroupPostMutation,
-  useRejectGroupJoinRequestMutation,
-  useRejectGroupPostMutation,
-  useRemoveCommunityGroupMemberMutation,
-  useRespondGroupInvitationMutation,
-  useUpdateGroupMemberRoleMutation,
-  useUpdateGroupMutation,
-  type GroupMemberRole,
-  type UpdateGroupPayload,
-} from '@/features/groups';
+import { useApproveAllGroupJoinRequestsMutation, useApproveAllGroupPostsMutation, useApproveGroupJoinRequestMutation, useApproveGroupPostMutation, useCancelGroupJoinRequestMutation, useDeleteGroupMutation, useGroupDetailQuery, useGroupJoinRequestsQuery, useGroupMembersQuery, useGroupMyPostsQuery, useGroupPendingPostsQuery, useInviteGroupFriendsMutation, useJoinGroupMutation, useLeaveCommunityGroupMutation, usePinGroupPostMutation, useRejectAllGroupJoinRequestsMutation, useRejectAllGroupPostsMutation, useRejectGroupJoinRequestMutation, useRejectGroupPostMutation, useRemoveCommunityGroupMemberMutation, useRespondGroupInvitationMutation, useUpdateGroupMemberRoleMutation, useUpdateGroupMutation, type GroupMemberRole, type UpdateGroupPayload } from '@/features/groups';
 import { type Post } from '@/features/posts';
 import { useUserProfileQuery } from '@/features/user';
-import { getClientProfilePath, ROUTES } from '@/routes/paths';
+import { getClientPostDetailPath, getClientProfilePath, ROUTES } from '@/routes/paths';
 import {
   usePostFeedController,
   type FriendContactItem,
@@ -35,6 +14,7 @@ import {
 export type GroupDetailTab =
   | 'discussion'
   | 'members'
+  | 'my-profile'
   | 'requests'
   | 'pending-posts'
   | 'settings';
@@ -58,12 +38,20 @@ export function useGroupDetailController() {
   const [membersPage, setMembersPage] = useState(1);
   const [requestsPage, setRequestsPage] = useState(1);
   const [pendingPostsPage, setPendingPostsPage] = useState(1);
+  const [myPostsPage, setMyPostsPage] = useState(1);
 
   const [isQuestionsModalOpen, setIsQuestionsModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isTransferOwnerModalOpen, setIsTransferOwnerModalOpen] = useState(false);
   const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
   const [isDeleteGroupConfirmOpen, setIsDeleteGroupConfirmOpen] = useState(false);
+  const [isApproveAllRequestsConfirmOpen, setIsApproveAllRequestsConfirmOpen] =
+    useState(false);
+  const [isRejectAllRequestsConfirmOpen, setIsRejectAllRequestsConfirmOpen] =
+    useState(false);
+  const [isApproveAllPostsConfirmOpen, setIsApproveAllPostsConfirmOpen] =
+    useState(false);
+  const [isRejectAllPostsModalOpen, setIsRejectAllPostsModalOpen] = useState(false);
   const [rejectTargetPost, setRejectTargetPost] = useState<Post | null>(null);
   const [removeTargetPost, setRemoveTargetPost] = useState<Post | null>(null);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
@@ -88,11 +76,15 @@ export function useGroupDetailController() {
   const requestedTab = searchParams.get('tab');
   const activeTab: GroupDetailTab = (() => {
     if (requestedTab === 'members') return 'members';
+    if (requestedTab === 'my-profile' && isApprovedMember) return 'my-profile';
     if (requestedTab === 'requests' && isGroupAdmin) return 'requests';
     if (requestedTab === 'pending-posts' && isGroupAdmin) return 'pending-posts';
     if (requestedTab === 'settings' && isGroupAdmin) return 'settings';
     return 'discussion';
   })();
+
+  const myProfileSection: 'posts' | 'rejected' =
+    searchParams.get('section') === 'rejected' ? 'rejected' : 'posts';
 
   const userProfileQuery = useUserProfileQuery({ enabled: Boolean(currentUser) });
   const acceptedFriendsQuery = useAcceptedFriendsQuery({ enabled: Boolean(currentUser) });
@@ -127,6 +119,10 @@ export function useGroupDetailController() {
       isTransferOwnerModalOpen ||
       isLeaveConfirmOpen ||
       isDeleteGroupConfirmOpen ||
+      isApproveAllRequestsConfirmOpen ||
+      isRejectAllRequestsConfirmOpen ||
+      isApproveAllPostsConfirmOpen ||
+      isRejectAllPostsModalOpen ||
       Boolean(rejectTargetPost) ||
       Boolean(removeTargetPost),
   });
@@ -159,6 +155,16 @@ export function useGroupDetailController() {
     { enabled: Boolean(group && isGroupAdmin && activeTab === 'pending-posts') },
   );
 
+  const myPostsQuery = useGroupMyPostsQuery(
+    groupId,
+    {
+      page: myPostsPage,
+      limit: 10,
+      status: myProfileSection === 'rejected' ? 'rejected' : 'published',
+    },
+    { enabled: Boolean(group && isApprovedMember && activeTab === 'my-profile') },
+  );
+
   const joinMutation = useJoinGroupMutation();
   const cancelRequestMutation = useCancelGroupJoinRequestMutation();
   const leaveMutation = useLeaveCommunityGroupMutation();
@@ -166,12 +172,16 @@ export function useGroupDetailController() {
   const deleteGroupMutation = useDeleteGroupMutation();
   const approveRequestMutation = useApproveGroupJoinRequestMutation();
   const rejectRequestMutation = useRejectGroupJoinRequestMutation();
+  const approveAllRequestsMutation = useApproveAllGroupJoinRequestsMutation();
+  const rejectAllRequestsMutation = useRejectAllGroupJoinRequestsMutation();
   const updateMemberRoleMutation = useUpdateGroupMemberRoleMutation();
   const removeMemberMutation = useRemoveCommunityGroupMemberMutation();
   const inviteFriendsMutation = useInviteGroupFriendsMutation();
   const respondInvitationMutation = useRespondGroupInvitationMutation();
   const approvePostMutation = useApproveGroupPostMutation();
   const rejectPostMutation = useRejectGroupPostMutation();
+  const approveAllPostsMutation = useApproveAllGroupPostsMutation();
+  const rejectAllPostsMutation = useRejectAllGroupPostsMutation();
   const pinPostMutation = usePinGroupPostMutation();
 
   const existingMemberIds = useMemo(() => {
@@ -195,6 +205,31 @@ export function useGroupDetailController() {
       const next = new URLSearchParams(prev);
       if (tab === 'discussion') next.delete('tab');
       else next.set('tab', tab);
+      if (tab !== 'my-profile') {
+        next.delete('section');
+      }
+      return next;
+    });
+  };
+
+  const handleOpenMyProfile = (section: 'posts' | 'rejected' = 'posts') => {
+    setMyPostsPage(1);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', 'my-profile');
+      if (section === 'rejected') next.set('section', 'rejected');
+      else next.delete('section');
+      return next;
+    });
+  };
+
+  const handleSelectMyProfileSection = (section: 'posts' | 'rejected') => {
+    setMyPostsPage(1);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', 'my-profile');
+      if (section === 'rejected') next.set('section', 'rejected');
+      else next.delete('section');
       return next;
     });
   };
@@ -348,6 +383,36 @@ export function useGroupDetailController() {
     }
   };
 
+  const handleApproveAllRequests = async () => {
+    if (!group) return;
+    try {
+      const res = await approveAllRequestsMutation.mutateAsync(group.id);
+      setIsApproveAllRequestsConfirmOpen(false);
+      toast.success(
+        res.processedCount > 0
+          ? `Đã phê duyệt tất cả ${res.processedCount} yêu cầu gia nhập.`
+          : 'Không còn yêu cầu gia nhập nào đang chờ.',
+      );
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  };
+
+  const handleRejectAllRequests = async () => {
+    if (!group) return;
+    try {
+      const res = await rejectAllRequestsMutation.mutateAsync({ groupId: group.id });
+      setIsRejectAllRequestsConfirmOpen(false);
+      toast.info(
+        res.processedCount > 0
+          ? `Đã từ chối tất cả ${res.processedCount} yêu cầu gia nhập.`
+          : 'Không còn yêu cầu gia nhập nào đang chờ.',
+      );
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  };
+
   const handleChangeMemberRole = async (userId: string, role: GroupMemberRole) => {
     if (!group) return;
     setBusyMemberId(userId);
@@ -415,11 +480,44 @@ export function useGroupDetailController() {
         reason,
       });
       setRejectTargetPost(null);
-      toast.info('Đã từ chối, xóa bài viết và gửi lý do tới tác giả.');
+      toast.info('Đã từ chối bài viết và gửi lý do tới tác giả.');
     } catch (error) {
       toast.error(getErrorMessage(error));
     } finally {
       setBusyPendingPostId(null);
+    }
+  };
+
+  const handleApproveAllPendingPosts = async () => {
+    if (!group) return;
+    try {
+      const res = await approveAllPostsMutation.mutateAsync(group.id);
+      setIsApproveAllPostsConfirmOpen(false);
+      toast.success(
+        res.processedCount > 0
+          ? `Đã phê duyệt tất cả ${res.processedCount} bài viết chờ duyệt.`
+          : 'Không còn bài viết nào đang chờ duyệt.',
+      );
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  };
+
+  const handleRejectAllPendingPosts = async (reason: string) => {
+    if (!group) return;
+    try {
+      const res = await rejectAllPostsMutation.mutateAsync({
+        groupId: group.id,
+        reason,
+      });
+      setIsRejectAllPostsModalOpen(false);
+      toast.info(
+        res.processedCount > 0
+          ? `Đã từ chối tất cả ${res.processedCount} bài viết và gửi lý do tới tác giả.`
+          : 'Không còn bài viết nào đang chờ duyệt.',
+      );
+    } catch (error) {
+      toast.error(getErrorMessage(error));
     }
   };
 
@@ -449,11 +547,17 @@ export function useGroupDetailController() {
     navigate(getClientProfilePath(targetUserId, currentUser?.id));
   };
 
+  const handleOpenPostDetailPage = (targetPostId: string) => {
+    navigate(getClientPostDetailPath(targetPostId));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return {
     group,
     isLoadingGroup: detailQuery.isLoading,
     isGroupError: detailQuery.isError,
     activeTab,
+    myProfileSection,
     canBrowseContent,
     isApprovedMember,
     isPendingMember,
@@ -461,6 +565,13 @@ export function useGroupDetailController() {
     isOwner,
     isGroupAdmin,
     currentUserId: currentUser?.id ?? null,
+    currentUser: profileUser
+      ? {
+          id: profileUser.id,
+          fullName: profileUser.fullName,
+          avatarUrl: profileUser.avatarUrl,
+        }
+      : null,
 
     feedController,
     friends: rawFriends,
@@ -472,6 +583,7 @@ export function useGroupDetailController() {
     members: membersQuery.data?.items ?? [],
     membersMeta: membersQuery.data?.meta,
     isLoadingMembers: membersQuery.isLoading,
+    isMembersError: membersQuery.isError,
 
     requestsPage,
     joinRequests: joinRequestsQuery.data?.items ?? [],
@@ -483,11 +595,22 @@ export function useGroupDetailController() {
     pendingPostsMeta: pendingPostsQuery.data?.meta,
     isLoadingPendingPosts: pendingPostsQuery.isLoading,
 
+    myPostsPage,
+    myPosts: myPostsQuery.data?.posts ?? [],
+    myPostsPagination: myPostsQuery.data?.pagination ?? null,
+    myProfileSummary: myPostsQuery.data?.summary ?? null,
+    isLoadingMyPosts: myPostsQuery.isLoading,
+    isMyPostsError: myPostsQuery.isError,
+
     isQuestionsModalOpen,
     isInviteModalOpen,
     isTransferOwnerModalOpen,
     isLeaveConfirmOpen,
     isDeleteGroupConfirmOpen,
+    isApproveAllRequestsConfirmOpen,
+    isRejectAllRequestsConfirmOpen,
+    isApproveAllPostsConfirmOpen,
+    isRejectAllPostsModalOpen,
     rejectTargetPost,
     removeTargetPost,
     busyMemberId,
@@ -501,15 +624,28 @@ export function useGroupDetailController() {
     isInviting: inviteFriendsMutation.isPending,
     isTransferringOwner: updateMemberRoleMutation.isPending,
     isRejectingPost: rejectPostMutation.isPending,
+    isApprovingAllRequests: approveAllRequestsMutation.isPending,
+    isRejectingAllRequests: rejectAllRequestsMutation.isPending,
+    isApprovingAllPosts: approveAllPostsMutation.isPending,
+    isRejectingAllPosts: rejectAllPostsMutation.isPending,
+    isBulkRequestsBusy:
+      approveAllRequestsMutation.isPending || rejectAllRequestsMutation.isPending,
+    isBulkPostsBusy:
+      approveAllPostsMutation.isPending || rejectAllPostsMutation.isPending,
 
     handleSelectTab,
+    handleOpenMyProfile,
+    handleSelectMyProfileSection,
     handleMemberSearchChange: (value: string) => {
       setMemberSearch(value);
       setMembersPage(1);
     },
     handleChangeMembersPage: setMembersPage,
+    handleRetryMembers: () => void membersQuery.refetch(),
     handleChangeRequestsPage: setRequestsPage,
     handleChangePendingPostsPage: setPendingPostsPage,
+    handleChangeMyPostsPage: setMyPostsPage,
+    handleRetryMyPosts: () => void myPostsQuery.refetch(),
     handleJoinGroup,
     handleCloseQuestionsModal: () => setIsQuestionsModalOpen(false),
     handleSubmitJoinQuestions,
@@ -529,17 +665,35 @@ export function useGroupDetailController() {
     handleDeleteGroup,
     handleApproveRequest,
     handleRejectRequest,
+    handleOpenApproveAllRequestsConfirm: () =>
+      setIsApproveAllRequestsConfirmOpen(true),
+    handleCloseApproveAllRequestsConfirm: () =>
+      setIsApproveAllRequestsConfirmOpen(false),
+    handleApproveAllRequests,
+    handleOpenRejectAllRequestsConfirm: () =>
+      setIsRejectAllRequestsConfirmOpen(true),
+    handleCloseRejectAllRequestsConfirm: () =>
+      setIsRejectAllRequestsConfirmOpen(false),
+    handleRejectAllRequests,
     handleChangeMemberRole,
     handleRemoveMember,
     handleApprovePendingPost,
     handleOpenRejectPostModal: setRejectTargetPost,
     handleCloseRejectPostModal: () => setRejectTargetPost(null),
     handleRejectPendingPost,
+    handleOpenApproveAllPostsConfirm: () => setIsApproveAllPostsConfirmOpen(true),
+    handleCloseApproveAllPostsConfirm: () =>
+      setIsApproveAllPostsConfirmOpen(false),
+    handleApproveAllPendingPosts,
+    handleOpenRejectAllPostsModal: () => setIsRejectAllPostsModalOpen(true),
+    handleCloseRejectAllPostsModal: () => setIsRejectAllPostsModalOpen(false),
+    handleRejectAllPendingPosts,
     handleTogglePinPost,
     handleRequestRemoveGroupPost: setRemoveTargetPost,
     handleCloseRemoveGroupPost: () => setRemoveTargetPost(null),
     handleConfirmRemoveGroupPost,
     handleOpenUserProfile,
+    handleOpenPostDetailPage,
     handleRetryGroup: () => void detailQuery.refetch(),
     handleBackToGroups: () => navigate(ROUTES.CLIENT.GROUPS),
   };

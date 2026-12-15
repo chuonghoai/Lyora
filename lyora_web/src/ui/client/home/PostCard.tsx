@@ -1569,7 +1569,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                 Đang chờ quản trị viên nhóm phê duyệt
               </p>
               <p className="text-foreground/85 mt-0.5">
-                Hiện chỉ bạn và quản trị viên nhóm nhìn thấy bài viết này. Nội dung sẽ hiển thị rõ ngay sau khi được duyệt.
+                Hiện chỉ bạn và quản trị viên nhóm nhìn thấy bài viết này. Bài viết sẽ hiển thị công khai trong nhóm sau khi được phê duyệt.
               </p>
             </div>
           </div>
@@ -1588,29 +1588,34 @@ export const PostCard: React.FC<PostCardProps> = ({
         </div>
       )}
 
-      {/* Nội dung chữ + Media + Chia sẻ (làm mờ khi đang chờ quản trị viên nhóm duyệt) */}
-      <div className={isPendingGroupApproval ? 'relative my-2' : ''}>
-        <div
-          className={
-            isPendingGroupApproval
-              ? 'blur-[3px] opacity-65 select-none pointer-events-none'
-              : ''
-          }
-          aria-hidden={isPendingGroupApproval ? true : undefined}
-        >
+      {/* Nội dung chữ + Media + Chia sẻ (hiện rõ cho người đăng bài dù đang chờ duyệt) */}
+      {(!isPendingGroupApproval || isOwnPost) ? (
+        <div>
           {post.content && (
             <div className="px-4 py-3 sm:px-5">
               <div
-                onClick={() => controller.handleOpenPostDetail(post.id)}
+                onClick={() =>
+                  isPendingGroupApproval
+                    ? controller.handleOpenPostDetailPage(post.id)
+                    : controller.handleOpenPostDetail(post.id)
+                }
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    controller.handleOpenPostDetail(post.id);
+                    if (isPendingGroupApproval) {
+                      controller.handleOpenPostDetailPage(post.id);
+                    } else {
+                      controller.handleOpenPostDetail(post.id);
+                    }
                   }
                 }}
-                title="Nhấn để xem chi tiết bài viết và bình luận"
+                title={
+                  isPendingGroupApproval
+                    ? 'Nhấn để xem chi tiết bài viết chờ duyệt'
+                    : 'Nhấn để xem chi tiết bài viết và bình luận'
+                }
                 className="cursor-pointer rounded-xl -mx-1 px-1 py-0.5 hover:bg-background/50 transition-colors"
               >
                 <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground">
@@ -1655,16 +1660,11 @@ export const PostCard: React.FC<PostCardProps> = ({
             </div>
           )}
         </div>
-
-        {isPendingGroupApproval && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-card/95 px-3.5 py-1.5 text-xs font-semibold text-warning shadow-sm">
-              <ClockIcon className="w-3.5 h-3.5" />
-              <span>Nội dung đang chờ phê duyệt</span>
-            </span>
-          </div>
-        )}
-      </div>
+      ) : (
+        <div className="px-4 py-5 sm:px-5 text-center text-xs text-muted">
+          Nội dung bài viết đang chờ quản trị viên nhóm phê duyệt.
+        </div>
+      )}
 
       {/* Thanh thống kê + 4 nút hành động & Bình luận (ẩn khi đang chờ duyệt nhóm) */}
       {!isPendingGroupApproval && (

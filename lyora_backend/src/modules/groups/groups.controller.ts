@@ -22,6 +22,7 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
 import { CreateGroupDto } from './dto/create-group.dto';
 import { GroupMemberQueryDto } from './dto/group-member-query.dto';
+import { GroupMyPostsQueryDto } from './dto/group-my-posts-query.dto';
 import { GroupQueryDto } from './dto/group-query.dto';
 import { InviteGroupMembersDto } from './dto/invite-group-members.dto';
 import { JoinGroupDto } from './dto/join-group.dto';
@@ -168,6 +169,27 @@ export class GroupsController {
     return this.groupsService.getJoinRequests(currentUser, id, query);
   }
 
+  @Post(':id/join-requests/approve-all')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã phê duyệt toàn bộ yêu cầu gia nhập nhóm')
+  async approveAllJoinRequests(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.groupsService.approveAllJoinRequests(currentUser, id);
+  }
+
+  @Post(':id/join-requests/reject-all')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã từ chối toàn bộ yêu cầu gia nhập nhóm')
+  async rejectAllJoinRequests(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() dto?: RejectJoinRequestDto,
+  ) {
+    return this.groupsService.rejectAllJoinRequests(currentUser, id, dto);
+  }
+
   @Post(':id/join-requests/:memberId/approve')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage('Đã phê duyệt thành viên gia nhập nhóm')
@@ -236,6 +258,16 @@ export class GroupsController {
     return this.groupsService.respondInvitation(currentUser, id, dto);
   }
 
+  @Get(':id/my-posts')
+  @ResponseMessage('Lấy thông tin bài viết cá nhân trong nhóm thành công')
+  async getMyPosts(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Query() query: GroupMyPostsQueryDto,
+  ) {
+    return this.groupsService.getMyPosts(currentUser, id, query);
+  }
+
   @Get(':id/pending-posts')
   @ResponseMessage('Lấy danh sách bài viết chờ duyệt thành công')
   async getPendingPosts(
@@ -244,6 +276,27 @@ export class GroupsController {
     @Query() query: GroupMemberQueryDto,
   ) {
     return this.groupsService.getPendingPosts(currentUser, id, query);
+  }
+
+  @Post(':id/pending-posts/approve-all')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã phê duyệt toàn bộ bài viết chờ duyệt')
+  async approveAllPendingPosts(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.groupsService.approveAllPendingPosts(currentUser, id);
+  }
+
+  @Post(':id/pending-posts/reject-all')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã từ chối toàn bộ bài viết chờ duyệt')
+  async rejectAllPendingPosts(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() dto: RejectGroupPostDto,
+  ) {
+    return this.groupsService.rejectAllPendingPosts(currentUser, id, dto);
   }
 
   @Post(':id/posts/:postId/approve')
@@ -259,7 +312,7 @@ export class GroupsController {
 
   @Post(':id/posts/:postId/reject')
   @HttpCode(HttpStatus.OK)
-  @ResponseMessage('Đã từ chối và gỡ bài viết chờ duyệt')
+  @ResponseMessage('Đã từ chối bài viết chờ duyệt')
   async rejectPost(
     @CurrentUser() currentUser: AuthenticatedUser,
     @Param('id', VietnameseParseUUIDPipe) id: string,

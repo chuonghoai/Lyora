@@ -130,7 +130,7 @@ export const GroupSettingsPanel: React.FC<GroupSettingsPanelProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto w-full max-w-[1076px] space-y-5">
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-sm space-y-5"
@@ -357,7 +357,7 @@ export const GroupSettingsPanel: React.FC<GroupSettingsPanelProps> = ({
               Kiểm duyệt bài viết trước khi hiển thị
             </p>
             <p className="text-xs text-muted mt-0.5">
-              Khi bật, bài đăng của thành viên thường sẽ được làm mờ cho tới khi quản trị viên nhóm bấm duyệt.
+              Khi bật, bài đăng của thành viên thường sẽ ở trạng thái chờ duyệt và chỉ hiển thị công khai sau khi quản trị viên nhóm bấm duyệt.
             </p>
           </div>
           <input

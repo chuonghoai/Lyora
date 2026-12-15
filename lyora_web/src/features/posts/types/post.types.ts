@@ -105,6 +105,8 @@ export interface Post {
   mentions?: TextMentionItem[];
   group?: PostGroupSummary | null;
   groupApprovalStatus?: GroupPostApprovalStatus | null;
+  groupRejectionReason?: string | null;
+  groupReviewedAt?: string | null;
   groupPinnedAt?: string | null;
   authorGroupRole?: GroupMemberRole | null;
   sharedPostId?: string | null;

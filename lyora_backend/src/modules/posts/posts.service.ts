@@ -477,6 +477,12 @@ export class PostsService {
       );
     }
 
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+      throw new BadRequestException(
+        'Bài viết đã bị quản trị viên nhóm từ chối, không thể chỉnh sửa',
+      );
+    }
+
     const nextContent =
       dto.content !== undefined ? dto.content.trim() : post.content;
     const nextMedia = dto.media !== undefined ? dto.media : (post.media ?? []);
@@ -811,10 +817,20 @@ export class PostsService {
         friendIds,
         joinedGroupIds,
       )
+        .andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
+          { approvedRecommendedGroupStatus: GroupPostApprovalStatus.APPROVED },
+        )
         .andWhere('post.createdAt >= :feedSince', { feedSince: windowStart })
         .orderBy('post.createdAt', 'DESC')
         .take(FEED_CANDIDATE_LIMIT)
         .getMany();
+
+      const eligibleCandidates = candidates.filter(
+        (post) =>
+          !post.groupId ||
+          post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED,
+      );
 
       // Ranh giới giữa phần được xếp hạng và phần "mới nhất" phía sau.
       const olderThan =
@@ -827,12 +843,20 @@ export class PostsService {
         friendIds,
         joinedGroupIds,
       )
+        .andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
+          { approvedRecommendedGroupStatus: GroupPostApprovalStatus.APPROVED },
+        )
         .andWhere('post.createdAt < :feedOlderThan', {
           feedOlderThan: olderThan,
         })
         .getCount();
 
-      const ids = await ranking.rank(currentUser.id, friendIds, candidates);
+      const ids = await ranking.rank(
+        currentUser.id,
+        friendIds,
+        eligibleCandidates,
+      );
       snapshot = {
         ids,
         builtAt: Date.now(),
@@ -858,6 +882,10 @@ export class PostsService {
         friendIds,
         joinedGroupIds,
       )
+        .andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
+          { approvedRecommendedGroupStatus: GroupPostApprovalStatus.APPROVED },
+        )
         .andWhere('post.id IN (:...feedPageIds)', { feedPageIds: pageIds })
         .getMany();
       const byId = new Map(posts.map((post) => [post.id, post]));
@@ -877,6 +905,10 @@ export class PostsService {
         friendIds,
         joinedGroupIds,
       )
+        .andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
+          { approvedRecommendedGroupStatus: GroupPostApprovalStatus.APPROVED },
+        )
         .andWhere('post.createdAt < :feedOlderThan', {
           feedOlderThan: new Date(snapshot.olderThan),
         })
@@ -1042,6 +1074,11 @@ export class PostsService {
         '(post.groupId IS NULL OR EXISTS (SELECT 1 FROM "groups" grp WHERE grp."id" = post."groupId" AND grp."deletedAt" IS NULL))',
       );
     }
+
+    qb.andWhere(
+      '(post.groupApprovalStatus IS NULL OR post.groupApprovalStatus != :rejectedGroupPostStatus)',
+      { rejectedGroupPostStatus: GroupPostApprovalStatus.REJECTED },
+    );
 
     const isAdminProfileView =
       currentUser.role === UserRole.ADMIN && Boolean(authorId);
@@ -1281,6 +1318,11 @@ export class PostsService {
         'Bài viết đang chờ quản trị viên nhóm duyệt, chưa thể tương tác',
       );
     }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+      throw new BadRequestException(
+        'Bài viết đã bị quản trị viên nhóm từ chối, chưa thể tương tác',
+      );
+    }
 
     let shouldNotify = false;
 
@@ -1444,6 +1486,11 @@ export class PostsService {
     if (post.groupApprovalStatus === GroupPostApprovalStatus.PENDING) {
       throw new BadRequestException(
         'Bài viết đang chờ quản trị viên nhóm duyệt, chưa thể bình luận',
+      );
+    }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+      throw new BadRequestException(
+        'Bài viết đã bị quản trị viên nhóm từ chối, không thể bình luận',
       );
     }
 
@@ -1807,6 +1854,11 @@ export class PostsService {
         'Bài viết đang chờ quản trị viên nhóm duyệt, chưa thể chia sẻ',
       );
     }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+      throw new BadRequestException(
+        'Không thể chia sẻ bài viết đã bị từ chối trong nhóm',
+      );
+    }
 
     const mode = dto?.mode ?? PostShareMode.LINK;
 
@@ -2095,6 +2147,13 @@ export class PostsService {
       });
       if (!group) {
         throw new NotFoundException('Không tìm thấy bài viết');
+      }
+
+      if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+        if (post.authorId !== currentUser.id) {
+          throw new NotFoundException('Không tìm thấy bài viết');
+        }
+        return post;
       }
 
       if (currentUser.role === UserRole.ADMIN) {
@@ -2756,7 +2815,14 @@ export class PostsService {
         (orig.visibility === PostVisibility.FRIENDS &&
           acceptedFriendIdSet.has(orig.authorId));
 
-      if (!canSeeHiddenOrig || !canSeeVisibilityOrig) {
+      const isPendingOrRejectedOrig =
+        orig.groupApprovalStatus === GroupPostApprovalStatus.PENDING ||
+        orig.groupApprovalStatus === GroupPostApprovalStatus.REJECTED;
+      if (
+        !canSeeHiddenOrig ||
+        !canSeeVisibilityOrig ||
+        isPendingOrRejectedOrig
+      ) {
         sharedPostMap.set(orig.id, {
           id: orig.id,
           isUnavailable: true,
@@ -2943,6 +3009,17 @@ export class PostsService {
           ? (groupSummaryMap.get(post.groupId) ?? null)
           : null,
         groupApprovalStatus: post.groupApprovalStatus ?? null,
+        groupRejectionReason:
+          post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED &&
+          post.authorId === currentUserId
+            ? (post.groupRejectionReason ?? null)
+            : null,
+        groupReviewedAt:
+          post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED &&
+          post.authorId === currentUserId &&
+          post.groupReviewedAt
+            ? post.groupReviewedAt.toISOString()
+            : null,
         groupPinnedAt: post.groupPinnedAt
           ? post.groupPinnedAt.toISOString()
           : null,

@@ -385,6 +385,7 @@ export function useClientLayoutController() {
         if (notificationType?.startsWith("GROUP_")) {
           void queryClient.invalidateQueries({ queryKey: groupKeys.all });
           void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+          void queryClient.invalidateQueries({ queryKey: postKeys.details() });
         }
         if (notificationType === "POST_VIOLATION_FLAGGED") {
           toast.error(
@@ -605,6 +606,9 @@ export function useClientLayoutController() {
   const isGroupsRoute =
     location.pathname === ROUTES.CLIENT.GROUPS ||
     location.pathname.startsWith(`${ROUTES.CLIENT.GROUPS}/`);
+  const isGroupDetailRoute = location.pathname.startsWith(
+    `${ROUTES.CLIENT.GROUPS}/`,
+  );
   const isVideosRoute = location.pathname === ROUTES.CLIENT.VIDEOS;
   const isHomeRoute = location.pathname === ROUTES.CLIENT.ROOT;
   const isProfileRoute = isClientProfilePathname(location.pathname);
@@ -883,6 +887,7 @@ export function useClientLayoutController() {
     isSupportRoute,
     isFriendsRoute,
     isGroupsRoute,
+    isGroupDetailRoute,
     isVideosRoute,
     isHomeRoute,
     isProfileRoute,

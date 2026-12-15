@@ -139,6 +139,32 @@ export interface JoinGroupPayload {
   answers?: Array<{ questionId: string; answer: string }>;
 }
 
+export interface GroupBulkActionResult {
+  processedCount: number;
+}
+
+export type GroupMyPostsStatus = 'published' | 'rejected';
+
+export interface GroupMyPostsQueryParams {
+  page?: number;
+  limit?: number;
+  status?: GroupMyPostsStatus;
+}
+
+export interface GroupMyProfileSummary {
+  joinedAt: string | null;
+  role: GroupMemberRole;
+  publishedCount: number;
+  pendingCount: number;
+  rejectedCount: number;
+}
+
+export interface GroupMyPostsResult {
+  posts: Post[];
+  pagination: PaginationMeta;
+  summary: GroupMyProfileSummary;
+}
+
 export interface AdminGroupStatistics {
   totalGroups: number;
   activeGroups: number;

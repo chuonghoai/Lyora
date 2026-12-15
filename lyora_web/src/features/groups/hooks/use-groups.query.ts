@@ -5,6 +5,7 @@ import type {
   CreateGroupPayload,
   GroupMemberRole,
   GroupMembersQueryParams,
+  GroupMyPostsQueryParams,
   GroupsQueryParams,
   JoinGroupPayload,
   UpdateGroupPayload,
@@ -95,6 +96,25 @@ export function useGroupPendingPostsQuery(
   return useQuery({
     queryKey: groupKeys.pendingPosts(groupId ?? '', normalized),
     queryFn: () => groupService.getPendingPosts(groupId!, normalized),
+    enabled: Boolean(groupId) && (options?.enabled ?? true),
+    staleTime: 30 * 1000,
+  });
+}
+
+export function useGroupMyPostsQuery(
+  groupId: string | undefined,
+  params: GroupMyPostsQueryParams = {},
+  options?: { enabled?: boolean },
+) {
+  const normalized: GroupMyPostsQueryParams = {
+    page: params.page ?? 1,
+    limit: params.limit ?? 10,
+    status: params.status ?? 'published',
+  };
+
+  return useQuery({
+    queryKey: groupKeys.myPosts(groupId ?? '', normalized),
+    queryFn: () => groupService.getMyPosts(groupId!, normalized),
     enabled: Boolean(groupId) && (options?.enabled ?? true),
     staleTime: 30 * 1000,
   });
@@ -226,6 +246,31 @@ export function useRejectGroupJoinRequestMutation() {
   });
 }
 
+export function useApproveAllGroupJoinRequestsMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (groupId: string) => groupService.approveAllJoinRequests(groupId),
+    onSuccess: (_data, groupId) => {
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+    },
+  });
+}
+
+export function useRejectAllGroupJoinRequestsMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ groupId, reason }: { groupId: string; reason?: string }) =>
+      groupService.rejectAllJoinRequests(groupId, reason),
+    onSuccess: (_data, { groupId }) => {
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+    },
+  });
+}
+
 export function useUpdateGroupMemberRoleMutation() {
   const queryClient = useQueryClient();
 
@@ -300,6 +345,7 @@ export function useApproveGroupPostMutation() {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.details() });
     },
   });
 }
@@ -321,6 +367,36 @@ export function useRejectGroupPostMutation() {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.details() });
+    },
+  });
+}
+
+export function useApproveAllGroupPostsMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (groupId: string) => groupService.approveAllPendingPosts(groupId),
+    onSuccess: (_data, groupId) => {
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.details() });
+    },
+  });
+}
+
+export function useRejectAllGroupPostsMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ groupId, reason }: { groupId: string; reason: string }) =>
+      groupService.rejectAllPendingPosts(groupId, reason),
+    onSuccess: (_data, { groupId }) => {
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.details() });
     },
   });
 }
