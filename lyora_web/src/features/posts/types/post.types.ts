@@ -354,6 +354,7 @@ export interface AdminPostsQueryParams {
   limit?: number;
   search?: string;
   hashtag?: string;
+  hashtags?: string[];
   status?: AdminPostStatusFilter;
   visibility?: PostVisibility;
   authorRole?: AdminPostAuthorRole;

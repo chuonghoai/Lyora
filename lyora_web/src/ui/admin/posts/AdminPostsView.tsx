@@ -8,6 +8,7 @@ import type {
 } from '@/features/posts';
 import {
   CloseIcon,
+  HashIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
@@ -17,6 +18,7 @@ import { AdminAiModerationQueueTab } from './AdminAiModerationQueueTab';
 import { AdminAiReviewRejectModal } from './AdminAiReviewRejectModal';
 import { AdminAppealEvidenceModal } from './AdminAppealEvidenceModal';
 import { AdminCreatePostModal } from './AdminCreatePostModal';
+import { AdminHashtagFilterModal } from './AdminHashtagFilterModal';
 import { AdminHashtagModerationModal } from './AdminHashtagModerationModal';
 import { AdminHashtagsTab } from './AdminHashtagsTab';
 import { AdminMediaLightboxModal } from './AdminMediaLightboxModal';
@@ -452,6 +454,25 @@ export const AdminPostsView: React.FC = () => {
                 <option value="TEXT_ONLY">Chỉ văn bản</option>
               </select>
 
+              <button
+                type="button"
+                onClick={controller.handleOpenHashtagFilterModal}
+                aria-haspopup="dialog"
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  controller.selectedHashtags.length > 0
+                    ? 'border-secondary-strong bg-secondary/40 text-primary-active font-medium'
+                    : 'border-border bg-card text-foreground hover:bg-background'
+                }`}
+              >
+                <HashIcon className="w-3.5 h-3.5" />
+                <span>Lọc theo hashtag</span>
+                {controller.selectedHashtags.length > 0 && (
+                  <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-on-primary tabular-nums">
+                    {controller.selectedHashtags.length}
+                  </span>
+                )}
+              </button>
+
               {controller.hasActiveFilters && (
                 <Button
                   type="button"
@@ -465,20 +486,37 @@ export const AdminPostsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Search Input & Active Hashtag Chip */}
-          {controller.hashtagFilter && (
+          {/* Search Input & Active Hashtag Chips */}
+          {controller.selectedHashtags.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-secondary-strong bg-secondary px-3 py-1 text-xs font-medium text-primary-active">
-                <span>Đang lọc theo hashtag: #{controller.hashtagFilter}</span>
+              <span className="text-xs font-medium text-muted">
+                Đang lọc theo hashtag:
+              </span>
+              {controller.selectedHashtags.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-secondary-strong bg-secondary px-3 py-1 text-xs font-medium text-primary-active"
+                >
+                  <span>#{tag}</span>
+                  <button
+                    type="button"
+                    onClick={() => controller.handleRemoveHashtagFilter(tag)}
+                    aria-label={`Xóa bộ lọc hashtag #${tag}`}
+                    className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-card/80 cursor-pointer"
+                  >
+                    <CloseIcon className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+              {controller.selectedHashtags.length > 1 && (
                 <button
                   type="button"
                   onClick={controller.handleClearHashtagFilter}
-                  aria-label="Xóa bộ lọc hashtag"
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-card/80 cursor-pointer"
+                  className="text-xs font-medium text-muted hover:text-foreground hover:underline cursor-pointer rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
-                  <CloseIcon className="w-3 h-3" />
+                  Xóa tất cả
                 </button>
-              </span>
+              )}
             </div>
           )}
 
@@ -554,6 +592,7 @@ export const AdminPostsView: React.FC = () => {
       <AdminPostDetailModal controller={controller} />
       <AdminMediaLightboxModal controller={controller} />
       <AdminModerationModal controller={controller} />
+      <AdminHashtagFilterModal controller={controller} />
       <AdminHashtagModerationModal controller={controller} />
       <AdminCreatePostModal controller={controller} />
       <AdminAppealEvidenceModal

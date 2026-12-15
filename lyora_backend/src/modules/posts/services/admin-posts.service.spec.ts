@@ -1,4 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { DataSource, Repository } from 'typeorm';
 import { UserRole } from '../../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
@@ -22,6 +24,7 @@ import {
 } from '../enums/post.enums';
 import { FeedRankingService } from './feed-ranking.service';
 import { HashtagsService } from '../../hashtags/hashtags.service';
+import { AdminPostQueryDto } from '../dto/admin-post-query.dto';
 import { AdminPostsService } from './admin-posts.service';
 
 describe('AdminPostsService (Post Supervision & Moderation)', () => {
@@ -1111,8 +1114,114 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
 
     expect(qbMock.innerJoin).not.toHaveBeenCalled();
     expect(qbMock.andWhere).toHaveBeenCalledWith(
-      expect.stringContaining('EXISTS ('),
-      { hashtagKeyword: 'abc' },
+      expect.stringContaining('IN (:...hashtagKeywords)'),
+      { hashtagKeywords: ['abc'] },
     );
+  });
+
+  it('filters admin posts by multiple hashtags with OR semantics and deduplication', async () => {
+    const { service, createPostQb } = setupService();
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+
+    await service.findAllPaginated({
+      page: 1,
+      limit: 10,
+      hashtags: ['#Lyora', 'CongNghe', 'lyora'],
+    });
+
+    expect(qbMock.innerJoin).not.toHaveBeenCalled();
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('EXISTS ('),
+      { hashtagKeywords: ['lyora', 'congnghe'] },
+    );
+  });
+
+  it('merges legacy hashtag and hashtags array without duplicates', async () => {
+    const { service, createPostQb } = setupService();
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+
+    await service.findAllPaginated({
+      page: 1,
+      limit: 10,
+      hashtag: '#TinTuc',
+      hashtags: ['tintuc', 'CongDong'],
+    });
+
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('IN (:...hashtagKeywords)'),
+      { hashtagKeywords: ['tintuc', 'congdong'] },
+    );
+  });
+
+  it('ignores blank or #-only hashtags when filtering admin posts', async () => {
+    const { service, createPostQb } = setupService();
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+
+    await service.findAllPaginated({
+      page: 1,
+      limit: 10,
+      hashtags: ['  ', '##'],
+    });
+
+    expect(qbMock.andWhere).not.toHaveBeenCalled();
+  });
+
+  it('transforms and validates AdminPostQueryDto hashtags field', async () => {
+    const commaDto = plainToInstance(AdminPostQueryDto, {
+      hashtags: ' lyora , congnghe ',
+    });
+    expect(commaDto.hashtags).toEqual(['lyora', 'congnghe']);
+    expect(await validate(commaDto)).toHaveLength(0);
+
+    const arrayDto = plainToInstance(AdminPostQueryDto, {
+      hashtags: ['lyora', 'congnghe'],
+    });
+    expect(arrayDto.hashtags).toEqual(['lyora', 'congnghe']);
+    expect(await validate(arrayDto)).toHaveLength(0);
+
+    const emptyDto = plainToInstance(AdminPostQueryDto, {
+      hashtags: '',
+    });
+    expect(emptyDto.hashtags).toBeUndefined();
+    expect(await validate(emptyDto)).toHaveLength(0);
+
+    const tooManyDto = plainToInstance(AdminPostQueryDto, {
+      hashtags: Array.from({ length: 31 }, (_, i) => `tag${i}`).join(','),
+    });
+    const tooManyErrors = await validate(tooManyDto);
+    expect(tooManyErrors.length).toBeGreaterThan(0);
   });
 });

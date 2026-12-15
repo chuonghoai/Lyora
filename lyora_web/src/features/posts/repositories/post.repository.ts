@@ -361,10 +361,17 @@ export class PostRepository implements IPostRepository {
   async getAdminPosts(
     params: AdminPostsQueryParams,
   ): Promise<ApiResponse<AdminPostItem[]>> {
+    const { hashtags, ...rest } = params;
+    const serializedParams = {
+      ...rest,
+      ...(hashtags && hashtags.length > 0
+        ? { hashtags: hashtags.join(',') }
+        : {}),
+    };
     return apiClient.get<
       ApiResponse<AdminPostItem[]>,
       ApiResponse<AdminPostItem[]>
-    >(CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS, { params });
+    >(CORE_CONSTANTS.API_ENDPOINTS.ADMIN_POSTS, { params: serializedParams });
   }
 
   async getAdminPostDetail(

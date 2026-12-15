@@ -133,6 +133,21 @@ function createEmptyBreakdown(): ReactionBreakdown {
   return { LIKE: 0, LOVE: 0, HAHA: 0, WOW: 0, SAD: 0, ANGRY: 0 };
 }
 
+function normalizeHashtagList(tags?: string[]): string[] {
+  if (!tags || tags.length === 0) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const cleaned = raw.trim().replace(/^#+/, '').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
+}
+
 export class PostService implements IPostService {
   private repository: IPostRepository;
 
@@ -434,11 +449,17 @@ export class PostService implements IPostService {
   ): Promise<PaginatedAdminPostsResult> {
     const page = params.page ?? 1;
     const limit = params.limit ?? 10;
+    const cleanHashtags = normalizeHashtagList(params.hashtags);
+    const cleanSingleHashtag =
+      cleanHashtags.length === 0
+        ? params.hashtag?.trim().replace(/^#+/, '').trim() || undefined
+        : undefined;
     const cleanParams: AdminPostsQueryParams = {
       page,
       limit,
       ...(params.search?.trim() ? { search: params.search.trim() } : {}),
-      ...(params.hashtag?.trim() ? { hashtag: params.hashtag.trim() } : {}),
+      ...(cleanSingleHashtag ? { hashtag: cleanSingleHashtag } : {}),
+      ...(cleanHashtags.length > 0 ? { hashtags: cleanHashtags } : {}),
       ...(params.status && params.status !== 'ALL'
         ? { status: params.status }
         : {}),

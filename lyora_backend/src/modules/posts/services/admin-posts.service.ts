@@ -297,20 +297,28 @@ export class AdminPostsService {
       );
     }
 
-    const hashtagKeyword = query.hashtag?.trim()
-      ? normalizeHashtagName(query.hashtag)
-      : '';
-    if (hashtagKeyword) {
+    const rawHashtagInputs = [
+      ...(query.hashtag ? [query.hashtag] : []),
+      ...(query.hashtags ?? []),
+    ];
+    const hashtagKeywords = Array.from(
+      new Set(
+        rawHashtagInputs
+          .map((tag) => normalizeHashtagName(tag))
+          .filter((tag) => tag.length > 0),
+      ),
+    );
+    if (hashtagKeywords.length > 0) {
       qb.andWhere(
         `EXISTS (
           SELECT 1
           FROM "post_hashtags" ph
           INNER JOIN "hashtags" hf ON hf."id" = ph."hashtag_id"
           WHERE ph."post_id" = post."id"
-            AND hf."normalized_name" = :hashtagKeyword
+            AND hf."normalized_name" IN (:...hashtagKeywords)
             AND hf."deletedAt" IS NULL
         )`,
-        { hashtagKeyword },
+        { hashtagKeywords },
       );
     }
 
