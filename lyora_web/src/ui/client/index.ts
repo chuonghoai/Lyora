@@ -9,6 +9,7 @@ export * from './home/post-ai-assistant.controller';
 export * from './home/PostCard';
 export * from './home/PostDetailModal';
 export * from './home/PostReactionsModal';
+export * from './home/CommentVideoPreview';
 export * from './home/MediaLightboxModal';
 export * from './home/AllFriendsModal';
 export * from './profile/profile.controller';

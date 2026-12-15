@@ -16,7 +16,7 @@ export const VideoPostStageCard: React.FC<VideoPostStageCardProps> = ({
   const videos = extractPostVideos(post);
   if (videos.length === 0) return null;
 
-  const isActivePost = controller.activePostId === post.id;
+  const isActivePost = controller.activePostId === post.id && !controller.lightbox;
   const activeClipIndex = controller.clipIndexByPost[post.id] ?? 0;
 
   return (

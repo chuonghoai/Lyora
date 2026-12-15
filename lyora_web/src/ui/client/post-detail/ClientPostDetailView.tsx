@@ -39,6 +39,7 @@ import {
   PostVisibilityBadge,
 } from '../home/PostCard';
 import { CommentReactionControl } from '../home/CommentReactionControl';
+import { CommentVideoPreview } from '../home/CommentVideoPreview';
 import { PostReactionsModal } from '../home/PostReactionsModal';
 import { PostSharesModal } from '../home/PostSharesModal';
 import { SharePostModal } from '../home/SharePostModal';
@@ -163,12 +164,9 @@ const CommentNode: React.FC<{
                 />
               </button>
             ) : (
-              <video
-                src={comment.media.url}
-                controls
-                playsInline
-                preload="metadata"
-                className="max-h-52 w-auto max-w-full rounded-xl border border-border bg-foreground/5"
+              <CommentVideoPreview
+                media={comment.media}
+                onOpen={() => onOpenLightbox([comment.media!], 0)}
               />
             )}
           </div>
