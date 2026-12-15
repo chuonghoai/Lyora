@@ -3020,4 +3020,69 @@ describe('PostsService (Hashtags & Mentions)', () => {
       `${friendUserId}:${NotificationType.COMMENT_MENTIONED}`,
     );
   });
+
+  it('lọc bài viết theo hashtag dùng EXISTS alias chữ thường và sắp xếp popular qua addSelect popularity_score', async () => {
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+
+    const postRepo = {
+      findOne: jest.fn(),
+      createQueryBuilder: jest.fn().mockReturnValue(qbMock),
+    } as unknown as Repository<Post>;
+    const friendshipRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn(),
+    } as unknown as Repository<Friendship>;
+    const hashtagsService = {
+      isHashtagBlocked: jest.fn().mockResolvedValue(false),
+    } as unknown as HashtagsService;
+
+    const svc = new PostsService(
+      postRepo,
+      {} as Repository<PostReaction>,
+      {} as Repository<PostComment>,
+      {} as Repository<User>,
+      friendshipRepo,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      hashtagsService,
+    );
+
+    await svc.findAllPaginated(clientUser, {
+      page: 1,
+      limit: 5,
+      hashtag: 'ABC',
+      sort: 'popular',
+    });
+
+    expect(qbMock.innerJoin).not.toHaveBeenCalled();
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('EXISTS ('),
+      expect.objectContaining({
+        hashtagKeyword: 'abc',
+        blockedHashtagStatus: 'BLOCKED',
+      }),
+    );
+    expect(qbMock.addSelect).toHaveBeenCalledWith(
+      '(post."reactionsCount" + post."commentsCount" * 2 + post."sharesCount" * 3)',
+      'popularity_score',
+    );
+    expect(qbMock.orderBy).toHaveBeenCalledWith('popularity_score', 'DESC');
+  });
 });

@@ -1091,4 +1091,28 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       memberId,
     );
   });
+
+  it('filters admin posts by hashtag using EXISTS subquery without raw join alias mismatch', async () => {
+    const { service, createPostQb } = setupService();
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    createPostQb.mockReturnValue(qbMock);
+
+    await service.findAllPaginated({ page: 1, limit: 10, hashtag: 'ABC' });
+
+    expect(qbMock.innerJoin).not.toHaveBeenCalled();
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('EXISTS ('),
+      { hashtagKeyword: 'abc' },
+    );
+  });
 });

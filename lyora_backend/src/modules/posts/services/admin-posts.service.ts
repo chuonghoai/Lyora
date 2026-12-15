@@ -301,10 +301,15 @@ export class AdminPostsService {
       ? normalizeHashtagName(query.hashtag)
       : '';
     if (hashtagKeyword) {
-      qb.innerJoin('post_hashtags', 'ph', 'ph.post_id = post.id').innerJoin(
-        'hashtags',
-        'hashtagFilter',
-        'hashtagFilter.id = ph.hashtag_id AND hashtagFilter.normalized_name = :hashtagKeyword AND hashtagFilter."deletedAt" IS NULL',
+      qb.andWhere(
+        `EXISTS (
+          SELECT 1
+          FROM "post_hashtags" ph
+          INNER JOIN "hashtags" hf ON hf."id" = ph."hashtag_id"
+          WHERE ph."post_id" = post."id"
+            AND hf."normalized_name" = :hashtagKeyword
+            AND hf."deletedAt" IS NULL
+        )`,
         { hashtagKeyword },
       );
     }
