@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast, useDebounce } from '@/core';
 import {
   useAdminTopLikedPostsQuery,
@@ -42,10 +42,49 @@ export function formatLeaderboardMonthLabel(monthKey: string): string {
   return `Tháng ${match[2]}/${match[1]}`;
 }
 
+export type LeaderboardBackSource = 'dashboard' | 'posts';
+
+export function resolveLeaderboardBackTarget(
+  fromParam: string | null,
+  locationState: unknown,
+): {
+  source: LeaderboardBackSource;
+  label: string;
+  path: string;
+} {
+  const stateFrom =
+    locationState &&
+    typeof locationState === 'object' &&
+    'from' in locationState &&
+    typeof (locationState as { from?: unknown }).from === 'string'
+      ? (locationState as { from: string }).from
+      : null;
+
+  const resolvedFrom = fromParam ?? stateFrom;
+  const source: LeaderboardBackSource =
+    resolvedFrom === 'posts' ? 'posts' : 'dashboard';
+
+  return {
+    source,
+    label:
+      source === 'posts'
+        ? 'Quay lại quản lý bài viết'
+        : 'Quay lại bảng điều khiển',
+    path: source === 'posts' ? ROUTES.ADMIN.POSTS : ROUTES.ADMIN.DASHBOARD,
+  };
+}
+
 export function useAdminPostLikesLeaderboardController() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentMonth = useMemo(() => getCurrentVnMonth(), []);
+
+  const backTarget = useMemo(
+    () =>
+      resolveLeaderboardBackTarget(searchParams.get('from'), location.state),
+    [searchParams, location.state],
+  );
 
   const paramMonth = searchParams.get('month');
   const activeMonth =
@@ -148,6 +187,10 @@ export function useAdminPostLikesLeaderboardController() {
     navigate(ROUTES.ADMIN.DASHBOARD);
   };
 
+  const handleNavigateBack = () => {
+    navigate(backTarget.path);
+  };
+
   const handleNavigatePosts = () => {
     navigate(ROUTES.ADMIN.POSTS);
   };
@@ -196,6 +239,8 @@ export function useAdminPostLikesLeaderboardController() {
     isFetching: leaderboardQuery.isFetching,
     isError: leaderboardQuery.isError,
     isManualRefreshing,
+    backSource: backTarget.source,
+    backLabel: backTarget.label,
     setReactionType,
     setVisibility,
     setStatus,
@@ -207,6 +252,7 @@ export function useAdminPostLikesLeaderboardController() {
     handleRefresh,
     handleResetFilters,
     handleBackToDashboard,
+    handleNavigateBack,
     handleNavigatePosts,
     handleOpenPostDetail,
   };

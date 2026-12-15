@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDebounce, toast } from '@/core';
 import {
@@ -36,6 +36,61 @@ export interface HealthCheckReport {
   message: string;
 }
 
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+export function getTodayVnDateKey(now: Date = new Date()): string {
+  const vn = new Date(now.getTime() + VIETNAM_OFFSET_MS);
+  const year = vn.getUTCFullYear();
+  const month = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(vn.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function isValidCalendarDateKey(dateKey: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() + 1 === month &&
+    probe.getUTCDate() === day
+  );
+}
+
+export function shiftDateKey(dateKey: string, deltaDays: number): string {
+  if (!isValidCalendarDateKey(dateKey)) return getTodayVnDateKey();
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  const nextYear = shifted.getUTCFullYear();
+  const nextMonth = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const nextDay = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${nextYear}-${nextMonth}-${nextDay}`;
+}
+
+export function validatePlatformActivityDateSelection(
+  rawDate: string,
+  todayDateKey: string = getTodayVnDateKey(),
+): { valid: true; dateKey: string } | { valid: false; error: string } {
+  const trimmed = rawDate.trim();
+  if (!trimmed) {
+    return { valid: true, dateKey: todayDateKey };
+  }
+  if (!isValidCalendarDateKey(trimmed)) {
+    return { valid: false, error: 'Ngày được chọn không hợp lệ.' };
+  }
+  if (trimmed > todayDateKey) {
+    return {
+      valid: false,
+      error:
+        'Không thể chọn ngày trong tương lai. Vui lòng chọn từ hôm nay trở về trước.',
+    };
+  }
+  return { valid: true, dateKey: trimmed };
+}
+
 export function useDashboardController() {
   const navigate = useNavigate();
   const [filterQuery, setFilterQuery] = useState('');
@@ -45,13 +100,22 @@ export function useDashboardController() {
   const [activeRoleFilter, setActiveRoleFilter] = useState<UserRoleFilter>('ALL');
   const [activityMetric, setActivityMetric] =
     useState<PlatformActivityChartMetric>('concurrent');
+  const todayVnDate = useMemo(() => getTodayVnDateKey(), []);
+  const [activityDate, setActivityDate] = useState<string>(todayVnDate);
+  const [activityDateError, setActivityDateError] = useState<string | null>(
+    null,
+  );
+  const isViewingTodayActivity = activityDate === todayVnDate;
 
   const healthQuery = useSystemHealthQuery();
   const userStatsQuery = useUserStatisticsQuery(activeRoleFilter);
   const postStatsQuery = useAdminPostStatisticsQuery();
   const aiOverviewQuery = useAdminAiOverviewQuery('7d');
   const topLikedPostsQuery = useAdminTopLikedPostsQuery({ page: 1, limit: 5 });
-  const platformActivityQuery = useAdminPlatformActivityQuery();
+  const platformActivityQuery = useAdminPlatformActivityQuery(
+    isViewingTodayActivity ? undefined : activityDate,
+    { enablePolling: isViewingTodayActivity },
+  );
   const pendingAiReviewsQuery = useAdminPostModerationReviewsQuery({
     status: 'PENDING',
     page: 1,
@@ -188,8 +252,47 @@ export function useDashboardController() {
     setActivityMetric(metric);
   };
 
+  const handleActivityDateChange = (nextDate: string) => {
+    const latestToday = getTodayVnDateKey();
+    const validation = validatePlatformActivityDateSelection(
+      nextDate,
+      latestToday,
+    );
+    if (!validation.valid) {
+      setActivityDateError(validation.error);
+      toast.error(validation.error);
+      return;
+    }
+    setActivityDateError(null);
+    setActivityDate(validation.dateKey);
+  };
+
+  const handleActivityPreviousDay = () => {
+    setActivityDateError(null);
+    setActivityDate((prev) => shiftDateKey(prev, -1));
+  };
+
+  const handleActivityNextDay = () => {
+    const latestToday = getTodayVnDateKey();
+    if (activityDate >= latestToday) {
+      return;
+    }
+    setActivityDateError(null);
+    setActivityDate((prev) => {
+      const next = shiftDateKey(prev, 1);
+      return next > latestToday ? latestToday : next;
+    });
+  };
+
+  const handleActivityResetToday = () => {
+    setActivityDateError(null);
+    setActivityDate(getTodayVnDateKey());
+  };
+
   const handleNavigateLikesLeaderboard = () => {
-    navigate(ROUTES.ADMIN.POST_LIKES_LEADERBOARD);
+    navigate(`${ROUTES.ADMIN.POST_LIKES_LEADERBOARD}?from=dashboard`, {
+      state: { from: 'dashboard' },
+    });
   };
 
   const handleNavigateAiReviews = () => {
@@ -285,8 +388,14 @@ export function useDashboardController() {
     platformActivity:
       (platformActivityQuery.data as AdminPlatformActivity | undefined) ?? null,
     isPlatformActivityLoading: platformActivityQuery.isLoading,
+    isPlatformActivityFetching: platformActivityQuery.isFetching,
     isPlatformActivityError: platformActivityQuery.isError,
     activityMetric,
+    activityDate,
+    activityMaxDate: todayVnDate,
+    activityDateError,
+    isViewingTodayActivity,
+    canGoNextActivityDay: activityDate < todayVnDate,
     pendingAiReviews:
       (pendingAiReviewsQuery.data?.items as
         | AdminPostModerationReviewItem[]
@@ -304,6 +413,10 @@ export function useDashboardController() {
     handleRetryPlatformActivity,
     handleRetryPendingAiReviews,
     handleSelectActivityMetric,
+    handleActivityDateChange,
+    handleActivityPreviousDay,
+    handleActivityNextDay,
+    handleActivityResetToday,
     handleNavigateAdminPosts,
     handleNavigateAdminAi,
     handleNavigateAdminAnalytics,

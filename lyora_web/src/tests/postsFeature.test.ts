@@ -1626,5 +1626,56 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
     });
     expect(res.month).toBe('2026-12');
     expect(res.items[0]?.rank).toBe(1);
+
+    // Defensive fallback if API ever returns array directly in data
+    (repoMock.getAdminTopLikedPosts as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      success: true,
+      data: [
+        {
+          rank: 1,
+          id: 'post-top-array',
+          author: {
+            id: 'u1',
+            fullName: 'Trần Minh Khôi',
+            email: 'khoi@lyora.vn',
+            avatarUrl: null,
+            role: 'CLIENT',
+          },
+          content: 'Fallback array',
+          visibility: 'PUBLIC',
+          moderationStatus: 'ACTIVE',
+          mediaCount: 0,
+          thumbnailUrl: null,
+          monthlyReactionCount: 12,
+          totalReactionCount: 12,
+          reactionBreakdown: {
+            LIKE: 12,
+            LOVE: 0,
+            HAHA: 0,
+            WOW: 0,
+            SAD: 0,
+            ANGRY: 0,
+          },
+          commentCount: 0,
+          shareCount: 0,
+          createdAt: '2026-12-02T08:00:00.000Z',
+        },
+      ],
+      meta: {
+        page: 1,
+        limit: 5,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPrevPage: false,
+      },
+    });
+    const fallbackRes = await service.getAdminTopLikedPosts({
+      page: 1,
+      limit: 5,
+      month: '2026-12',
+    });
+    expect(fallbackRes.summary.totalMonthlyReactions).toBe(12);
+    expect(fallbackRes.items).toHaveLength(1);
   });
 });

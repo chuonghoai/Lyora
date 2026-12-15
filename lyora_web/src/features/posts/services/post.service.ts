@@ -21,6 +21,7 @@ import type {
   AdminPostModerationReviewsQueryParams,
   AdminPostsQueryParams,
   AdminPostStatistics,
+  AdminTopLikedPostItem,
   AdminTopLikedPostsQueryParams,
   AdminTopLikedPostsResponse,
   ApprovePostModerationReviewResponse,
@@ -465,7 +466,52 @@ export class PostService implements IPostService {
       ...(params.search?.trim() ? { search: params.search.trim() } : {}),
     };
     const response = await this.repository.getAdminTopLikedPosts(cleanParams);
-    return response.data;
+    const rawData = response.data as
+      | Partial<AdminTopLikedPostsResponse>
+      | AdminTopLikedPostItem[]
+      | undefined;
+
+    const fallbackMeta: PaginationMeta = response.meta ?? {
+      page,
+      limit,
+      totalItems: 0,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPrevPage: page > 1,
+    };
+
+    if (Array.isArray(rawData)) {
+      const totalMonthlyReactions = rawData.reduce(
+        (sum, item) => sum + (item.monthlyReactionCount ?? 0),
+        0,
+      );
+      return {
+        month: params.month ?? '',
+        summary: {
+          totalMonthlyReactions,
+          rankedPostsCount: fallbackMeta.totalItems || rawData.length,
+        },
+        items: rawData,
+        meta: fallbackMeta,
+      };
+    }
+
+    const items = Array.isArray(rawData?.items) ? rawData.items : [];
+    const meta = rawData?.meta ?? {
+      ...fallbackMeta,
+      totalItems: fallbackMeta.totalItems || items.length,
+    };
+
+    return {
+      month: rawData?.month ?? params.month ?? '',
+      summary: {
+        totalMonthlyReactions: rawData?.summary?.totalMonthlyReactions ?? 0,
+        rankedPostsCount:
+          rawData?.summary?.rankedPostsCount ?? meta.totalItems ?? items.length,
+      },
+      items,
+      meta,
+    };
   }
 
   async getAdminPosts(

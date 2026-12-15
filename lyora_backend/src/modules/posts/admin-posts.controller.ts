@@ -11,6 +11,7 @@ import {
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { ApiResponseDto } from '../../common/dto/api-response.dto';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -49,7 +50,13 @@ export class AdminPostsController {
   @Get('top-liked')
   @ResponseMessage('Lấy bảng xếp hạng lượt thích bài viết thành công')
   async getTopLikedPosts(@Query() query: AdminTopLikedPostsQueryDto) {
-    return this.adminPostsService.getTopLikedPosts(query);
+    const result = await this.adminPostsService.getTopLikedPosts(query);
+    return new ApiResponseDto(
+      true,
+      'Lấy bảng xếp hạng lượt thích bài viết thành công',
+      result,
+      result.meta,
+    );
   }
 
   @Get('appeals')

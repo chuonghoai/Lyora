@@ -233,9 +233,14 @@ export class PlatformActivityService {
       );
     }
 
+    if (targetDate > todayDateKey) {
+      throw new BadRequestException(
+        'Không thể chọn ngày trong tương lai để xem hoạt động nền tảng',
+      );
+    }
+
     const current = this.getCurrentSnapshot();
     const isToday = targetDate === todayDateKey;
-    const isFutureDate = targetDate > todayDateKey;
 
     let savedRows: PlatformActivityHourly[] = [];
     try {
@@ -259,7 +264,7 @@ export class PlatformActivityService {
       const saved = rowMap.get(hour);
       const mem = this.hourlyBuckets.get(this.bucketKey(targetDate, hour));
       const isCurrentHour = isToday && hour === currentHour;
-      const isFutureHour = isFutureDate || (isToday && hour > currentHour);
+      const isFutureHour = isToday && hour > currentHour;
 
       let peakConcurrentUsers = Math.max(
         saved?.peakConcurrentUsers ?? 0,

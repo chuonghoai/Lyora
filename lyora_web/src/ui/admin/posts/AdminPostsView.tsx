@@ -7,6 +7,7 @@ import type {
   AdminPostVisibilityFilter,
 } from '@/features/posts';
 import {
+  AdminReactionIcon,
   CloseIcon,
   HashIcon,
   PlusIcon,
@@ -74,6 +75,16 @@ export const AdminPostsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={controller.handleNavigateLikesLeaderboard}
+            className="h-9 px-3 py-1.5 text-xs gap-1.5"
+          >
+            <AdminReactionIcon type="LIKE" className="w-3.5 h-3.5" />
+            <span>Bảng xếp hạng lượt thích</span>
+          </Button>
+
           <Button
             type="button"
             variant="outline"

@@ -82,11 +82,11 @@ export const AdminPostLikesLeaderboardView: React.FC = () => {
         <div className="space-y-2">
           <button
             type="button"
-            onClick={ctrl.handleBackToDashboard}
+            onClick={ctrl.handleNavigateBack}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-primary transition-colors cursor-pointer"
           >
             <ArrowLeftIcon className="w-3.5 h-3.5" />
-            <span>Quay lại Bảng điều khiển</span>
+            <span>{ctrl.backLabel}</span>
           </button>
 
           <div>
@@ -132,15 +132,17 @@ export const AdminPostLikesLeaderboardView: React.FC = () => {
             </button>
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            onClick={ctrl.handleNavigatePosts}
-            className="h-9 px-3 py-1.5 text-xs gap-1.5"
-          >
-            <span>Quản lý bài viết</span>
-            <ArrowRightIcon className="w-3.5 h-3.5 text-muted" />
-          </Button>
+          {ctrl.backSource !== 'posts' && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={ctrl.handleNavigatePosts}
+              className="h-9 px-3 py-1.5 text-xs gap-1.5"
+            >
+              <span>Quản lý bài viết</span>
+              <ArrowRightIcon className="w-3.5 h-3.5 text-muted" />
+            </Button>
+          )}
 
           <Button
             type="button"

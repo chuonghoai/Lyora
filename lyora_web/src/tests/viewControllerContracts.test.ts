@@ -232,8 +232,14 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'isTopLikedPostsError'
       | 'platformActivity'
       | 'isPlatformActivityLoading'
+      | 'isPlatformActivityFetching'
       | 'isPlatformActivityError'
       | 'activityMetric'
+      | 'activityDate'
+      | 'activityMaxDate'
+      | 'activityDateError'
+      | 'isViewingTodayActivity'
+      | 'canGoNextActivityDay'
       | 'pendingAiReviews'
       | 'pendingAiReviewsTotal'
       | 'isPendingAiReviewsLoading'
@@ -247,6 +253,10 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'handleRetryPlatformActivity'
       | 'handleRetryPendingAiReviews'
       | 'handleSelectActivityMetric'
+      | 'handleActivityDateChange'
+      | 'handleActivityPreviousDay'
+      | 'handleActivityNextDay'
+      | 'handleActivityResetToday'
       | 'handleNavigateAdminPosts'
       | 'handleNavigateLikesLeaderboard'
       | 'handleNavigateAiReviews'
@@ -282,6 +292,8 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'isFetching'
       | 'isError'
       | 'isManualRefreshing'
+      | 'backSource'
+      | 'backLabel'
       | 'setReactionType'
       | 'setVisibility'
       | 'setStatus'
@@ -293,6 +305,7 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'handleRefresh'
       | 'handleResetFilters'
       | 'handleBackToDashboard'
+      | 'handleNavigateBack'
       | 'handleNavigatePosts'
       | 'handleOpenPostDetail';
 
@@ -762,6 +775,7 @@ describe('View-Controller Contract & Integration Types', () => {
       | 'handleRequestAiSuggestions'
       | 'handleApplyAiSuggestion'
       | 'handleUndoAiApply'
+      | 'handleNavigateLikesLeaderboard'
       | 'handleSubmitAdminPost';
 
     type HasKey<T, K extends string> = K extends keyof T ? true : false;

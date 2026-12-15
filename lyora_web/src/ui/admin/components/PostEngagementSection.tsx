@@ -94,6 +94,9 @@ export const PostEngagementSection: React.FC<PostEngagementSectionProps> = ({
     );
   }
 
+  const totalMonthlyReactions = data.summary?.totalMonthlyReactions ?? 0;
+  const items = Array.isArray(data.items) ? data.items : [];
+
   return (
     <section
       aria-labelledby="post-engagement-heading"
@@ -114,8 +117,8 @@ export const PostEngagementSection: React.FC<PostEngagementSectionProps> = ({
           </div>
           <p className="text-xs text-muted tabular-nums">
             Top 5 bài viết nhiều lượt thích nhất · Tổng{' '}
-            {data.summary.totalMonthlyReactions.toLocaleString('vi-VN')} lượt
-            cảm xúc trong tháng
+            {totalMonthlyReactions.toLocaleString('vi-VN')} lượt cảm xúc trong
+            tháng
           </p>
         </div>
 
@@ -130,7 +133,7 @@ export const PostEngagementSection: React.FC<PostEngagementSectionProps> = ({
         </Button>
       </div>
 
-      {data.items.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState
           compact
           title="Chưa có bài viết nổi bật trong tháng"
@@ -138,7 +141,7 @@ export const PostEngagementSection: React.FC<PostEngagementSectionProps> = ({
         />
       ) : (
         <ul className="divide-y divide-border rounded-xl border border-border overflow-hidden">
-          {data.items.slice(0, 5).map((item) => {
+          {items.slice(0, 5).map((item) => {
             const rankBadgeClass =
               item.rank === 1
                 ? 'border-accent/35 bg-accent/10 text-accent'

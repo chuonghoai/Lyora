@@ -94,4 +94,41 @@ describe('PlatformActivityService', () => {
     await service.flushHourlyMetrics();
     expect(query).toHaveBeenCalled();
   });
+
+  it('rejects future dates with BadRequestException and serves past dates without live current-hour flags', async () => {
+    const { service, find } = setupService();
+
+    const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const tomorrow = new Date(vnNow.getTime() + 24 * 60 * 60 * 1000);
+    const tomorrowKey = `${tomorrow.getUTCFullYear()}-${String(tomorrow.getUTCMonth() + 1).padStart(2, '0')}-${String(tomorrow.getUTCDate()).padStart(2, '0')}`;
+
+    await expect(service.getPlatformActivity(tomorrowKey)).rejects.toThrow(
+      'Không thể chọn ngày trong tương lai để xem hoạt động nền tảng',
+    );
+
+    const yesterday = new Date(vnNow.getTime() - 24 * 60 * 60 * 1000);
+    const yesterdayKey = `${yesterday.getUTCFullYear()}-${String(yesterday.getUTCMonth() + 1).padStart(2, '0')}-${String(yesterday.getUTCDate()).padStart(2, '0')}`;
+
+    find.mockResolvedValueOnce([
+      {
+        dateKey: yesterdayKey,
+        hour: 14,
+        peakConcurrentUsers: 9,
+        peakConcurrentConnections: 12,
+        totalRequests: 80,
+        realtimeEvents: 22,
+        uniqueActiveUsers: 11,
+      },
+    ]);
+
+    const pastActivity = await service.getPlatformActivity(yesterdayKey);
+    expect(pastActivity.date).toBe(yesterdayKey);
+    expect(pastActivity.todaySummary.peakConcurrentUsers).toBe(9);
+    expect(pastActivity.todaySummary.peakConcurrentHour).toBe(14);
+    expect(
+      pastActivity.hourlySeries.every(
+        (pt) => !pt.isCurrentHour && !pt.isFutureHour,
+      ),
+    ).toBe(true);
+  });
 });
