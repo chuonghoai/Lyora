@@ -3,7 +3,11 @@ import type { Repository } from 'typeorm';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AiService } from '../ai/ai.service';
 import type { AiUsageLog } from '../ai/entities/ai-usage-log.entity';
-import { AiFeatureType, AiUsageStatus } from '../ai/enums/ai-telemetry.enums';
+import {
+  AiActorRole,
+  AiFeatureType,
+  AiUsageStatus,
+} from '../ai/enums/ai-telemetry.enums';
 import type { AiRuntimeConfigService } from '../ai/services/ai-runtime-config.service';
 import type { AiUsageRecorderService } from '../ai/services/ai-usage-recorder.service';
 import type { AiConversation } from '../ai-chat/entities/ai-conversation.entity';
@@ -348,5 +352,154 @@ describe('AdminAiService', () => {
     expect(reviewCount).not.toHaveBeenCalled();
     // Chỉ còn 5 truy vấn trên ai_usage_logs: daily, featureBreakdown, suggestionAgg, suggestionTone, taggingBatch
     expect(usageCreateQb).toHaveBeenCalledTimes(5);
+  });
+
+  it('orders paginated logs with unquoted TypeORM entity property paths in getLogs', async () => {
+    const createdAt = new Date('2026-12-15T13:00:00.000Z');
+    const logRow = {
+      id: 'log-1',
+      createdAt,
+      feature: AiFeatureType.AI_CHAT,
+      status: AiUsageStatus.SUCCESS,
+      errorCode: null,
+      provider: 'gemini',
+      modelName: 'gemini-3.5-flash-lite',
+      isFallback: false,
+      latencyMs: 420,
+      promptTokens: 100,
+      outputTokens: 50,
+      totalTokens: 150,
+      actorRole: AiActorRole.CLIENT,
+      user: {
+        id: 'user-1',
+        fullName: 'Nguyễn Văn A',
+        email: 'a@lyora.vn',
+        role: UserRole.CLIENT,
+      },
+      metadata: { source: 'chat' },
+    } as unknown as AiUsageLog;
+
+    const logsQb = createMockQb({
+      getManyAndCount: [[logRow], 1],
+    });
+
+    const service = new AdminAiService(
+      {
+        createQueryBuilder: jest.fn(() => logsQb),
+      } as unknown as Repository<AiUsageLog>,
+      {} as Repository<AiConversation>,
+      {} as Repository<AiMessage>,
+      {} as Repository<PostModerationReview>,
+      {} as Repository<Post>,
+      {} as Repository<PostFeedback>,
+      {
+        providerName: 'gemini',
+        isAvailable: true,
+        modelName: 'gemini-3.5-flash-lite',
+        fallbackModelName: 'gemma-4-31b-it',
+      } as unknown as AiService,
+      { getEffectiveSettings: jest.fn() } as unknown as AiRuntimeConfigService,
+      { record: jest.fn() } as unknown as AiUsageRecorderService,
+      {
+        get: jest.fn((_k: string, fb: unknown) => fb),
+      } as unknown as ConfigService,
+    );
+
+    const result = await service.getLogs({
+      page: 1,
+      limit: 15,
+      range: '7d',
+      feature: 'ALL',
+      status: 'ALL',
+    });
+
+    expect(logsQb.orderBy).toHaveBeenCalledWith('log.createdAt', 'DESC');
+    expect(logsQb.addOrderBy).toHaveBeenCalledWith('log.id', 'DESC');
+    expect(logsQb.skip).toHaveBeenCalledWith(0);
+    expect(logsQb.take).toHaveBeenCalledWith(15);
+    expect(result.meta.totalItems).toBe(1);
+    expect(result.items).toEqual([
+      {
+        id: 'log-1',
+        createdAt: createdAt.toISOString(),
+        feature: AiFeatureType.AI_CHAT,
+        status: AiUsageStatus.SUCCESS,
+        errorCode: null,
+        provider: 'gemini',
+        modelName: 'gemini-3.5-flash-lite',
+        isFallback: false,
+        latencyMs: 420,
+        promptTokens: 100,
+        outputTokens: 50,
+        totalTokens: 150,
+        actorRole: AiActorRole.CLIENT,
+        user: {
+          id: 'user-1',
+          fullName: 'Nguyễn Văn A',
+          email: 'a@lyora.vn',
+          role: UserRole.CLIENT,
+        },
+        metadata: { source: 'chat' },
+      },
+    ]);
+  });
+
+  it('orders CSV log export with unquoted TypeORM entity property paths in exportReportCsv', async () => {
+    const createdAt = new Date('2026-12-15T13:00:00.000Z');
+    const logRow = {
+      id: 'log-2',
+      createdAt,
+      feature: AiFeatureType.POST_MODERATION,
+      status: AiUsageStatus.SUCCESS,
+      errorCode: null,
+      provider: 'gemini',
+      modelName: 'gemini-3.5-flash-lite',
+      isFallback: false,
+      latencyMs: 310,
+      totalTokens: 90,
+      actorRole: AiActorRole.SYSTEM,
+      user: {
+        email: 'mod@lyora.vn',
+      },
+    } as unknown as AiUsageLog;
+
+    const exportQb = createMockQb({
+      getMany: [logRow],
+    });
+
+    const service = new AdminAiService(
+      {
+        createQueryBuilder: jest.fn(() => exportQb),
+      } as unknown as Repository<AiUsageLog>,
+      {} as Repository<AiConversation>,
+      {} as Repository<AiMessage>,
+      {} as Repository<PostModerationReview>,
+      {} as Repository<Post>,
+      {} as Repository<PostFeedback>,
+      {
+        providerName: 'gemini',
+        isAvailable: true,
+        modelName: 'gemini-3.5-flash-lite',
+        fallbackModelName: 'gemma-4-31b-it',
+      } as unknown as AiService,
+      { getEffectiveSettings: jest.fn() } as unknown as AiRuntimeConfigService,
+      { record: jest.fn() } as unknown as AiUsageRecorderService,
+      {
+        get: jest.fn((_k: string, fb: unknown) => fb),
+      } as unknown as ConfigService,
+    );
+
+    const result = await service.exportReportCsv({
+      range: '7d',
+      feature: 'ALL',
+      type: 'logs',
+    });
+
+    expect(exportQb.orderBy).toHaveBeenCalledWith('log.createdAt', 'DESC');
+    expect(exportQb.addOrderBy).toHaveBeenCalledWith('log.id', 'DESC');
+    expect(result.rowCount).toBe(1);
+    expect(result.mimeType).toBe('text/csv;charset=utf-8');
+    expect(result.csvContent).toContain('2026-12-15T13:00:00.000Z');
+    expect(result.csvContent).toContain('mod@lyora.vn');
   });
 });
