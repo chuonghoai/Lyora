@@ -7,11 +7,12 @@ import {
   useRemoveFriendRequestMutation,
   useSendFriendRequestMutation,
 } from "@/features/friends";
+import { useGroupsQuery } from "@/features/groups";
 import { useHashtagSuggestionsQuery } from "@/features/hashtags";
 import { useInfinitePostsQuery } from "@/features/posts";
-import { getClientHashtagPath, ROUTES } from "@/routes/paths";
+import { getClientGroupDetailPath, getClientHashtagPath, ROUTES } from "@/routes/paths";
 
-export type SearchResultTab = "all" | "people" | "posts" | "hashtags" | "pages";
+export type SearchResultTab = "all" | "people" | "groups" | "posts" | "hashtags";
 
 function getErrorMessage(error: unknown): string {
   return isApiError(error)
@@ -30,12 +31,16 @@ export function useSearchController() {
   const tabParam = searchParams.get("tab");
   const activeTab: SearchResultTab =
     tabParam === "people" ||
+    tabParam === "groups" ||
     tabParam === "posts" ||
-    tabParam === "hashtags" ||
-    tabParam === "pages"
+    tabParam === "hashtags"
       ? tabParam
       : "all";
   const peopleQuery = useFriendSearchQuery(isHashtagSearch ? "" : query);
+  const groupsQuery = useGroupsQuery(
+    { scope: "discover", search: isHashtagSearch ? "" : query, limit: 8 },
+    { enabled: !isHashtagSearch && query.length >= 2 },
+  );
   const hashtagSuggestionsQuery = useHashtagSuggestionsQuery(
     strippedHashtagQuery,
     12,
@@ -105,10 +110,14 @@ export function useSearchController() {
   };
 
   const handleRetryPeople = () => void peopleQuery.refetch();
+  const handleRetryGroups = () => void groupsQuery.refetch();
   const handleRetryHashtags = () => void hashtagSuggestionsQuery.refetch();
   const handleRetryPosts = () => void postsQuery.refetch();
   const handleOpenHashtagPage = (tagName: string) => {
     navigate(getClientHashtagPath(tagName));
+  };
+  const handleOpenGroupPage = (groupId: string) => {
+    navigate(getClientGroupDetailPath(groupId));
   };
   const handleLoadMorePosts = () => {
     if (postsQuery.hasNextPage && !postsQuery.isFetchingNextPage) {
@@ -123,10 +132,13 @@ export function useSearchController() {
     strippedHashtagQuery,
     activeTab,
     people: peopleQuery.data?.items ?? [],
+    groups: groupsQuery.data?.items ?? [],
     hashtags: hashtagSuggestionsQuery.data ?? [],
     posts,
     isLoadingPeople: peopleQuery.isFetching,
     isPeopleError: peopleQuery.isError,
+    isLoadingGroups: groupsQuery.isFetching,
+    isGroupsError: groupsQuery.isError,
     isLoadingHashtags: hashtagSuggestionsQuery.isFetching,
     isHashtagsError: hashtagSuggestionsQuery.isError,
     isLoadingPosts: postsQuery.isLoading,
@@ -142,9 +154,11 @@ export function useSearchController() {
     handleAcceptRequest,
     handleRemoveRequest,
     handleRetryPeople,
+    handleRetryGroups,
     handleRetryHashtags,
     handleRetryPosts,
     handleOpenHashtagPage,
+    handleOpenGroupPage,
     handleLoadMorePosts,
     handleBackToFeed,
   };

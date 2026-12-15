@@ -4,6 +4,8 @@ export const ROUTES = {
     VIDEOS: '/videos',
     SEARCH: '/search',
     FRIENDS: '/friends',
+    GROUPS: '/groups',
+    GROUP_DETAIL: '/groups/:groupId',
     MESSAGES: '/messages',
     SUPPORT: '/support',
     HASHTAG_DETAIL: '/hashtag/:tag',
@@ -18,6 +20,7 @@ export const ROUTES = {
     USER_DETAIL: '/admin/users/:userId',
     POSTS: '/admin/posts',
     POST_LIKES_LEADERBOARD: '/admin/posts/likes-leaderboard',
+    GROUPS: '/admin/groups',
     SUPPORT: '/admin/support',
     MESSAGES: '/admin/messages',
     AI: '/admin/ai',
@@ -57,11 +60,16 @@ export function getClientHashtagPath(tag: string): string {
   return `/hashtag/${encodeURIComponent(clean)}`;
 }
 
+export function getClientGroupDetailPath(groupId: string): string {
+  return `/groups/${encodeURIComponent(groupId.trim())}`;
+}
+
 const RESERVED_TOP_LEVEL_PATHS = new Set<string>([
   ROUTES.CLIENT.ROOT,
   ROUTES.CLIENT.VIDEOS,
   ROUTES.CLIENT.SEARCH,
   ROUTES.CLIENT.FRIENDS,
+  ROUTES.CLIENT.GROUPS,
   ROUTES.CLIENT.MESSAGES,
   ROUTES.CLIENT.SUPPORT,
   ROUTES.ADMIN.ROOT,
@@ -79,7 +87,9 @@ export function isClientProfilePathname(pathname: string): boolean {
     pathname === '/post' ||
     pathname.startsWith('/post/') ||
     pathname === '/posts' ||
-    pathname.startsWith('/posts/')
+    pathname.startsWith('/posts/') ||
+    pathname === '/groups' ||
+    pathname.startsWith('/groups/')
   ) {
     return false;
   }

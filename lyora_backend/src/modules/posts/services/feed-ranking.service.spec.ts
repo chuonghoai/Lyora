@@ -1,5 +1,6 @@
 import { Repository } from 'typeorm';
 import { RedisService } from '../../../redis/redis.service';
+import { GroupPostApprovalStatus } from '../../groups/enums/group.enums';
 import { PostComment } from '../entities/post-comment.entity';
 import { PostFeedback } from '../entities/post-feedback.entity';
 import { PostReaction } from '../entities/post-reaction.entity';
@@ -363,5 +364,32 @@ describe('FeedRankingService', () => {
       ],
     );
     expect(ids[0]).toBe('from-fav');
+  });
+
+  it('loại bỏ hoàn toàn bài viết nhóm đang chờ duyệt hoặc bị từ chối khỏi danh sách đề xuất', () => {
+    const ids = rankFeedCandidates(
+      [
+        candidate('approved-group', {
+          groupId: 'g1',
+          groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+        }),
+        candidate('rejected-group', {
+          groupId: 'g1',
+          groupApprovalStatus: GroupPostApprovalStatus.REJECTED,
+        }),
+        candidate('pending-group', {
+          groupId: 'g1',
+          groupApprovalStatus: GroupPostApprovalStatus.PENDING,
+        }),
+        candidate('normal-post'),
+      ],
+      viewer(),
+      NOW,
+    );
+
+    expect(ids).toContain('approved-group');
+    expect(ids).toContain('normal-post');
+    expect(ids).not.toContain('rejected-group');
+    expect(ids).not.toContain('pending-group');
   });
 });

@@ -66,6 +66,7 @@ export interface IPostService {
   getFriends(): Promise<PostAuthor[]>;
   uploadMedia(files: File[]): Promise<PostMediaItem[]>;
   createPost(payload: CreatePostPayload): Promise<Post>;
+  deletePost(postId: string): Promise<void>;
   updatePost(payload: UpdatePostPayload): Promise<Post>;
   suggestContent(payload: SuggestPostContentPayload): Promise<PostSuggestionsResult>;
   reactPost(
@@ -234,6 +235,10 @@ export class PostService implements IPostService {
   async createPost(payload: CreatePostPayload): Promise<Post> {
     const response = await this.repository.createPost(payload);
     return response.data;
+  }
+
+  async deletePost(postId: string): Promise<void> {
+    await this.repository.deletePost(postId);
   }
 
   async updatePost(payload: UpdatePostPayload): Promise<Post> {

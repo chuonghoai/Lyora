@@ -280,6 +280,11 @@ export const AdminPostsTable: React.FC<AdminPostsTableProps> = ({
                           <span className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] border border-border/80">
                             #{post.id.slice(0, 8)}
                           </span>
+                          {post.group && (
+                            <span className="inline-flex items-center gap-1 rounded bg-secondary/60 px-1.5 py-0.5 text-[11px] font-medium text-primary-active border border-secondary-strong/70">
+                              <span>Nhóm: {post.group.name}</span>
+                            </span>
+                          )}
                           {effectiveSharedPost && (
                             <span className="inline-flex items-center gap-1 rounded bg-secondary/60 px-1.5 py-0.5 text-[11px] font-medium text-primary-active border border-secondary-strong/70">
                               <ShareIcon className="w-3 h-3" />

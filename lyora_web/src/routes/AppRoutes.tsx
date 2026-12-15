@@ -26,6 +26,12 @@ const ClientSupportView = lazy(
 const FriendsView = lazy(
   () => import('@/ui/client/friends/FriendsView'),
 );
+const GroupsView = lazy(
+  () => import('@/ui/client/groups/GroupsView'),
+);
+const GroupDetailView = lazy(
+  () => import('@/ui/client/groups/GroupDetailView'),
+);
 const SearchResultsView = lazy(
   () => import('@/ui/client/search/SearchResultsView'),
 );
@@ -46,6 +52,9 @@ const AdminPostsView = lazy(
 );
 const AdminPostLikesLeaderboardView = lazy(
   () => import('@/ui/admin/posts/AdminPostLikesLeaderboardView'),
+);
+const AdminGroupsView = lazy(
+  () => import('@/ui/admin/groups/AdminGroupsView'),
 );
 const AdminSupportView = lazy(
   () => import('@/ui/admin/support/AdminSupportView'),
@@ -168,6 +177,22 @@ export const router = createBrowserRouter([
             ),
           },
           {
+            path: 'groups',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <GroupsView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'groups/:groupId',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <GroupDetailView />
+              </Suspense>
+            ),
+          },
+          {
             path: 'search',
             element: <Suspense fallback={<PageLoader />}><SearchResultsView /></Suspense>,
           },
@@ -263,6 +288,14 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <AdminPostLikesLeaderboardView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'groups',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminGroupsView />
               </Suspense>
             ),
           },

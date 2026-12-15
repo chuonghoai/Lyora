@@ -2,6 +2,11 @@ import { PostMediaItem } from './post-media.interface';
 import type { MentionResponseItem } from '../../hashtags/interfaces/hashtag.interface';
 import type { ProfileMediaViolationDto } from '../../users/dto/flag-profile-media-violation.dto';
 import {
+  GroupMemberRole,
+  GroupPostApprovalStatus,
+  GroupPrivacy,
+} from '../../groups/enums/group.enums';
+import {
   PostAppealStatus,
   PostModerationStatus,
   PostReactionType,
@@ -80,6 +85,13 @@ export interface PostTaggedUserResponse {
   fullName: string;
 }
 
+export interface PostGroupSummaryResponse {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  privacy: GroupPrivacy;
+}
+
 export interface PostResponse {
   id: string;
   author: PostAuthorResponse;
@@ -90,6 +102,12 @@ export interface PostResponse {
   taggedUsers?: PostTaggedUserResponse[];
   hashtags?: string[];
   mentions?: MentionResponseItem[];
+  group?: PostGroupSummaryResponse | null;
+  groupApprovalStatus?: GroupPostApprovalStatus | null;
+  groupRejectionReason?: string | null;
+  groupReviewedAt?: string | null;
+  groupPinnedAt?: string | null;
+  authorGroupRole?: GroupMemberRole | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreviewResponse | null;
   moderationStatus: PostModerationStatus;

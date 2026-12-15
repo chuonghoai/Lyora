@@ -26,6 +26,7 @@ import {
   type ReactionType,
 } from '@/features/posts';
 import {
+  getClientGroupDetailPath,
   getClientPostDetailPath,
   getClientProfilePath,
   ROUTES,
@@ -50,7 +51,16 @@ export function useClientPostDetailController() {
     refetchOnWindowFocus: true,
     refetchInterval: (query) => (query.state.error ? false : 10_000),
   });
-  const commentsQuery = useInfinitePostCommentsQuery(normalizedPostId, 10);
+  const postDataForComments = postQuery.data;
+  const isCommentsBlockedByGroupStatus = Boolean(
+    postDataForComments &&
+      (postDataForComments.groupApprovalStatus === 'PENDING' ||
+        postDataForComments.groupApprovalStatus === 'REJECTED'),
+  );
+  const commentsQuery = useInfinitePostCommentsQuery(
+    isCommentsBlockedByGroupStatus ? null : normalizedPostId,
+    10,
+  );
   const friendsQuery = useAcceptedFriendsQuery();
 
   const reactCommentMutation = useReactCommentMutation();
@@ -229,6 +239,8 @@ export function useClientPostDetailController() {
       (post.author.id === currentUser.id ||
         (currentUser.email && post.author.email === currentUser.email)),
   );
+  const isGroupPending = post?.groupApprovalStatus === 'PENDING';
+  const isGroupRejected = post?.groupApprovalStatus === 'REJECTED';
 
   const appealsList = useMemo(() => {
     if (!post) return [];
@@ -255,6 +267,18 @@ export function useClientPostDetailController() {
   const handleOpenUserProfile = (targetUserId: string) => {
     setReactionsPopover(null);
     navigate(getClientProfilePath(targetUserId, currentUser?.id));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenGroup = (targetGroupId: string) => {
+    setReactionsPopover(null);
+    navigate(getClientGroupDetailPath(targetGroupId));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenGroupRejectedPosts = (targetGroupId: string) => {
+    setReactionsPopover(null);
+    navigate(`${getClientGroupDetailPath(targetGroupId)}?tab=my-profile&section=rejected`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -625,6 +649,8 @@ export function useClientPostDetailController() {
     profileUser: currentUser,
     post,
     isOwnPost,
+    isGroupPending,
+    isGroupRejected,
     appealsList,
     isAppealsExpanded,
     isLoading: postQuery.isLoading,
@@ -666,6 +692,8 @@ export function useClientPostDetailController() {
     handleNavigateToFeed,
     handleNavigateToMyProfile,
     handleOpenUserProfile,
+    handleOpenGroup,
+    handleOpenGroupRejectedPosts,
     handleOpenChatWithFriend,
     handleRetryPost: () => void postQuery.refetch(),
     handleRetryComments: () => void commentsQuery.refetch(),

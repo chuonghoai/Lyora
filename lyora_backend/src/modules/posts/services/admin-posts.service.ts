@@ -15,6 +15,8 @@ import { UserRole } from '../../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { Friendship } from '../../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../../friends/enums/friendship-status.enum';
+import { Group } from '../../groups/entities/group.entity';
+import { GroupPostApprovalStatus } from '../../groups/enums/group.enums';
 import { HashtagsService } from '../../hashtags/hashtags.service';
 import type { MentionResponseItem } from '../../hashtags/interfaces/hashtag.interface';
 import { normalizeHashtagName } from '../../hashtags/utils/social-text.util';
@@ -73,6 +75,7 @@ import {
 } from '../interfaces/admin-post.interface';
 import {
   PostAppealSummaryResponse,
+  PostGroupSummaryResponse,
   PostTaggedUserResponse,
   SharedPostPreviewResponse,
 } from '../interfaces/post-response.interface';
@@ -155,6 +158,9 @@ export class AdminPostsService {
     private readonly feedRankingService?: FeedRankingService,
     @Optional()
     private readonly hashtagsService?: HashtagsService,
+    @Optional()
+    @InjectRepository(Group)
+    private readonly groupRepository?: Repository<Group>,
   ) {}
 
   async getStatistics(): Promise<AdminPostStatistics> {
@@ -474,7 +480,11 @@ export class AdminPostsService {
 
     const qb = this.postRepository
       .createQueryBuilder('post')
-      .leftJoinAndSelect('post.author', 'author');
+      .leftJoinAndSelect('post.author', 'author')
+      .andWhere(
+        '(post.groupApprovalStatus IS NULL OR post.groupApprovalStatus != :rejectedGroupStatus)',
+        { rejectedGroupStatus: GroupPostApprovalStatus.REJECTED },
+      );
 
     if (query.status && query.status !== 'ALL') {
       qb.andWhere('post.moderationStatus = :status', { status: query.status });
@@ -1803,6 +1813,13 @@ export class AdminPostsService {
           .filter((id): id is string => Boolean(id)),
       ),
     ];
+    const groupIds = [
+      ...new Set(
+        posts
+          .map((post) => post.groupId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
 
     const [
       reactions,
@@ -1811,6 +1828,7 @@ export class AdminPostsService {
       sharedPostMap,
       hashtagsByPost,
       mentionsByPost,
+      loadedGroups,
     ] = await Promise.all([
       this.postReactionRepository.find({
         select: { id: true, postId: true },
@@ -1833,7 +1851,25 @@ export class AdminPostsService {
       this.hashtagsService
         ? this.hashtagsService.loadMentionsByPostIds(postIds)
         : Promise.resolve(new Map<string, MentionResponseItem[]>()),
+      this.groupRepository && groupIds.length > 0
+        ? this.groupRepository.find({
+            select: { id: true, name: true, avatarUrl: true, privacy: true },
+            where: { id: In(groupIds) },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const groupSummaryMap = new Map<string, PostGroupSummaryResponse>(
+      loadedGroups.map((group) => [
+        group.id,
+        {
+          id: group.id,
+          name: group.name,
+          avatarUrl: group.avatarUrl ?? null,
+          privacy: group.privacy,
+        },
+      ]),
+    );
 
     const reactionCountMap = new Map<string, number>();
     for (const reaction of reactions) {
@@ -1876,6 +1912,8 @@ export class AdminPostsService {
       visibility: post.visibility,
       media: post.media ?? [],
       taggedUserIds: post.taggedUserIds ?? [],
+      group: post.groupId ? (groupSummaryMap.get(post.groupId) ?? null) : null,
+      groupApprovalStatus: post.groupApprovalStatus ?? null,
       sharedPostId: post.sharedPostId ?? null,
       sharedPost: post.sharedPostId
         ? (sharedPostMap.get(post.sharedPostId) ?? {

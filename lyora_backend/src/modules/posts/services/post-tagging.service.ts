@@ -3,13 +3,14 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import {
   REDIS_KEYS,
   REDIS_TTL,
 } from '../../../common/constants/redis-keys.constant';
 import { RedisService } from '../../../redis/redis.service';
 import { AiService } from '../../ai/ai.service';
+import { GroupPostApprovalStatus } from '../../groups/enums/group.enums';
 import {
   AiActorRole,
   AiFeatureType,
@@ -219,10 +220,18 @@ export class PostTaggingService {
   ): Promise<TaggingRunResult & { remainingPending: number; busy?: boolean }> {
     if (this.running) {
       const remainingPending = await this.postRepository.count({
-        where: {
-          topicsStatus: PostTopicsStatus.PENDING,
-          moderationStatus: PostModerationStatus.ACTIVE,
-        },
+        where: [
+          {
+            topicsStatus: PostTopicsStatus.PENDING,
+            moderationStatus: PostModerationStatus.ACTIVE,
+            groupId: IsNull(),
+          },
+          {
+            topicsStatus: PostTopicsStatus.PENDING,
+            moderationStatus: PostModerationStatus.ACTIVE,
+            groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+          },
+        ],
       });
       return {
         processed: 0,
@@ -243,10 +252,18 @@ export class PostTaggingService {
         userId: adminUserId ?? null,
       });
       const remainingPending = await this.postRepository.count({
-        where: {
-          topicsStatus: PostTopicsStatus.PENDING,
-          moderationStatus: PostModerationStatus.ACTIVE,
-        },
+        where: [
+          {
+            topicsStatus: PostTopicsStatus.PENDING,
+            moderationStatus: PostModerationStatus.ACTIVE,
+            groupId: IsNull(),
+          },
+          {
+            topicsStatus: PostTopicsStatus.PENDING,
+            moderationStatus: PostModerationStatus.ACTIVE,
+            groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+          },
+        ],
       });
       return {
         ...result,
@@ -272,6 +289,10 @@ export class PostTaggingService {
         activeStatus: PostModerationStatus.ACTIVE,
       })
       .andWhere('"deletedAt" IS NULL')
+      .andWhere(
+        '("groupId" IS NULL OR "groupApprovalStatus" = :approvedGroupStatus)',
+        { approvedGroupStatus: GroupPostApprovalStatus.APPROVED },
+      )
       .execute();
     return updateResult.affected ?? 0;
   }
@@ -289,10 +310,18 @@ export class PostTaggingService {
         topicsAttempts: true,
         createdAt: true,
       },
-      where: {
-        topicsStatus: PostTopicsStatus.PENDING,
-        moderationStatus: PostModerationStatus.ACTIVE,
-      },
+      where: [
+        {
+          topicsStatus: PostTopicsStatus.PENDING,
+          moderationStatus: PostModerationStatus.ACTIVE,
+          groupId: IsNull(),
+        },
+        {
+          topicsStatus: PostTopicsStatus.PENDING,
+          moderationStatus: PostModerationStatus.ACTIVE,
+          groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+        },
+      ],
       order: { createdAt: 'DESC' },
       take: effectiveBatchSize,
     });

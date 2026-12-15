@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
 import { Friendship } from '../friends/entities/friendship.entity';
+import { GroupMember } from '../groups/entities/group-member.entity';
+import { Group } from '../groups/entities/group.entity';
 import { HashtagsModule } from '../hashtags/hashtags.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { User } from '../users/entities/user.entity';
@@ -37,6 +39,8 @@ import { PostTaggingService } from './services/post-tagging.service';
       PostModerationReview,
       User,
       Friendship,
+      Group,
+      GroupMember,
     ]),
     AiModule,
     HashtagsModule,

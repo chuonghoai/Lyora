@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   isApiError,
@@ -16,6 +17,7 @@ import {
   useCreateCommentMutation,
   useCreatePostMutation,
   useDebouncedPostReaction,
+  useDeletePostMutation,
   useHidePostMutation,
   useInfinitePostsQuery,
   usePostReactionsQuery,
@@ -35,7 +37,12 @@ import {
   type PostVisibility,
   type ReactionType,
 } from '@/features/posts';
-import { getClientPostDetailPath, getClientProfilePath, ROUTES } from '@/routes/paths';
+import {
+  getClientGroupDetailPath,
+  getClientPostDetailPath,
+  getClientProfilePath,
+  ROUTES,
+} from '@/routes/paths';
 import { usePostAiAssistant } from './post-ai-assistant.controller';
 import type { ReactionsModalTarget } from './PostReactionsModal';
 
@@ -85,6 +92,10 @@ export interface PostFeedProfileUser {
 
 export interface UsePostFeedControllerOptions {
   filter?: PostsFeedFilter;
+  groupId?: string;
+  groupName?: string;
+  groupRequirePostApproval?: boolean;
+  isGroupAdmin?: boolean;
   authorId?: string;
   search?: string;
   hashtag?: string;
@@ -119,8 +130,13 @@ function resolveAudioExtension(mimeType: string): string {
 
 export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
-  const draftStorageKey = options.draftStorageKey ?? DEFAULT_COMPOSER_DRAFT_KEY;
+  const draftStorageKey =
+    options.draftStorageKey ??
+    (options.groupId
+      ? `${DEFAULT_COMPOSER_DRAFT_KEY}:group:${options.groupId}`
+      : DEFAULT_COMPOSER_DRAFT_KEY);
 
   const postsQuery = useInfinitePostsQuery(
     {
@@ -128,6 +144,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       search: options.search,
       hashtag: options.hashtag,
       filter: options.filter ?? 'all',
+      groupId: options.groupId,
       authorId: options.authorId,
       visibility: options.visibility,
       sort: options.sort,
@@ -136,6 +153,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   );
 
   const createPostMutation = useCreatePostMutation();
+  const deletePostMutation = useDeletePostMutation();
   const submitModerationReviewMutation = useSubmitPostModerationReviewMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
   const reactCommentMutation = useReactCommentMutation();
@@ -834,7 +852,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       }
 
       setComposerAiModerationBlock(null);
-      await createPostMutation.mutateAsync({
+      const createdPost = await createPostMutation.mutateAsync({
         content: validation.data.content,
         visibility: validation.data.visibility,
         media: finalMedia,
@@ -842,6 +860,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
           .map((user) => user.id)
           .filter((id) => UUID_V4_PATTERN.test(id)),
         mentions: composerMentions,
+        ...(options.groupId ? { groupId: options.groupId } : {}),
       });
 
       composerPendingFilesRef.current.clear();
@@ -860,7 +879,17 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       resetAiAssistant();
       setIsComposerExpanded(false);
 
-      toast.success('Đăng bài viết thành công!');
+      if (options.groupId) {
+        void queryClient.invalidateQueries({ queryKey: ['groups'] });
+      }
+
+      if (createdPost.groupApprovalStatus === 'PENDING') {
+        toast.info(
+          'Bài viết đã được gửi và đang chờ quản trị viên nhóm phê duyệt!',
+        );
+      } else {
+        toast.success('Đăng bài viết thành công!');
+      }
     } catch (err) {
       const blocked = parseAiModerationBlockError(err);
       if (blocked) {
@@ -1127,6 +1156,28 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     }
     navigate(getClientProfilePath(targetUserId, currentUser?.id));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenGroup = (targetGroupId: string) => {
+    setDetailPostId(null);
+    setReactionsPopover(null);
+    navigate(getClientGroupDetailPath(targetGroupId));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    try {
+      await deletePostMutation.mutateAsync(postId);
+      if (detailPostId === postId) {
+        setDetailPostId(null);
+      }
+      toast.success('Đã xóa bài viết.');
+    } catch (err) {
+      const message = isApiError(err)
+        ? err.message
+        : 'Không thể xóa bài viết lúc này.';
+      toast.error(message);
+    }
   };
 
   const handleOpenChatWithFriend = (friendId: string) => {
@@ -1402,6 +1453,11 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     isReactionsError: activeReactionsQuery.isError,
     isSubmittingComment: createCommentMutation.isPending || uploadMediaMutation.isPending,
     isHidingPost: hidePostMutation.isPending,
+    isDeletingPost: deletePostMutation.isPending,
+    groupId: options.groupId,
+    groupName: options.groupName,
+    groupRequirePostApproval: Boolean(options.groupRequirePostApproval),
+    isGroupAdmin: Boolean(options.isGroupAdmin),
     lightbox,
 
     // Handlers
@@ -1459,6 +1515,8 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     handleOpenPostDetailPage,
     handleClosePostDetail,
     handleOpenUserProfile,
+    handleOpenGroup,
+    handleDeletePost,
     handleOpenChatWithFriend,
     handleCommentDraftChange,
     handlePickCommentMedia,
