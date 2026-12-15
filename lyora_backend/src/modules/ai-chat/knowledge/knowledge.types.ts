@@ -3,6 +3,7 @@ export type LyoraGuideAudience = 'COMMON' | 'CLIENT' | 'ADMIN';
 export type LyoraGuideCategory =
   | 'AUTH'
   | 'FEED_POST'
+  | 'HASHTAG_MENTION'
   | 'MEDIA_VIDEO'
   | 'SEARCH'
   | 'FRIENDS'
@@ -10,6 +11,7 @@ export type LyoraGuideCategory =
   | 'PROFILE'
   | 'SUPPORT'
   | 'APPEAL_MODERATION'
+  | 'ADMIN_DASHBOARD'
   | 'ADMIN_USERS'
   | 'ADMIN_POSTS'
   | 'ADMIN_SUPPORT'

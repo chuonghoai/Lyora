@@ -38,6 +38,9 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
       'Tạo nhóm Admin nội bộ trong /admin/messages như thế nào?',
       'Tiếp nhận yêu cầu hỗ trợ ở /admin/support',
       'Bảng điều khiển thống kê /admin có những mục nào sắp ra mắt?',
+      'Cách ghim và cấm hashtag trên /admin/posts',
+      'Xem biểu đồ hoạt động nền tảng 24 giờ và bảng xếp hạng lượt thích ở đâu?',
+      'Bài viết bị AI chặn trong mục Kiểm duyệt nội dung trên /admin duyệt thế nào?',
     ];
 
     for (const query of adminQueries) {
@@ -50,6 +53,8 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
       );
       expect(prompt).not.toContain('Quản lý người dùng (/admin/users');
       expect(prompt).not.toContain('Tạo nhóm Admin');
+      expect(prompt).not.toContain('Quản lý Hashtag');
+      expect(prompt).not.toContain('/admin/posts/likes-leaderboard');
     }
   });
 
@@ -118,6 +123,49 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
         role: UserRole.ADMIN,
         query: 'gắn cờ vi phạm ảnh đại diện người dùng ở đâu',
         expectedId: 'admin-user-detail-and-violation-flag',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'cách dùng #hashtag và @mention trong bài viết và bình luận',
+        expectedId: 'client-hashtag-and-mention',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'gõ @Minh trong bình luận được nhắc tối đa mấy người',
+        expectedId: 'client-hashtag-and-mention',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'tìm bài viết gắn #congnghe hoặc xem chủ đề nổi bật ở đâu',
+        expectedId: 'client-search-posts-by-hashtag',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'cách tìm kiếm bài viết theo hashtag và sắp xếp phổ biến nhất',
+        expectedId: 'client-search-posts-by-hashtag',
+      },
+      {
+        role: UserRole.ADMIN,
+        query:
+          'xem biểu đồ hoạt động nền tảng 24 khung giờ và chọn ngày trước trên /admin',
+        expectedId: 'admin-dashboard-activity-and-widgets',
+      },
+      {
+        role: UserRole.ADMIN,
+        query: 'xem bảng xếp hạng lượt thích bài viết theo tháng ở đâu',
+        expectedId: 'admin-dashboard-activity-and-widgets',
+      },
+      {
+        role: UserRole.ADMIN,
+        query:
+          'xem bài viết bị AI chặn trong mục kiểm duyệt nội dung trên dashboard',
+        expectedId: 'admin-dashboard-activity-and-widgets',
+      },
+      {
+        role: UserRole.ADMIN,
+        query:
+          'cách ghim, cấm hashtag và lọc bài viết theo nhiều hashtag trên /admin/posts',
+        expectedId: 'admin-hashtags-management-and-filter',
       },
     ];
 

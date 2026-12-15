@@ -34,6 +34,14 @@ const SYNONYM_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\blogout\b/g, 'dang xuat'],
   [/\bregister\b/g, 'dang ky'],
   [/\bprofile\b/g, 'ho so trang ca nhan'],
+  [/\bhashtags?\b/g, 'hashtag chu de'],
+  [/\bmentions?\b/g, 'mention nhac ten'],
+  [/\btrending\b/g, 'chu de noi bat xu huong'],
+  [/\bleaderboard\b/g, 'bang xep hang luot thich'],
+  [/\btop\s*like\b/g, 'bang xep hang luot thich tuong tac bai viet'],
+  [/\bconcurrent\b/g, 'truy cap dong thoi hoat dong nen tang'],
+  [/\bccu\b/g, 'truy cap dong thoi hoat dong nen tang'],
+  [/\bplaceholder\b/g, 'bang dieu khien dashboard'],
 ];
 
 const STOP_WORDS = new Set([
@@ -184,7 +192,13 @@ export class AiKnowledgeRetriever {
     const includeRelated = options?.includeRelated ?? true;
 
     const foldedBase = foldVietnamese(rawQuery);
-    const expandedQuery = expandQuerySynonyms(foldedBase);
+    let expandedQuery = expandQuerySynonyms(foldedBase);
+    if (/(?:^|[^\p{L}\p{N}_/#])#[\p{L}\p{N}_]+/u.test(rawQuery)) {
+      expandedQuery = `${expandedQuery} hashtag chu de`.trim();
+    }
+    if (/(?:^|\s)@[\p{L}\p{N}_]+/u.test(rawQuery)) {
+      expandedQuery = `${expandedQuery} mention nhac ten`.trim();
+    }
     const queryTokens = tokenizeMeaningful(expandedQuery);
 
     // Lọc cứng theo role từ JWT TRƯỚC khi chấm điểm
