@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, ConfirmModal, ErrorState } from '@/core';
+import { Button, ConfirmModal, ErrorState, LoadingSpinner } from '@/core';
 import type {
   AdminPostAuthorRoleFilter,
   AdminPostMediaFilter,
@@ -24,6 +24,11 @@ import { AdminModerationModal } from './AdminModerationModal';
 import { AdminPostAppealHistoryModal } from './AdminPostAppealHistoryModal';
 import { AdminPostAppealsTab } from './AdminPostAppealsTab';
 import { AdminPostDetailModal } from './AdminPostDetailModal';
+import {
+  AdminPostsStatsSkeleton,
+  AdminPostsTableSkeleton,
+  AdminTableTransitionOverlay,
+} from './AdminPostsLoadingSkeletons';
 import { AdminPostsTable } from './AdminPostsTable';
 
 const STATUS_FILTER_OPTIONS: { value: AdminPostStatusFilter; label: string }[] =
@@ -93,29 +98,29 @@ export const AdminPostsView: React.FC = () => {
       </header>
 
       {/* 4-Cell Divided KPI Ledger Strip */}
-      {controller.isStatsLoading ? (
-        <div
-          aria-label="Đang tải thống kê bài viết"
-          className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border"
-        >
-          {[0, 1, 2, 3].map((slot) => (
-            <div key={slot} className="p-5 space-y-2.5 animate-pulse">
-              <div className="h-3.5 w-28 rounded bg-secondary/50" />
-              <div className="h-7 w-20 rounded bg-secondary/50" />
-              <div className="h-3 w-40 rounded bg-border/70" />
-            </div>
-          ))}
-        </div>
+      {controller.isStatsInitialLoading ? (
+        <AdminPostsStatsSkeleton />
       ) : stats ? (
-        <section aria-label="Chỉ số tổng quan bài viết">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
+        <section
+          aria-label="Chỉ số tổng quan bài viết"
+          aria-busy={controller.isStatsTransitioning}
+        >
+          <div className="relative grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
+            {controller.isStatsTransitioning && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 z-10 h-0.5 bg-secondary overflow-hidden"
+              >
+                <div className="h-full w-1/3 rounded-full bg-primary animate-indeterminate-bar" />
+              </div>
+            )}
             <button
               type="button"
               aria-pressed={controller.statusFilter === 'ALL'}
               onClick={() => controller.handleSelectStatusFilter('ALL')}
-              className={`relative p-5 text-left space-y-2 transition-colors cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
+              className={`relative p-5 text-left space-y-2 transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
                 controller.statusFilter === 'ALL' ? 'bg-background/35' : ''
-              }`}
+              } ${controller.isStatsTransitioning ? 'opacity-75' : ''}`}
             >
               {controller.statusFilter === 'ALL' && (
                 <span
@@ -172,9 +177,9 @@ export const AdminPostsView: React.FC = () => {
               type="button"
               aria-pressed={controller.statusFilter === 'ACTIVE'}
               onClick={() => controller.handleSelectStatusFilter('ACTIVE')}
-              className={`relative p-5 text-left space-y-2 transition-colors cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
+              className={`relative p-5 text-left space-y-2 transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
                 controller.statusFilter === 'ACTIVE' ? 'bg-secondary/20' : ''
-              }`}
+              } ${controller.isStatsTransitioning ? 'opacity-75' : ''}`}
             >
               {controller.statusFilter === 'ACTIVE' && (
                 <span
@@ -201,9 +206,9 @@ export const AdminPostsView: React.FC = () => {
               type="button"
               aria-pressed={controller.statusFilter === 'HIDDEN'}
               onClick={() => controller.handleSelectStatusFilter('HIDDEN')}
-              className={`relative p-5 text-left space-y-2 sm:border-t xl:border-t-0 border-border transition-colors cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
+              className={`relative p-5 text-left space-y-2 sm:border-t xl:border-t-0 border-border transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
                 controller.statusFilter === 'HIDDEN' ? 'bg-secondary/20' : ''
-              }`}
+              } ${controller.isStatsTransitioning ? 'opacity-75' : ''}`}
             >
               {controller.statusFilter === 'HIDDEN' && (
                 <span
@@ -226,7 +231,11 @@ export const AdminPostsView: React.FC = () => {
               </p>
             </button>
 
-            <div className="p-5 space-y-2 sm:border-t xl:border-t-0 border-border">
+            <div
+              className={`p-5 space-y-2 sm:border-t xl:border-t-0 border-border transition-opacity duration-150 ${
+                controller.isStatsTransitioning ? 'opacity-75' : ''
+              }`}
+            >
               <p className="text-xs font-medium text-muted">
                 Đăng mới trong tháng
               </p>
@@ -361,7 +370,7 @@ export const AdminPostsView: React.FC = () => {
                     }`}
                   >
                     <span>{opt.label}</span>
-                    {count !== null && (
+                    {count !== null ? (
                       <span
                         className={`tabular-nums text-[11px] ${
                           active ? 'text-primary-active' : 'text-muted'
@@ -369,7 +378,12 @@ export const AdminPostsView: React.FC = () => {
                       >
                         ({count.toLocaleString('vi-VN')})
                       </span>
-                    )}
+                    ) : controller.isStatsInitialLoading ? (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-3 w-7 rounded bg-secondary/50 animate-pulse"
+                      />
+                    ) : null}
                   </button>
                 );
               })}
@@ -492,25 +506,22 @@ export const AdminPostsView: React.FC = () => {
               )}
             </div>
 
-            {controller.isPostsFetching && !controller.isPostsLoading && (
+            {controller.isPostsTransitioning && (
               <span
                 role="status"
-                className="hidden sm:inline-flex items-center gap-1.5 text-xs text-muted shrink-0"
+                aria-label="Đang đồng bộ danh sách bài viết"
+                className="inline-flex items-center gap-1.5 text-xs text-muted shrink-0"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-                <span>Đang đồng bộ...</span>
+                <LoadingSpinner size="sm" />
+                <span className="hidden sm:inline">Đang đồng bộ...</span>
               </span>
             )}
           </div>
         </div>
 
         {/* Content Body */}
-        {controller.isPostsLoading ? (
-          <div className="p-5 space-y-3 animate-pulse" role="status">
-            {[0, 1, 2, 3, 4].map((row) => (
-              <div key={row} className="h-16 w-full rounded-lg bg-border/70" />
-            ))}
-          </div>
+        {controller.isPostsInitialLoading ? (
+          <AdminPostsTableSkeleton />
         ) : controller.isPostsError ? (
           <div className="p-6">
             <ErrorState
@@ -520,7 +531,20 @@ export const AdminPostsView: React.FC = () => {
             />
           </div>
         ) : (
-          <AdminPostsTable controller={controller} />
+          <div aria-busy={controller.isPostsTransitioning} className="relative">
+            {controller.isPostsTransitioning && (
+              <AdminTableTransitionOverlay label="Đang tải danh sách bài viết..." />
+            )}
+            <div
+              className={`transition-opacity duration-150 ${
+                controller.isPostsTransitioning
+                  ? 'opacity-50 pointer-events-none select-none'
+                  : ''
+              }`}
+            >
+              <AdminPostsTable controller={controller} />
+            </div>
+          </div>
         )}
       </section>
         </>

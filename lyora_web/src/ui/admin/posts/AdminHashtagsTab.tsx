@@ -1,5 +1,11 @@
 import React from 'react';
-import { Button, EmptyState, ErrorState, formatDateTime } from '@/core';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingSpinner,
+  formatDateTime,
+} from '@/core';
 import type {
   AdminHashtagItem,
   AdminHashtagSort,
@@ -10,6 +16,10 @@ import {
   EyeIcon,
   SearchIcon,
 } from '../components/AdminIcons';
+import {
+  AdminHashtagsTableSkeleton,
+  AdminTableTransitionOverlay,
+} from './AdminPostsLoadingSkeletons';
 import type { AdminPostsController } from './admin-posts.controller';
 
 const HASHTAG_STATUS_FILTERS: {
@@ -148,25 +158,22 @@ export const AdminHashtagsTab: React.FC<AdminHashtagsTabProps> = ({
             )}
           </div>
 
-          {controller.isHashtagsFetching && !controller.isHashtagsLoading && (
+          {controller.isHashtagsTransitioning && (
             <span
               role="status"
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs text-muted shrink-0"
+              aria-label="Đang đồng bộ danh sách hashtag"
+              className="inline-flex items-center gap-1.5 text-xs text-muted shrink-0"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-              <span>Đang đồng bộ...</span>
+              <LoadingSpinner size="sm" />
+              <span className="hidden sm:inline">Đang đồng bộ...</span>
             </span>
           )}
         </div>
       </div>
 
       {/* Content */}
-      {controller.isHashtagsLoading ? (
-        <div className="p-5 space-y-3 animate-pulse" role="status">
-          {[0, 1, 2, 3, 4].map((row) => (
-            <div key={row} className="h-14 w-full rounded-lg bg-border/70" />
-          ))}
-        </div>
+      {controller.isHashtagsInitialLoading ? (
+        <AdminHashtagsTableSkeleton />
       ) : controller.isHashtagsError ? (
         <div className="p-6">
           <ErrorState
@@ -175,16 +182,32 @@ export const AdminHashtagsTab: React.FC<AdminHashtagsTabProps> = ({
             onRetry={controller.handleRetryHashtags}
           />
         </div>
-      ) : controller.adminHashtags.length === 0 ? (
-        <div className="p-6">
-          <EmptyState
-            compact
-            title="Chưa có hashtag phù hợp"
-            description="Không tìm thấy hashtag nào khớp với bộ lọc hiện tại. Khi người dùng hoặc quản trị viên đăng bài kèm #hashtag, dữ liệu sẽ hiển thị tại đây."
-          />
-        </div>
       ) : (
-        <>
+        <div
+          aria-busy={controller.isHashtagsTransitioning}
+          className="relative"
+        >
+          {controller.isHashtagsTransitioning && (
+            <AdminTableTransitionOverlay label="Đang tải danh sách hashtag..." />
+          )}
+
+          <div
+            className={`transition-opacity duration-150 ${
+              controller.isHashtagsTransitioning
+                ? 'opacity-50 pointer-events-none select-none'
+                : ''
+            }`}
+          >
+            {controller.adminHashtags.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  compact
+                  title="Chưa có hashtag phù hợp"
+                  description="Không tìm thấy hashtag nào khớp với bộ lọc hiện tại. Khi người dùng hoặc quản trị viên đăng bài kèm #hashtag, dữ liệu sẽ hiển thị tại đây."
+                />
+              </div>
+            ) : (
+              <>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead className="bg-background/60">
@@ -386,7 +409,10 @@ export const AdminHashtagsTab: React.FC<AdminHashtagsTabProps> = ({
               </Button>
             </div>
           </div>
-        </>
+              </>
+            )}
+          </div>
+        </div>
       )}
     </section>
   );

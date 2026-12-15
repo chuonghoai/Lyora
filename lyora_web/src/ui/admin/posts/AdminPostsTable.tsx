@@ -1,5 +1,11 @@
 import React from 'react';
-import { AppImage, Button, EmptyState, formatDateTime } from '@/core';
+import {
+  AppImage,
+  Button,
+  EmptyState,
+  LoadingSpinner,
+  formatDateTime,
+} from '@/core';
 import type { AdminPostItem } from '@/features/posts';
 import {
   EyeIcon,
@@ -374,7 +380,14 @@ export const AdminPostsTable: React.FC<AdminPostsTableProps> = ({
                           onClick={() => void controller.handleRestorePost(post)}
                           className="inline-flex shrink-0 min-h-9 sm:min-h-8 items-center gap-1 rounded-lg border border-secondary-strong bg-secondary/50 px-2.5 text-xs font-medium text-primary-active hover:bg-secondary disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                         >
-                          <RotateCcwIcon className="w-3.5 h-3.5 shrink-0" />
+                          {isRestoring ? (
+                            <LoadingSpinner
+                              size="sm"
+                              className="w-3.5 h-3.5 shrink-0"
+                            />
+                          ) : (
+                            <RotateCcwIcon className="w-3.5 h-3.5 shrink-0" />
+                          )}
                           <span>{isRestoring ? 'Đang mở...' : 'Khôi phục'}</span>
                         </button>
                       ) : (

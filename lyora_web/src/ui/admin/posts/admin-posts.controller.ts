@@ -1567,6 +1567,25 @@ export function useAdminPostsController() {
     hasPrevPage: false,
   };
 
+  const isStatsInitialLoading =
+    statsQuery.isLoading ||
+    (statsQuery.isFetching && (!statsQuery.data || statsQuery.isError));
+  const isStatsTransitioning =
+    statsQuery.isFetching && !isStatsInitialLoading;
+
+  const isPostsInitialLoading =
+    postsQuery.isLoading ||
+    (postsQuery.isFetching && (!postsQuery.data || postsQuery.isError));
+  const isPostsTransitioning =
+    postsQuery.isFetching && !isPostsInitialLoading;
+
+  const isHashtagsInitialLoading =
+    hashtagsQuery.isLoading ||
+    (hashtagsQuery.isFetching &&
+      (!hashtagsQuery.data || hashtagsQuery.isError));
+  const isHashtagsTransitioning =
+    hashtagsQuery.isFetching && !isHashtagsInitialLoading;
+
   return {
     // Main Tab
     activeMainTab,
@@ -1574,11 +1593,16 @@ export function useAdminPostsController() {
     // Statistics & List Data
     stats: statsQuery.data ?? null,
     isStatsLoading: statsQuery.isLoading,
+    isStatsFetching: statsQuery.isFetching,
+    isStatsInitialLoading,
+    isStatsTransitioning,
     isStatsError: statsQuery.isError,
     posts,
     paginationMeta,
     isPostsLoading: postsQuery.isLoading,
     isPostsFetching: postsQuery.isFetching,
+    isPostsInitialLoading,
+    isPostsTransitioning,
     isPostsError: postsQuery.isError,
     isManualRefreshing,
 
@@ -1629,6 +1653,8 @@ export function useAdminPostsController() {
     adminHashtagsPaginationMeta,
     isHashtagsLoading: hashtagsQuery.isLoading,
     isHashtagsFetching: hashtagsQuery.isFetching,
+    isHashtagsInitialLoading,
+    isHashtagsTransitioning,
     isHashtagsError: hashtagsQuery.isError,
     hashtagStatusFilter,
     hashtagSearchQuery,
