@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { BlocksModule } from '../blocks/blocks.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { User } from '../users/entities/user.entity';
@@ -11,6 +12,7 @@ import { REALTIME_FRIENDS_SERVICE } from '../realtime/realtime.constants';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Friendship, User]),
+    BlocksModule,
     NotificationsModule,
     RealtimeModule,
   ],

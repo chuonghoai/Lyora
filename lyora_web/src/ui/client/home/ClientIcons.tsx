@@ -582,3 +582,16 @@ export const AlertTriangleIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }
     <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
   </svg>
 );
+
+export const BanIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M5.64 5.64 18.36 18.36" />
+  </svg>
+);
+
+export const EyeOffIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.58 10.58A3 3 0 0 0 13.42 13.42M9.88 5.09A10.45 10.45 0 0 1 12 4.5c6 0 9.75 7.5 9.75 7.5a17.28 17.28 0 0 1-3.17 4.19M6.23 6.23A17.29 17.29 0 0 0 2.25 12s3.75 7.5 9.75 7.5a10.4 10.4 0 0 0 4.27-.91" />
+  </svg>
+);

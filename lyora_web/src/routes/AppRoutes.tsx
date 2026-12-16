@@ -26,6 +26,9 @@ const ClientSupportView = lazy(
 const FriendsView = lazy(
   () => import('@/ui/client/friends/FriendsView'),
 );
+const BlockedUsersView = lazy(
+  () => import('@/ui/client/blocked-users/BlockedUsersView'),
+);
 const GroupsView = lazy(
   () => import('@/ui/client/groups/GroupsView'),
 );
@@ -173,6 +176,14 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <FriendsView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'blocked-users',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <BlockedUsersView />
               </Suspense>
             ),
           },

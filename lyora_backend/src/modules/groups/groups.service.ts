@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -14,6 +15,7 @@ import { Brackets, DataSource, In, IsNull, Not, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { UserBlocksService } from '../blocks/blocks.service';
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Post } from '../posts/entities/post.entity';
@@ -115,6 +117,8 @@ export class GroupsService {
     private readonly notificationsService: NotificationsService,
     private readonly postsService: PostsService,
     private readonly cloudinaryService: CloudinaryService,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
   ) {}
 
   async uploadGroupImage(
@@ -1068,23 +1072,41 @@ export class GroupsService {
       return { invitedCount: 0 };
     }
 
-    const [validUsers, existingMemberships, actor] = await Promise.all([
-      this.userRepository.find({
-        where: { id: In(candidateIds), isActive: true },
-        select: { id: true, fullName: true },
-      }),
-      this.groupMemberRepository.find({
-        where: { groupId: group.id, userId: In(candidateIds) },
-        select: { userId: true, status: true },
-      }),
-      this.userRepository.findOne({
-        where: { id: currentUser.id },
-        select: { id: true, fullName: true },
-      }),
-    ]);
+    const [validUsers, existingMemberships, actor, blockMap] =
+      await Promise.all([
+        this.userRepository.find({
+          where: { id: In(candidateIds), isActive: true },
+          select: { id: true, fullName: true },
+        }),
+        this.groupMemberRepository.find({
+          where: { groupId: group.id, userId: In(candidateIds) },
+          select: { userId: true, status: true },
+        }),
+        this.userRepository.findOne({
+          where: { id: currentUser.id },
+          select: { id: true, fullName: true },
+        }),
+        this.userBlocksService
+          ? this.userBlocksService.getBlockMapForPartners(
+              currentUser.id,
+              candidateIds,
+            )
+          : Promise.resolve(
+              new Map<
+                string,
+                {
+                  isBlockedByMe: boolean;
+                  isBlockedByTarget: boolean;
+                  isAnyBlocked: boolean;
+                }
+              >(),
+            ),
+      ]);
 
     const existingUserSet = new Set(existingMemberships.map((m) => m.userId));
-    const toInvite = validUsers.filter((u) => !existingUserSet.has(u.id));
+    const toInvite = validUsers.filter(
+      (u) => !existingUserSet.has(u.id) && !blockMap.get(u.id)?.isAnyBlocked,
+    );
     if (toInvite.length === 0) {
       return { invitedCount: 0 };
     }

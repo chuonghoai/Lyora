@@ -18,6 +18,7 @@ import {
 import { useClientLayoutController } from "./client-layout.controller";
 import {
   AccessibilityIcon,
+  BanIcon,
   BellIcon,
   ChatBubbleOutlineIcon,
   CheckIcon,
@@ -996,6 +997,29 @@ export const ClientLayout: React.FC = () => {
                           Cài đặt &amp; quyền riêng tư
                         </h3>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={controller.handleNavigateBlockedUsers}
+                        className={`group w-full flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-colors cursor-pointer ${
+                          controller.isBlockedUsersRoute
+                            ? "border-primary bg-secondary text-primary-active font-semibold"
+                            : "border-border bg-card text-foreground hover:bg-background"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <BanIcon className="w-4 h-4 shrink-0 text-error" />
+                          <span className="min-w-0">
+                            <span className="block font-semibold">
+                              Danh sách đã chặn
+                            </span>
+                            <span className="block text-[11px] font-normal text-muted">
+                              Quản lý &amp; bỏ chặn người dùng
+                            </span>
+                          </span>
+                        </span>
+                        <ChevronRightIcon className="w-4 h-4 shrink-0 text-muted" />
+                      </button>
 
                       <div className="rounded-xl border border-border bg-background/60 p-3 space-y-2">
                         <div className="flex items-center justify-between">

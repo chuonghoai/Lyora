@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { BlocksModule } from '../blocks/blocks.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { Post } from '../posts/entities/post.entity';
 import { PostsModule } from '../posts/posts.module';
@@ -14,6 +15,7 @@ import { AdminGroupsService } from './services/admin-groups.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Group, GroupMember, Post, User]),
+    BlocksModule,
     NotificationsModule,
     PostsModule,
   ],

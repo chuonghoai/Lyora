@@ -4,6 +4,7 @@ import {
   AiConversationInfoPanel,
 } from '@/ui/shared/ai-chat';
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
+import { BlockUserFlowModals } from '@/ui/shared/BlockUserFlowModals';
 import { AddGroupMembersModal } from './components/AddGroupMembersModal';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { ConversationEmptyState } from './components/ConversationEmptyState';
@@ -58,6 +59,7 @@ export const MessagesPage: React.FC = () => {
           onRetrySupport={controller.handleRetrySupportConversations}
           onOpenSupportPage={() => controller.handleNavigateToSupport()}
           unreadSummary={controller.unreadSummary}
+          blockedByMeUserIds={controller.blockedByMeUserIds}
           aiConversation={controller.aiChat.conversation}
           isAiSelected={controller.isAiChannelSelected}
           onSelectAi={controller.handleSelectAiChannel}
@@ -240,6 +242,8 @@ export const MessagesPage: React.FC = () => {
           controller.isDissolvingGroup
         }
       />
+
+      <BlockUserFlowModals controller={controller.blockFlow} />
     </div>
   );
 };

@@ -11,7 +11,8 @@ import {
   useSendFriendRequestMutation,
   useUnfriendMutation,
 } from "@/features/friends";
-import { getClientProfilePath } from "@/routes/paths";
+import { getClientProfilePath, ROUTES } from "@/routes/paths";
+import { useBlockUserFlowController } from "@/ui/shared/useBlockUserFlowController";
 
 function getErrorMessage(error: unknown): string {
   return isApiError(error)
@@ -36,6 +37,7 @@ export function useFriendsController() {
   const acceptRequestMutation = useAcceptFriendRequestMutation();
   const removeRequestMutation = useRemoveFriendRequestMutation();
   const unfriendMutation = useUnfriendMutation();
+  const blockFlow = useBlockUserFlowController();
 
   const isMutating =
     sendRequestMutation.isPending ||
@@ -51,6 +53,10 @@ export function useFriendsController() {
 
   const handleOpenProfile = (userId: string) => {
     navigate(getClientProfilePath(userId));
+  };
+
+  const handleNavigateBlockedUsers = () => {
+    navigate(ROUTES.CLIENT.BLOCKED_USERS);
   };
 
   const handleSendRequest = async (userId: string, fullName: string) => {
@@ -139,9 +145,11 @@ export function useFriendsController() {
     isMutating,
     isUnfriending: unfriendMutation.isPending,
     unfriendTarget,
+    blockFlow,
     handleSearchChange,
     handleClearSearch,
     handleOpenProfile,
+    handleNavigateBlockedUsers,
     handleSendRequest,
     handleAcceptRequest,
     handleRemoveRequest,

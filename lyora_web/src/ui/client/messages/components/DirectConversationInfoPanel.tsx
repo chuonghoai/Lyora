@@ -4,6 +4,7 @@ import type { ConversationDetail, ConversationSummary } from '@/features/convers
 import type { MessageAttachment } from '@/features/messages';
 import { ChatSharedMediaSection } from '@/ui/shared/ChatSharedMediaSection';
 import {
+  BanIcon,
   CloseIcon,
   UsersIcon,
 } from './ConversationIcons';
@@ -18,6 +19,9 @@ export interface DirectConversationInfoPanelProps {
   onOpenUserProfile?: (userId: string) => void;
   onOpenLightbox?: (items: MessageAttachment[], index: number) => void;
   onOpenPost?: (postId: string) => void;
+  isBlockedByMe?: boolean;
+  onBlockUser?: (userId: string, fullName: string) => void;
+  onUnblockUser?: (userId: string, fullName: string) => void;
 }
 
 export const DirectConversationInfoPanel: React.FC<
@@ -30,6 +34,9 @@ export const DirectConversationInfoPanel: React.FC<
   onOpenUserProfile,
   onOpenLightbox,
   onOpenPost,
+  isBlockedByMe = false,
+  onBlockUser,
+  onUnblockUser,
 }) => {
   const partner = useMemo(() => {
     if (conversation.members && conversation.members.length > 0) {
@@ -152,6 +159,30 @@ export const DirectConversationInfoPanel: React.FC<
           onOpenLightbox={onOpenLightbox}
           onOpenPost={onOpenPost}
         />
+
+        {partnerId && (onBlockUser || onUnblockUser) && (
+          <div className="p-4 border-t border-border/80 bg-card">
+            {isBlockedByMe ? (
+              <button
+                type="button"
+                onClick={() => onUnblockUser?.(partnerId, displayName)}
+                className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl border border-primary/40 bg-secondary/40 text-primary hover:bg-secondary/70 font-semibold text-xs transition-colors cursor-pointer min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <BanIcon className="h-4 w-4" />
+                <span>Bỏ chặn người dùng</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onBlockUser?.(partnerId, displayName)}
+                className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl border border-border text-error hover:bg-error/5 hover:border-error/30 font-semibold text-xs transition-colors cursor-pointer min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/40"
+              >
+                <BanIcon className="h-4 w-4" />
+                <span>Chặn người dùng</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   );

@@ -765,4 +765,83 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     );
     expect(cleared.avatarViolation).toBeNull();
   });
+
+  it('cho phép người chặn (A) xem khung hồ sơ cơ bản của B kèm blockStatus nhưng chặn B xem hồ sơ của A (404)', async () => {
+    const viewerId = '11111111-1111-4111-8111-111111111111';
+    const targetId = '22222222-2222-4222-8222-222222222222';
+    const userBlocksMock = {
+      getBlockStatus: jest.fn(),
+    };
+
+    const serviceWithBlocks = new UsersService(
+      userRepository as Repository<User>,
+      friendshipRepository as Repository<Friendship>,
+      undefined,
+      undefined,
+      userBlocksMock as never,
+    );
+
+    const targetUser = {
+      id: targetId,
+      email: 'target@lyora.vn',
+      fullName: 'Người Bị Chặn',
+      role: UserRole.CLIENT,
+      bio: 'Bio riêng tư',
+      location: 'Hà Nội',
+      isActive: true,
+      isOnline: true,
+      createdAt: new Date('2026-11-01T00:00:00.000Z'),
+    } as User;
+
+    // 1. A (người chặn) xem hồ sơ B -> trả khung cơ bản + blockStatus.isBlockedByMe = true, ẩn isOnline/bio/friendsPreview
+    (userRepository.findOne as jest.Mock).mockResolvedValueOnce(targetUser);
+    userBlocksMock.getBlockStatus.mockResolvedValueOnce({
+      isBlockedByMe: true,
+      isBlockedByTarget: false,
+      isAnyBlocked: true,
+    });
+    (friendshipRepository.createQueryBuilder as jest.Mock).mockReturnValueOnce(
+      createFriendshipQbMock({
+        one: {
+          userId: viewerId,
+          friendId: targetId,
+          status: FriendshipStatus.ACCEPTED,
+        } as Friendship,
+      }),
+    );
+
+    const profileForBlocker = await serviceWithBlocks.getPublicProfile(
+      { id: viewerId, email: 'a@lyora.vn', role: UserRole.CLIENT },
+      targetId,
+    );
+
+    expect(profileForBlocker.id).toBe(targetId);
+    expect(profileForBlocker.fullName).toBe('Người Bị Chặn');
+    expect(profileForBlocker.blockStatus).toEqual({
+      isBlockedByMe: true,
+      isBlockedByTarget: false,
+    });
+    expect(profileForBlocker.friendshipStatus).toBe('FRIEND');
+    expect(profileForBlocker.isOnline).toBe(false);
+    expect(profileForBlocker.bio).toBeNull();
+    expect(profileForBlocker.friendsPreview).toEqual([]);
+
+    // 2. B (người bị chặn) xem hồ sơ A -> ném NotFoundException (404)
+    (userRepository.findOne as jest.Mock).mockResolvedValueOnce({
+      ...targetUser,
+      id: viewerId,
+    });
+    userBlocksMock.getBlockStatus.mockResolvedValueOnce({
+      isBlockedByMe: false,
+      isBlockedByTarget: true,
+      isAnyBlocked: true,
+    });
+
+    await expect(
+      serviceWithBlocks.getPublicProfile(
+        { id: targetId, email: 'b@lyora.vn', role: UserRole.CLIENT },
+        viewerId,
+      ),
+    ).rejects.toThrow(NotFoundException);
+  });
 });

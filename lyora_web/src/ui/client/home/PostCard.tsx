@@ -30,6 +30,7 @@ import type { PostFeedController } from './post-feed.controller';
 import { CommentReactionControl } from './CommentReactionControl';
 import { SharedPostEmbedCard } from './SharedPostEmbedCard';
 import {
+  BanIcon,
   BookmarkIcon,
   ClockIcon,
   CloseIcon,
@@ -1404,6 +1405,24 @@ export const PostCard: React.FC<PostCardProps> = ({
                   <CloseIcon className="w-4 h-4 text-muted" />
                   <span>Ẩn bài viết này</span>
                 </button>
+
+                {!isOwnPost && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      controller.handleRequestBlockAuthor(
+                        post.author.id,
+                        post.author.fullName,
+                      );
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-error hover:bg-error/10 transition-colors cursor-pointer"
+                  >
+                    <BanIcon className="w-4 h-4 text-error" />
+                    <span className="truncate">Chặn {post.author.fullName}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

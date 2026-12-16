@@ -1065,5 +1065,49 @@ describe('MessagesService', () => {
       expect(qb.distinctOn).toHaveBeenCalledWith(['m.socialConversationId']);
       expect(qb.orderBy).toHaveBeenCalledWith('m.socialConversationId', 'ASC');
     });
+
+    it('chặn gửi tin nhắn trực tiếp SOCIAL khi người gửi đã bị đối phương chặn', async () => {
+      const userBlocksMock = {
+        getBlockStatus: jest.fn().mockResolvedValue({
+          isBlockedByMe: false,
+          isBlockedByTarget: true,
+          isAnyBlocked: true,
+        }),
+      };
+
+      const serviceWithBlocks = new MessagesService(
+        messageRepo as unknown as Repository<Message>,
+        convRepo as unknown as Repository<Conversation>,
+        convMemberRepo as unknown as Repository<ConversationMember>,
+        supportConvRepo as unknown as Repository<SupportConversation>,
+        supportMemberRepo as unknown as Repository<SupportConversationMember>,
+        supportReqRepo as unknown as Repository<SupportRequest>,
+        postRepo as unknown as Repository<Post>,
+        friendshipRepo as unknown as Repository<Friendship>,
+        userRepo as unknown as Repository<User>,
+        cloudinaryService as unknown as CloudinaryService,
+        realtimeGateway as unknown as RealtimeGateway,
+        dataSource as unknown as DataSource,
+        userBlocksMock as never,
+      );
+
+      convRepo.findOne.mockResolvedValue({
+        id: socialConvId,
+        type: 'DIRECT',
+      });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+
+      await expect(
+        serviceWithBlocks.sendMessageRealtime(clientB, {
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: socialConvId,
+          type: MessageType.TEXT,
+          content: 'Tin nhắn từ người bị chặn',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
   });
 });

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppImage, Button, formatDate } from '@/core';
 import {
+  BanIcon,
   BriefcaseIcon,
   CalendarIcon,
   CameraIcon,
@@ -10,6 +11,7 @@ import {
   CopyIcon,
   EditIcon,
   MapPinIcon,
+  MoreHorizontalIcon,
   ShieldCheckIcon,
   UserCheckIcon,
   UserMinusIcon,
@@ -134,7 +136,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 />
               )}
 
-              {!controller.isOwnProfile && profile.isOnline && (
+              {!controller.isOwnProfile && !controller.isBlockedByMe && profile.isOnline && (
                 <span
                   title="Đang hoạt động"
                   className="absolute bottom-1.5 right-1.5 h-4 w-4 rounded-full bg-success ring-2 ring-card"
@@ -161,6 +163,13 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                   {displayName}
                 </h1>
 
+                {controller.isBlockedByMe && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-error/10 px-2.5 py-0.5 text-xs font-semibold text-error">
+                    <BanIcon className="w-3.5 h-3.5" />
+                    <span>Đã chặn</span>
+                  </span>
+                )}
+
                 {controller.isOwnProfile ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success">
                     <ShieldCheckIcon className="w-3.5 h-3.5" />
@@ -171,12 +180,12 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                     <UserCheckIcon className="w-3.5 h-3.5" />
                     <span>Bạn bè</span>
                   </span>
-                ) : profile.friendshipStatus === 'REQUEST_SENT' ? (
+                ) : !controller.isBlockedByMe && profile.friendshipStatus === 'REQUEST_SENT' ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-info/10 px-2.5 py-0.5 text-xs font-semibold text-info">
                     <ClockIcon className="w-3.5 h-3.5" />
                     <span>Đã gửi lời mời</span>
                   </span>
-                ) : profile.friendshipStatus === 'REQUEST_RECEIVED' ? (
+                ) : !controller.isBlockedByMe && profile.friendshipStatus === 'REQUEST_RECEIVED' ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2.5 py-0.5 text-xs font-semibold text-warning">
                     <UserPlusIcon className="w-3.5 h-3.5" />
                     <span>Muốn kết bạn với bạn</span>
@@ -184,48 +193,56 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 ) : null}
               </div>
 
-              <p className="text-sm text-muted leading-relaxed max-w-3xl">
-                {profile.bio?.trim()
-                  ? profile.bio
-                  : controller.isOwnProfile
-                    ? 'Hãy thêm đôi dòng giới thiệu để bạn bè trên cộng đồng dễ dàng kết nối với bạn.'
-                    : 'Thành viên cộng đồng Lyora.'}
-              </p>
+              {controller.isBlockedByMe ? (
+                <p className="text-sm text-muted leading-relaxed max-w-3xl">
+                  Bạn đã chặn người dùng này. Bài viết giữa hai người đang được ẩn hai chiều và tính năng nhắn tin trực tiếp bị vô hiệu hóa.
+                </p>
+              ) : (
+                <>
+                  <p className="text-sm text-muted leading-relaxed max-w-3xl">
+                    {profile.bio?.trim()
+                      ? profile.bio
+                      : controller.isOwnProfile
+                        ? 'Hãy thêm đôi dòng giới thiệu để bạn bè trên cộng đồng dễ dàng kết nối với bạn.'
+                        : 'Thành viên cộng đồng Lyora.'}
+                  </p>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-muted">
-                {profile.workplace && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <BriefcaseIcon className="w-4 h-4 text-primary shrink-0" />
-                    <span>{profile.workplace}</span>
-                  </span>
-                )}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-muted">
+                    {profile.workplace && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <BriefcaseIcon className="w-4 h-4 text-primary shrink-0" />
+                        <span>{profile.workplace}</span>
+                      </span>
+                    )}
 
-                {profile.location && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
-                    <span>{profile.location}</span>
-                  </span>
-                )}
+                    {profile.location && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
+                        <span>{profile.location}</span>
+                      </span>
+                    )}
 
-                <span className="inline-flex items-center gap-1.5">
-                  <CalendarIcon className="w-4 h-4 text-primary shrink-0" />
-                  <span>Tham gia {profile.createdAt ? formatDate(profile.createdAt) : 'Chưa cập nhật'}</span>
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => controller.handleSelectTab('friends')}
-                  className="inline-flex items-center gap-1.5 font-semibold text-foreground hover:text-primary hover:underline cursor-pointer tabular-nums"
-                >
-                  <UsersIcon className="w-4 h-4 text-primary shrink-0" />
-                  <span>{profile.friendsCount} bạn bè</span>
-                  {!controller.isOwnProfile && profile.mutualFriendsCount > 0 && (
-                    <span className="font-normal text-muted">
-                      ({profile.mutualFriendsCount} bạn chung)
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarIcon className="w-4 h-4 text-primary shrink-0" />
+                      <span>Tham gia {profile.createdAt ? formatDate(profile.createdAt) : 'Chưa cập nhật'}</span>
                     </span>
-                  )}
-                </button>
-              </div>
+
+                    <button
+                      type="button"
+                      onClick={() => controller.handleSelectTab('friends')}
+                      className="inline-flex items-center gap-1.5 font-semibold text-foreground hover:text-primary hover:underline cursor-pointer tabular-nums"
+                    >
+                      <UsersIcon className="w-4 h-4 text-primary shrink-0" />
+                      <span>{profile.friendsCount} bạn bè</span>
+                      {!controller.isOwnProfile && profile.mutualFriendsCount > 0 && (
+                        <span className="font-normal text-muted">
+                          ({profile.mutualFriendsCount} bạn chung)
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -253,186 +270,252 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                   <span>Sao chép liên kết</span>
                 </Button>
               </>
-            ) : profile.friendshipStatus === 'FRIEND' ? (
+            ) : controller.isBlockedByMe ? (
               <>
                 <Button
                   type="button"
                   variant="primary"
-                  disabled={controller.isCreatingDirectChat}
-                  isLoading={controller.isCreatingDirectChat}
-                  onClick={() => void controller.handleOpenMessages()}
+                  disabled={controller.blockFlow.isUnblocking}
+                  onClick={controller.handleRequestUnblockProfileUser}
                   className="gap-1.5"
                 >
-                  <ChatBubbleOutlineIcon className="w-4 h-4" />
-                  <span>Nhắn tin</span>
+                  <BanIcon className="w-4 h-4" />
+                  <span>Bỏ chặn</span>
                 </Button>
 
-                <div ref={controller.friendMenuRef} className="relative">
+                {profile.friendshipStatus === 'FRIEND' && (
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={controller.handleToggleFriendMenu}
-                    aria-expanded={controller.isFriendMenuOpen}
-                    aria-haspopup="menu"
                     disabled={controller.isFriendshipMutating}
+                    onClick={() =>
+                      controller.handleRequestUnfriend(profile.id, displayName)
+                    }
+                    className="gap-1.5 text-error border-error/30 hover:bg-error/10"
+                  >
+                    <UserMinusIcon className="w-4 h-4" />
+                    <span>Hủy kết bạn</span>
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                {profile.friendshipStatus === 'FRIEND' ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={controller.isCreatingDirectChat}
+                      isLoading={controller.isCreatingDirectChat}
+                      onClick={() => void controller.handleOpenMessages()}
+                      className="gap-1.5"
+                    >
+                      <ChatBubbleOutlineIcon className="w-4 h-4" />
+                      <span>Nhắn tin</span>
+                    </Button>
+
+                    <div ref={controller.friendMenuRef} className="relative">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={controller.handleToggleFriendMenu}
+                        aria-expanded={controller.isFriendMenuOpen}
+                        aria-haspopup="menu"
+                        disabled={controller.isFriendshipMutating}
+                        className="gap-1.5"
+                      >
+                        <UserCheckIcon className="w-4 h-4 text-primary" />
+                        <span>Bạn bè</span>
+                        <ChevronDownIcon className="w-3.5 h-3.5 text-muted" />
+                      </Button>
+
+                      {controller.isFriendMenuOpen && (
+                        <div
+                          role="menu"
+                          aria-label="Tùy chọn kết nối bạn bè"
+                          className="absolute right-0 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-sm z-30"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              controller.handleRequestUnfriend(profile.id, displayName)
+                            }
+                            className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-error hover:bg-error/10 transition-colors cursor-pointer"
+                          >
+                            <UserMinusIcon className="w-4 h-4" />
+                            <span>Hủy kết bạn</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : profile.friendshipStatus === 'REQUEST_SENT' ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={controller.isFriendshipMutating}
+                    onClick={() =>
+                      void controller.handleCancelFriendRequest(profile.id, displayName)
+                    }
                     className="gap-1.5"
                   >
-                    <UserCheckIcon className="w-4 h-4 text-primary" />
-                    <span>Bạn bè</span>
-                    <ChevronDownIcon className="w-3.5 h-3.5 text-muted" />
+                    <ClockIcon className="w-4 h-4 text-info" />
+                    <span>Hủy lời mời kết bạn</span>
                   </Button>
+                ) : profile.friendshipStatus === 'REQUEST_RECEIVED' ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={controller.isFriendshipMutating}
+                      onClick={() =>
+                        void controller.handleAcceptFriendRequest(profile.id, displayName)
+                      }
+                      className="gap-1.5"
+                    >
+                      <UserCheckIcon className="w-4 h-4" />
+                      <span>Chấp nhận kết bạn</span>
+                    </Button>
 
-                  {controller.isFriendMenuOpen && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={controller.isFriendshipMutating}
+                      onClick={() =>
+                        void controller.handleRejectFriendRequest(profile.id, displayName)
+                      }
+                    >
+                      Từ chối
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={controller.isFriendshipMutating}
+                    onClick={() =>
+                      void controller.handleSendFriendRequest(profile.id, displayName)
+                    }
+                    className="gap-1.5"
+                  >
+                    <UserPlusIcon className="w-4 h-4" />
+                    <span>Thêm bạn bè</span>
+                  </Button>
+                )}
+
+                <div ref={controller.profileMoreMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={controller.handleToggleProfileMoreMenu}
+                    aria-expanded={controller.isProfileMoreMenuOpen}
+                    aria-haspopup="menu"
+                    aria-label="Tùy chọn hồ sơ"
+                    title="Tùy chọn khác"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card text-foreground hover:bg-background transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <MoreHorizontalIcon className="w-4 h-4" />
+                  </button>
+
+                  {controller.isProfileMoreMenuOpen && (
                     <div
                       role="menu"
-                      aria-label="Tùy chọn kết nối bạn bè"
-                      className="absolute right-0 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-sm z-30"
+                      aria-label="Tùy chọn hồ sơ người dùng"
+                      className="absolute right-0 mt-1.5 w-52 rounded-xl border border-border bg-card p-1.5 shadow-sm z-30"
                     >
                       <button
                         type="button"
                         role="menuitem"
-                        onClick={() =>
-                          controller.handleRequestUnfriend(profile.id, displayName)
-                        }
+                        onClick={controller.handleRequestBlockProfileUser}
                         className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-error hover:bg-error/10 transition-colors cursor-pointer"
                       >
-                        <UserMinusIcon className="w-4 h-4" />
-                        <span>Hủy kết bạn</span>
+                        <BanIcon className="w-4 h-4" />
+                        <span>Chặn người dùng</span>
                       </button>
                     </div>
                   )}
                 </div>
               </>
-            ) : profile.friendshipStatus === 'REQUEST_SENT' ? (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={controller.isFriendshipMutating}
-                onClick={() =>
-                  void controller.handleCancelFriendRequest(profile.id, displayName)
-                }
-                className="gap-1.5"
-              >
-                <ClockIcon className="w-4 h-4 text-info" />
-                <span>Hủy lời mời kết bạn</span>
-              </Button>
-            ) : profile.friendshipStatus === 'REQUEST_RECEIVED' ? (
-              <>
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={controller.isFriendshipMutating}
-                  onClick={() =>
-                    void controller.handleAcceptFriendRequest(profile.id, displayName)
-                  }
-                  className="gap-1.5"
-                >
-                  <UserCheckIcon className="w-4 h-4" />
-                  <span>Chấp nhận kết bạn</span>
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={controller.isFriendshipMutating}
-                  onClick={() =>
-                    void controller.handleRejectFriendRequest(profile.id, displayName)
-                  }
-                >
-                  Từ chối
-                </Button>
-              </>
-            ) : (
-              <Button
-                type="button"
-                variant="primary"
-                disabled={controller.isFriendshipMutating}
-                onClick={() =>
-                  void controller.handleSendFriendRequest(profile.id, displayName)
-                }
-                className="gap-1.5"
-              >
-                <UserPlusIcon className="w-4 h-4" />
-                <span>Thêm bạn bè</span>
-              </Button>
             )}
           </div>
         </div>
 
         {/* Thanh Tab điều hướng của Hồ sơ */}
-        <nav
-          aria-label="Phân mục trang cá nhân"
-          className="flex items-center gap-1 overflow-x-auto pt-1"
-        >
-          <button
-            type="button"
-            onClick={() => controller.handleSelectTab('overview')}
-            aria-current={controller.activeTab === 'overview' ? 'page' : undefined}
-            className={`relative shrink-0 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
-              controller.activeTab === 'overview'
-                ? 'text-primary'
-                : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
-            }`}
+        {!controller.isBlockedByMe && (
+          <nav
+            aria-label="Phân mục trang cá nhân"
+            className="flex items-center gap-1 overflow-x-auto pt-1"
           >
-            <span>Tổng quan</span>
-            {controller.activeTab === 'overview' && (
-              <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => controller.handleSelectTab('overview')}
+              aria-current={controller.activeTab === 'overview' ? 'page' : undefined}
+              className={`relative shrink-0 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
+                controller.activeTab === 'overview'
+                  ? 'text-primary'
+                  : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
+              }`}
+            >
+              <span>Tổng quan</span>
+              {controller.activeTab === 'overview' && (
+                <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => controller.handleSelectTab('about')}
-            aria-current={controller.activeTab === 'about' ? 'page' : undefined}
-            className={`relative shrink-0 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
-              controller.activeTab === 'about'
-                ? 'text-primary'
-                : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
-            }`}
-          >
-            <span>Giới thiệu</span>
-            {controller.activeTab === 'about' && (
-              <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => controller.handleSelectTab('about')}
+              aria-current={controller.activeTab === 'about' ? 'page' : undefined}
+              className={`relative shrink-0 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
+                controller.activeTab === 'about'
+                  ? 'text-primary'
+                  : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
+              }`}
+            >
+              <span>Giới thiệu</span>
+              {controller.activeTab === 'about' && (
+                <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => controller.handleSelectTab('friends')}
-            aria-current={controller.activeTab === 'friends' ? 'page' : undefined}
-            className={`relative shrink-0 inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
-              controller.activeTab === 'friends'
-                ? 'text-primary'
-                : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
-            }`}
-          >
-            <span>Bạn bè</span>
-            <span className="rounded-full bg-background border border-border px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums">
-              {controller.isOwnProfile ? controller.friendsTabCounts.all : profile.friendsCount}
-            </span>
-            {controller.activeTab === 'friends' && (
-              <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => controller.handleSelectTab('friends')}
+              aria-current={controller.activeTab === 'friends' ? 'page' : undefined}
+              className={`relative shrink-0 inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
+                controller.activeTab === 'friends'
+                  ? 'text-primary'
+                  : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
+              }`}
+            >
+              <span>Bạn bè</span>
+              <span className="rounded-full bg-background border border-border px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums">
+                {controller.isOwnProfile ? controller.friendsTabCounts.all : profile.friendsCount}
+              </span>
+              {controller.activeTab === 'friends' && (
+                <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => controller.handleSelectTab('activity')}
-            aria-current={controller.activeTab === 'activity' ? 'page' : undefined}
-            className={`relative shrink-0 inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
-              controller.activeTab === 'activity'
-                ? 'text-primary'
-                : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
-            }`}
-          >
-            <span>
-              {controller.isOwnProfile ? 'Dấu ấn & Đã lưu' : 'Được gắn thẻ'}
-            </span>
-            {controller.activeTab === 'activity' && (
-              <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
-            )}
-          </button>
-        </nav>
+            <button
+              type="button"
+              onClick={() => controller.handleSelectTab('activity')}
+              aria-current={controller.activeTab === 'activity' ? 'page' : undefined}
+              className={`relative shrink-0 inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
+                controller.activeTab === 'activity'
+                  ? 'text-primary'
+                  : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
+              }`}
+            >
+              <span>
+                {controller.isOwnProfile ? 'Dấu ấn & Đã lưu' : 'Được gắn thẻ'}
+              </span>
+              {controller.activeTab === 'activity' && (
+                <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
+              )}
+            </button>
+          </nav>
+        )}
       </div>
     </section>
   );

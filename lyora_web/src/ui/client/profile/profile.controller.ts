@@ -106,6 +106,7 @@ export function useProfileController() {
   );
   const [editErrors, setEditErrors] = useState<Record<string, string>>({});
   const [isFriendMenuOpen, setIsFriendMenuOpen] = useState(false);
+  const [isProfileMoreMenuOpen, setIsProfileMoreMenuOpen] = useState(false);
   const [unfriendTarget, setUnfriendTarget] =
     useState<UnfriendTargetState | null>(null);
   const [appealTargetPost, setAppealTargetPost] = useState<Post | null>(null);
@@ -114,7 +115,9 @@ export function useProfileController() {
   const pendingCoverFileRef = useRef<File | null>(null);
   const previewBlobUrlsRef = useRef<Set<string>>(new Set());
   const friendMenuRef = useRef<HTMLDivElement>(null);
+  const profileMoreMenuRef = useRef<HTMLDivElement>(null);
   useClickOutside(friendMenuRef, () => setIsFriendMenuOpen(false));
+  useClickOutside(profileMoreMenuRef, () => setIsProfileMoreMenuOpen(false));
 
   const profile = useMemo(() => {
     const profileFromQuery = profileQuery.data ?? null;
@@ -135,6 +138,12 @@ export function useProfileController() {
       : !userId ||
           userId === "me" ||
           (currentUser?.id && userId === currentUser.id),
+  );
+  const isBlockedByMe = Boolean(
+    !isOwnProfile && profile?.blockStatus?.isBlockedByMe,
+  );
+  const isBlockedByTarget = Boolean(
+    !isOwnProfile && profile?.blockStatus?.isBlockedByTarget,
   );
 
   const [activityTab, setActivityTab] =
@@ -168,6 +177,7 @@ export function useProfileController() {
     setFriendSearchQuery("");
     setIsEditModalOpen(false);
     setIsFriendMenuOpen(false);
+    setIsProfileMoreMenuOpen(false);
     setUnfriendTarget(null);
     setAppealTargetPost(null);
     releasePendingMediaPreviews();
@@ -186,11 +196,13 @@ export function useProfileController() {
         setIsEditModalOpen(false);
       } else if (isFriendMenuOpen) {
         setIsFriendMenuOpen(false);
+      } else if (isProfileMoreMenuOpen) {
+        setIsProfileMoreMenuOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [unfriendTarget, isEditModalOpen, isFriendMenuOpen]);
+  }, [unfriendTarget, isEditModalOpen, isFriendMenuOpen, isProfileMoreMenuOpen]);
 
   const toProfileFriendSummary = (
     friend: FriendDiscoveryItem,
@@ -259,7 +271,7 @@ export function useProfileController() {
     authorId: resolvedTargetAuthorId,
     visibility:
       profileVisibilityFilter === "ALL" ? undefined : profileVisibilityFilter,
-    enabled: Boolean(resolvedTargetAuthorId),
+    enabled: Boolean(resolvedTargetAuthorId) && !isBlockedByMe,
     friends: friendsForFeed,
     profileUser: profile ?? currentUser,
     hasBlockingExternalModal:
@@ -379,6 +391,15 @@ export function useProfileController() {
 
   const handleOpenMessages = async () => {
     setIsFriendMenuOpen(false);
+    setIsProfileMoreMenuOpen(false);
+    if (isBlockedByMe) {
+      toast.warning("Bạn đã chặn người dùng này. Hãy bỏ chặn trước khi nhắn tin.");
+      return;
+    }
+    if (isBlockedByTarget) {
+      toast.warning("Bạn không thể nhắn tin cho người dùng này.");
+      return;
+    }
     if (!profile) {
       navigate(ROUTES.CLIENT.MESSAGES);
       return;
@@ -562,7 +583,33 @@ export function useProfileController() {
   };
 
   const handleToggleFriendMenu = () => {
+    setIsProfileMoreMenuOpen(false);
     setIsFriendMenuOpen((prev) => !prev);
+  };
+
+  const handleToggleProfileMoreMenu = () => {
+    setIsFriendMenuOpen(false);
+    setIsProfileMoreMenuOpen((prev) => !prev);
+  };
+
+  const handleRequestBlockProfileUser = () => {
+    setIsFriendMenuOpen(false);
+    setIsProfileMoreMenuOpen(false);
+    if (!profile || isOwnProfile) return;
+    postFeed.blockFlow.handleRequestBlockUser({
+      id: profile.id,
+      fullName: profile.fullName.trim() || "Thành viên Lyora",
+    });
+  };
+
+  const handleRequestUnblockProfileUser = () => {
+    setIsFriendMenuOpen(false);
+    setIsProfileMoreMenuOpen(false);
+    if (!profile || isOwnProfile) return;
+    postFeed.blockFlow.handleRequestUnblockUser({
+      id: profile.id,
+      fullName: profile.fullName.trim() || "Thành viên Lyora",
+    });
   };
 
   const handleSendFriendRequest = async (
@@ -793,6 +840,8 @@ export function useProfileController() {
     currentUser,
     profile,
     isOwnProfile,
+    isBlockedByMe,
+    isBlockedByTarget,
     isLoading: profileQuery.isLoading,
     isError: profileQuery.isError,
     isLoadingFriends:
@@ -821,6 +870,8 @@ export function useProfileController() {
     isFriendshipMutating,
     isFriendMenuOpen,
     friendMenuRef,
+    isProfileMoreMenuOpen,
+    profileMoreMenuRef,
     unfriendTarget,
     isUnfriending: unfriendMutation.isPending,
     appealTargetPost,
@@ -846,6 +897,9 @@ export function useProfileController() {
     handleRemoveAvatar,
     handleSaveProfile,
     handleToggleFriendMenu,
+    handleToggleProfileMoreMenu,
+    handleRequestBlockProfileUser,
+    handleRequestUnblockProfileUser,
     handleSendFriendRequest,
     handleCancelFriendRequest,
     handleAcceptFriendRequest,

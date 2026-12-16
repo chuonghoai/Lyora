@@ -16,6 +16,8 @@ export class ConversationMemberDto {
   role: ConversationMemberRole;
   joinedAt: Date;
   user: ConversationUserSummaryDto;
+  isBlockedByMe?: boolean;
+  isBlockedByPartner?: boolean;
 }
 
 export class ConversationSummaryDto {
@@ -26,6 +28,10 @@ export class ConversationSummaryDto {
   memberCount: number;
   directParticipant?: ConversationUserSummaryDto | null;
   lastMessage?: LastMessageSummary | null;
+  isBlockedByMe?: boolean;
+  isBlockedByPartner?: boolean;
+  canSendMessage?: boolean;
+  blockReason?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,6 +43,10 @@ export class ConversationDetailDto {
   avatarUrl: string | null;
   directUserKey?: string | null;
   creatorId?: string | null;
+  isBlockedByMe?: boolean;
+  isBlockedByPartner?: boolean;
+  canSendMessage?: boolean;
+  blockReason?: string | null;
   createdAt: Date;
   updatedAt: Date;
   members: ConversationMemberDto[];

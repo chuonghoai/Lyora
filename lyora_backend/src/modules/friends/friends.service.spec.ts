@@ -132,6 +132,8 @@ describe('FriendsService', () => {
         friendshipStatus: 'FRIEND',
         mutualFriendsCount: 0,
         isOnline: false,
+        isBlockedByMe: false,
+        isBlockedByPartner: false,
       });
       expect(result[0]).not.toHaveProperty('email');
     });

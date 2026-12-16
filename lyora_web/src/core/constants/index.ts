@@ -33,6 +33,7 @@ export const CORE_CONSTANTS = {
     ADMIN_PLATFORM_ACTIVITY: "/admin/system/platform-activity",
     FRIENDS: "/friends",
     FRIENDS_MENTION_SUGGESTIONS: "/friends/mention-suggestions",
+    BLOCKS: "/blocks",
     GROUPS: "/groups",
     ADMIN_GROUPS: "/admin/groups",
     NOTIFICATIONS: "/notifications",

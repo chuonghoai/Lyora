@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { BlocksModule } from '../blocks/blocks.module';
 import { ConversationMember } from '../conversations/entities/conversation-member.entity';
 import { Conversation } from '../conversations/entities/conversation.entity';
 import { Friendship } from '../friends/entities/friendship.entity';
@@ -28,6 +29,7 @@ import { MessagesService } from './messages.service';
       Friendship,
       User,
     ]),
+    BlocksModule,
     PostsModule,
     RealtimeModule,
   ],

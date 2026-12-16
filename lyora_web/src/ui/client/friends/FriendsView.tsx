@@ -10,6 +10,7 @@ import {
 } from "@/core";
 import type { FriendDiscoveryItem } from "@/features/friends";
 import {
+  BanIcon,
   ClockIcon,
   SearchIcon,
   UserCheckIcon,
@@ -17,6 +18,7 @@ import {
   UserPlusIcon,
   UsersIcon,
 } from "../home/ClientIcons";
+import { BlockUserFlowModals } from "@/ui/shared/BlockUserFlowModals";
 import {
   useFriendsController,
   type FriendsController,
@@ -57,8 +59,15 @@ const FriendCard: React.FC<FriendCardProps> = ({
           </span>
         )}
         <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold text-foreground group-hover:text-primary">
-            {friend.fullName}
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="truncate text-sm font-semibold text-foreground group-hover:text-primary">
+              {friend.fullName}
+            </span>
+            {friend.isBlockedByMe && (
+              <span className="shrink-0 rounded-full bg-error/10 px-2 py-0.5 text-[11px] font-semibold text-error">
+                Đã chặn
+              </span>
+            )}
           </span>
           <span className="block truncate text-xs text-muted">
             {showSuggestionMeta && friend.mutualFriendsCount > 0
@@ -72,82 +81,132 @@ const FriendCard: React.FC<FriendCardProps> = ({
         </span>
       </button>
       <div className="flex shrink-0 items-center gap-1.5">
-        {friend.friendshipStatus === "NONE" && (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={controller.isMutating}
-            onClick={() =>
-              void controller.handleSendRequest(friend.id, friend.fullName)
-            }
-            className="h-8 px-2.5 py-1 text-xs gap-1"
-          >
-            <UserPlusIcon className="h-3.5 w-3.5" />
-            Thêm bạn
-          </Button>
-        )}
-        {friend.friendshipStatus === "REQUEST_SENT" && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={controller.isMutating}
-            onClick={() =>
-              void controller.handleRemoveRequest(
-                friend.id,
-                friend.fullName,
-                false,
-              )
-            }
-            className="h-8 px-2.5 py-1 text-xs gap-1"
-          >
-            <ClockIcon className="h-3.5 w-3.5" />
-            Đã gửi
-          </Button>
-        )}
-        {isIncoming && (
+        {friend.isBlockedByMe ? (
           <>
             <Button
               type="button"
-              variant="primary"
-              disabled={controller.isMutating}
-              onClick={() =>
-                void controller.handleAcceptRequest(friend.id, friend.fullName)
-              }
-              className="h-8 px-2.5 py-1 text-xs gap-1"
-            >
-              <UserCheckIcon className="h-3.5 w-3.5" />
-              Chấp nhận
-            </Button>
-            <Button
-              type="button"
               variant="outline"
-              disabled={controller.isMutating}
+              disabled={controller.blockFlow.isUnblocking}
               onClick={() =>
-                void controller.handleRemoveRequest(
-                  friend.id,
-                  friend.fullName,
-                  true,
-                )
+                controller.blockFlow.handleRequestUnblockUser({
+                  id: friend.id,
+                  fullName: friend.fullName,
+                })
               }
               className="h-8 px-2.5 py-1 text-xs"
             >
-              {requestActions ? "Từ chối" : "Bỏ qua"}
+              Bỏ chặn
             </Button>
+            {friend.friendshipStatus === "FRIEND" && (
+              <button
+                type="button"
+                disabled={controller.isMutating}
+                aria-label={`Hủy kết bạn với ${friend.fullName}`}
+                title={`Hủy kết bạn với ${friend.fullName}`}
+                onClick={() =>
+                  controller.handleRequestUnfriend(friend.id, friend.fullName)
+                }
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted hover:border-error/40 hover:bg-error/10 hover:text-error disabled:opacity-50 cursor-pointer"
+              >
+                <UserMinusIcon className="h-4 w-4" />
+              </button>
+            )}
           </>
-        )}
-        {friend.friendshipStatus === "FRIEND" && (
-          <button
-            type="button"
-            disabled={controller.isMutating}
-            aria-label={`Hủy kết bạn với ${friend.fullName}`}
-            title={`Hủy kết bạn với ${friend.fullName}`}
-            onClick={() =>
-              controller.handleRequestUnfriend(friend.id, friend.fullName)
-            }
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted hover:border-error/40 hover:bg-error/10 hover:text-error disabled:opacity-50 cursor-pointer"
-          >
-            <UserMinusIcon className="h-4 w-4" />
-          </button>
+        ) : (
+          <>
+            {friend.friendshipStatus === "NONE" && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={controller.isMutating}
+                onClick={() =>
+                  void controller.handleSendRequest(friend.id, friend.fullName)
+                }
+                className="h-8 px-2.5 py-1 text-xs gap-1"
+              >
+                <UserPlusIcon className="h-3.5 w-3.5" />
+                Thêm bạn
+              </Button>
+            )}
+            {friend.friendshipStatus === "REQUEST_SENT" && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={controller.isMutating}
+                onClick={() =>
+                  void controller.handleRemoveRequest(
+                    friend.id,
+                    friend.fullName,
+                    false,
+                  )
+                }
+                className="h-8 px-2.5 py-1 text-xs gap-1"
+              >
+                <ClockIcon className="h-3.5 w-3.5" />
+                Đã gửi
+              </Button>
+            )}
+            {isIncoming && (
+              <>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={controller.isMutating}
+                  onClick={() =>
+                    void controller.handleAcceptRequest(friend.id, friend.fullName)
+                  }
+                  className="h-8 px-2.5 py-1 text-xs gap-1"
+                >
+                  <UserCheckIcon className="h-3.5 w-3.5" />
+                  Chấp nhận
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={controller.isMutating}
+                  onClick={() =>
+                    void controller.handleRemoveRequest(
+                      friend.id,
+                      friend.fullName,
+                      true,
+                    )
+                  }
+                  className="h-8 px-2.5 py-1 text-xs"
+                >
+                  {requestActions ? "Từ chối" : "Bỏ qua"}
+                </Button>
+              </>
+            )}
+            {friend.friendshipStatus === "FRIEND" && (
+              <button
+                type="button"
+                disabled={controller.isMutating}
+                aria-label={`Hủy kết bạn với ${friend.fullName}`}
+                title={`Hủy kết bạn với ${friend.fullName}`}
+                onClick={() =>
+                  controller.handleRequestUnfriend(friend.id, friend.fullName)
+                }
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted hover:border-error/40 hover:bg-error/10 hover:text-error disabled:opacity-50 cursor-pointer"
+              >
+                <UserMinusIcon className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={controller.isMutating || controller.blockFlow.isBlocking}
+              aria-label={`Chặn ${friend.fullName}`}
+              title={`Chặn ${friend.fullName}`}
+              onClick={() =>
+                controller.blockFlow.handleRequestBlockUser({
+                  id: friend.id,
+                  fullName: friend.fullName,
+                })
+              }
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted hover:border-error/40 hover:bg-error/10 hover:text-error disabled:opacity-50 cursor-pointer"
+            >
+              <BanIcon className="h-4 w-4" />
+            </button>
+          </>
         )}
       </div>
     </article>
@@ -161,13 +220,24 @@ export default function FriendsView(): React.ReactElement {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
       <section className="rounded-2xl border border-border bg-card p-5 sm:p-6">
-        <div className="max-w-2xl space-y-2">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Bạn bè
-          </h1>
-          <p className="text-sm text-muted">
-            Tìm thành viên Lyora và quản lý những kết nối đang chờ của bạn.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="max-w-2xl space-y-2">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              Bạn bè
+            </h1>
+            <p className="text-sm text-muted">
+              Tìm thành viên Lyora và quản lý những kết nối đang chờ của bạn.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={controller.handleNavigateBlockedUsers}
+            className="gap-1.5 shrink-0 self-start"
+          >
+            <BanIcon className="h-4 w-4 text-muted" />
+            <span>Danh sách đã chặn</span>
+          </Button>
         </div>
         <label className="relative mt-5 block max-w-2xl">
           <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
@@ -381,6 +451,8 @@ export default function FriendsView(): React.ReactElement {
         onConfirm={() => void controller.handleConfirmUnfriend()}
         onCancel={controller.handleCancelUnfriend}
       />
+
+      <BlockUserFlowModals controller={controller.blockFlow} />
     </div>
   );
 }

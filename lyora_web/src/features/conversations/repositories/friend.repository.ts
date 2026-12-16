@@ -9,6 +9,7 @@ export class FriendRepository implements IFriendRepository {
   async getFriends(): Promise<ApiResponse<FriendUser[]>> {
     return apiClient.get<ApiResponse<FriendUser[]>, ApiResponse<FriendUser[]>>(
       CORE_CONSTANTS.API_ENDPOINTS.FRIENDS,
+      { params: { excludeBlocked: true } },
     );
   }
 }

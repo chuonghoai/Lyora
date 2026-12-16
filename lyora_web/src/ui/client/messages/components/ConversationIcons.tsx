@@ -606,3 +606,21 @@ export const ClockIcon: React.FC<{ className?: string }> = ({
     <path d="M12 7v5l3 2" />
   </svg>
 );
+
+export const BanIcon: React.FC<{ className?: string }> = ({
+  className = 'h-4 w-4',
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.8}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="m5.6 5.6 12.8 12.8" />
+  </svg>
+);

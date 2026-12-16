@@ -24,6 +24,7 @@ import {
 } from '../home/ClientIcons';
 import { MediaLightboxModal } from '../home/MediaLightboxModal';
 import { PostCard } from '../home/PostCard';
+import { BlockUserFlowModals } from '@/ui/shared/BlockUserFlowModals';
 import { PostComposer } from '../home/PostComposer';
 import { PostDetailModal } from '../home/PostDetailModal';
 import { PostEditModal } from '../home/PostEditModal';
@@ -999,6 +1000,7 @@ export default function GroupDetailView(): React.ReactElement {
         onOpenUserProfile={controller.feedController.handleOpenUserProfile}
       />
       <MediaLightboxModal controller={controller.feedController} />
+      <BlockUserFlowModals controller={controller.feedController.blockFlow} />
     </div>
   );
 }

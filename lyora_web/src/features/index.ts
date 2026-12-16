@@ -1,5 +1,6 @@
 // Master Features Data Layer Export
 export * from './auth';
+export * from './blocks';
 export * from './user';
 export * from './system';
 export * from './posts';

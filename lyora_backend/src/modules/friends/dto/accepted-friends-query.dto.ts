@@ -1,5 +1,6 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -26,4 +27,11 @@ export class AcceptedFriendsQueryDto {
   @IsString({ message: 'Từ khóa tìm kiếm phải là chuỗi ký tự' })
   @MaxLength(100, { message: 'Từ khóa tìm kiếm quá dài' })
   search?: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' || value === true ? true : false,
+  )
+  @IsBoolean()
+  excludeBlocked?: boolean;
 }

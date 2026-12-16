@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
@@ -11,8 +12,10 @@ import { validate } from 'class-validator';
 import { Brackets, DataSource, In, IsNull, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
+import { UserBlocksService } from '../blocks/blocks.service';
 import { ConversationMember } from '../conversations/entities/conversation-member.entity';
 import { Conversation } from '../conversations/entities/conversation.entity';
+import { ConversationType } from '../conversations/enums/conversation-type.enum';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
 import { Post } from '../posts/entities/post.entity';
@@ -227,6 +230,8 @@ export class MessagesService implements RealtimeMessagesService {
     private readonly cloudinaryService: CloudinaryService,
     private readonly realtimeGateway: RealtimeGateway,
     private readonly dataSource: DataSource,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
   ) {}
 
   async assertConversationAccess(
@@ -279,6 +284,31 @@ export class MessagesService implements RealtimeMessagesService {
           'Bạn không phải thành viên của cuộc hội thoại này',
         );
       }
+
+      if (
+        requireWritable &&
+        conversation.type === ConversationType.DIRECT &&
+        this.userBlocksService
+      ) {
+        const partnerId = memberIds.find((id) => id !== user.id);
+        if (partnerId) {
+          const blockStatus = await this.userBlocksService.getBlockStatus(
+            user.id,
+            partnerId,
+          );
+          if (blockStatus.isBlockedByTarget) {
+            throw new ForbiddenException(
+              'Bạn không thể nhắn tin cho người dùng này',
+            );
+          }
+          if (blockStatus.isBlockedByMe) {
+            throw new ForbiddenException(
+              'Bạn đã chặn người dùng này. Hãy bỏ chặn để tiếp tục nhắn tin',
+            );
+          }
+        }
+      }
+
       return {
         memberIds,
         conversationType: conversation.type as
@@ -1087,6 +1117,8 @@ export class MessagesService implements RealtimeMessagesService {
   ): boolean {
     const checkPost = (preview?: MessageSharedPostPreview | null): boolean => {
       if (!preview || preview.isUnavailable) return false;
+      // Luôn lọc theo từng người nhận khi có UserBlocksService (vì bài PUBLIC của người bị chặn cũng cần ẩn)
+      if (this.userBlocksService) return true;
       return (
         preview.visibility !== PostVisibility.PUBLIC ||
         preview.moderationStatus !== PostModerationStatus.ACTIVE
@@ -1162,6 +1194,14 @@ export class MessagesService implements RealtimeMessagesService {
     ]);
 
     const postById = new Map(posts.map((p) => [p.id, p]));
+    const postAuthorIds = [...new Set(posts.map((p) => p.authorId))];
+    const blockedAuthorsByRecipient =
+      this.userBlocksService && postAuthorIds.length > 0
+        ? await this.userBlocksService.getBlockedAuthorIdsMapForViewers(
+            otherRecipientIds,
+            postAuthorIds,
+          )
+        : new Map<string, Set<string>>();
     const roleByUserId = new Map(recipientUsers.map((u) => [u.id, u.role]));
     const friendSetsByUserId = new Map<string, Set<string>>();
     for (const rid of otherRecipientIds) {
@@ -1176,13 +1216,19 @@ export class MessagesService implements RealtimeMessagesService {
       preview: MessageSharedPostPreview | null | undefined,
       viewer: RealtimeMessagesActor,
       friendIds: Set<string>,
+      blockedAuthorIds: Set<string>,
     ): MessageSharedPostPreview | null => {
       if (!preview) return null;
       if (preview.isUnavailable) return preview;
       const postEntity = postById.get(preview.id);
       if (
         !postEntity ||
-        !this.canViewerAccessPost(postEntity, viewer, friendIds)
+        !this.canViewerAccessPost(
+          postEntity,
+          viewer,
+          friendIds,
+          blockedAuthorIds,
+        )
       ) {
         return { id: preview.id, isUnavailable: true };
       }
@@ -1196,11 +1242,14 @@ export class MessagesService implements RealtimeMessagesService {
       };
       const recipientFriends =
         friendSetsByUserId.get(recipientId) ?? new Set<string>();
+      const recipientBlockedAuthors =
+        blockedAuthorsByRecipient.get(recipientId) ?? new Set<string>();
 
       const tailoredSharedPost = maskIfDenied(
         senderResponse.sharedPost,
         recipientActor,
         recipientFriends,
+        recipientBlockedAuthors,
       );
       const tailoredReplyTo = senderResponse.replyTo
         ? {
@@ -1211,6 +1260,7 @@ export class MessagesService implements RealtimeMessagesService {
                     senderResponse.replyTo.sharedPost,
                     recipientActor,
                     recipientFriends,
+                    recipientBlockedAuthors,
                   ),
                 }
               : {}),
@@ -1488,10 +1538,16 @@ export class MessagesService implements RealtimeMessagesService {
       relations: ['author'],
     });
 
-    const friendIds =
+    const [friendIds, blockedAuthorIds] = await Promise.all([
       viewer.role === UserRole.ADMIN
-        ? new Set<string>()
-        : await this.getAcceptedFriendIdSet(viewer.id);
+        ? Promise.resolve(new Set<string>())
+        : this.getAcceptedFriendIdSet(viewer.id),
+      viewer.role === UserRole.ADMIN || !this.userBlocksService
+        ? Promise.resolve(new Set<string>())
+        : this.userBlocksService
+            .getAllBlockedRelationUserIds(viewer.id)
+            .then((ids) => new Set(ids)),
+    ]);
 
     const postsById = new Map(posts.map((p) => [p.id, p]));
 
@@ -1502,7 +1558,12 @@ export class MessagesService implements RealtimeMessagesService {
         continue;
       }
 
-      const canView = this.canViewerAccessPost(post, viewer, friendIds);
+      const canView = this.canViewerAccessPost(
+        post,
+        viewer,
+        friendIds,
+        blockedAuthorIds,
+      );
       if (!canView) {
         result.set(id, { id, isUnavailable: true });
         continue;
@@ -1533,12 +1594,16 @@ export class MessagesService implements RealtimeMessagesService {
     post: Post,
     viewer: RealtimeMessagesActor,
     friendIds: Set<string>,
+    blockedAuthorIds?: Set<string>,
   ): boolean {
     if (viewer.role === UserRole.ADMIN) {
       return true;
     }
     if (post.authorId === viewer.id) {
       return true;
+    }
+    if (blockedAuthorIds?.has(post.authorId)) {
+      return false;
     }
     if (post.moderationStatus !== PostModerationStatus.ACTIVE) {
       return false;

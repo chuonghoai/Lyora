@@ -19,6 +19,7 @@ export interface ChatMessageListProps {
   onLoadOlder?: () => void;
   typingUsers?: TypingUserBadge[];
   isLocked?: boolean;
+  blockedSenderIds?: ReadonlySet<string>;
   emptyTitle?: string;
   emptyDescription?: string;
   emptyExtra?: React.ReactNode;
@@ -72,6 +73,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   onLoadOlder,
   typingUsers = [],
   isLocked = false,
+  blockedSenderIds,
   emptyTitle,
   emptyDescription,
   emptyExtra,
@@ -324,6 +326,13 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 showSenderMeta={showSenderMeta}
                 showTimestamp={visibleTimestampIds.has(msg.id)}
                 isHighlighted={highlightedMessageId === msg.id}
+                isSenderBlockedByMe={Boolean(
+                  !isOutgoing && blockedSenderIds?.has(msg.senderId),
+                )}
+                isReplySenderBlockedByMe={Boolean(
+                  msg.replyTo?.senderId &&
+                    blockedSenderIds?.has(msg.replyTo.senderId),
+                )}
                 onOpenLightbox={onOpenLightbox}
                 onOpenPost={onOpenPost}
                 onOpenUserProfile={onOpenUserProfile}

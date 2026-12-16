@@ -425,4 +425,39 @@ describe('ConversationsService', () => {
       expect(result.meta.totalItems).toBe(0);
     });
   });
+
+  describe('user block enforcement', () => {
+    it('chặn người bị chặn tạo/mở hội thoại 1-1 dù hai người vẫn giữ trạng thái bạn bè', async () => {
+      const userBlocksMock = {
+        getBlockStatus: jest.fn().mockResolvedValue({
+          isBlockedByMe: false,
+          isBlockedByTarget: true,
+          isAnyBlocked: true,
+        }),
+      };
+      const serviceWithBlocks = new ConversationsService(
+        convRepo as Repository<Conversation>,
+        memberRepo as Repository<ConversationMember>,
+        idempotencyRepo as Repository<IdempotencyRecord>,
+        userRepo as Repository<User>,
+        friendsService as FriendsService,
+        dataSource as DataSource,
+        undefined,
+        userBlocksMock as never,
+      );
+
+      (userRepo.findOne as jest.Mock).mockResolvedValue({
+        id: targetFriendId,
+        role: UserRole.CLIENT,
+        isActive: true,
+      });
+      (friendsService.areFriends as jest.Mock).mockResolvedValue(true);
+
+      await expect(
+        serviceWithBlocks.createDirectConversation(currentUserId, {
+          targetUserId: targetFriendId,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
 });

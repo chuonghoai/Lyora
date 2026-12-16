@@ -17,6 +17,7 @@ import {
 } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
+import { UserBlocksService } from '../blocks/blocks.service';
 import { FriendsService } from '../friends/friends.service';
 import { Message } from '../messages/entities/message.entity';
 import { MessageConversationScope } from '../messages/enums/message.enums';
@@ -70,6 +71,8 @@ export class ConversationsService {
     @Optional()
     @InjectRepository(Message)
     private readonly messageRepository?: Repository<Message>,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
   ) {}
 
   /**
@@ -96,6 +99,24 @@ export class ConversationsService {
       throw new NotFoundException(
         'Người dùng không tồn tại hoặc tài khoản không khả dụng',
       );
+    }
+
+    // Bắt buộc không có quan hệ chặn giữa 2 người dùng (kể cả khi vẫn là bạn bè)
+    if (this.userBlocksService) {
+      const blockStatus = await this.userBlocksService.getBlockStatus(
+        currentUserId,
+        targetUserId,
+      );
+      if (blockStatus.isBlockedByTarget) {
+        throw new ForbiddenException(
+          'Bạn không thể nhắn tin cho người dùng này',
+        );
+      }
+      if (blockStatus.isBlockedByMe) {
+        throw new ForbiddenException(
+          'Bạn đã chặn người dùng này. Vui lòng bỏ chặn để nhắn tin',
+        );
+      }
     }
 
     // Bắt buộc phải là bạn bè trạng thái ACCEPTED
@@ -219,6 +240,21 @@ export class ConversationsService {
       currentUserId,
       uniqueMemberIds,
     );
+
+    if (this.userBlocksService) {
+      const blockMap = await this.userBlocksService.getBlockMapForPartners(
+        currentUserId,
+        uniqueMemberIds,
+      );
+      const hasBlocked = uniqueMemberIds.some(
+        (id) => blockMap.get(id)?.isAnyBlocked,
+      );
+      if (hasBlocked) {
+        throw new ForbiddenException(
+          'Không thể tạo nhóm trò chuyện với người dùng đang có trạng thái chặn',
+        );
+      }
+    }
 
     // Tính canonical request hash cho payload
     const canonicalPayload = JSON.stringify({
@@ -421,17 +457,57 @@ export class ConversationsService {
 
     const lastMessageMap = await this.loadLastMessagesMap(convIds);
 
+    const directPartnerIds = [
+      ...new Set(
+        [...directMemberMap.values()]
+          .map((member) => member.id)
+          .filter(Boolean),
+      ),
+    ];
+    const directBlockMap =
+      this.userBlocksService && directPartnerIds.length > 0
+        ? await this.userBlocksService.getBlockMapForPartners(
+            currentUserId,
+            directPartnerIds,
+          )
+        : new Map<
+            string,
+            {
+              isBlockedByMe: boolean;
+              isBlockedByTarget: boolean;
+              isAnyBlocked: boolean;
+            }
+          >();
+
     const items: ConversationSummaryDto[] = rawConversations.map((c) => {
       if (c.type === ConversationType.DIRECT) {
         const partner = directMemberMap.get(c.id);
+        const block = partner ? directBlockMap.get(partner.id) : undefined;
+        const isBlockedByMe = Boolean(block?.isBlockedByMe);
+        const isBlockedByPartner = Boolean(block?.isBlockedByTarget);
+        const isAnyBlocked = isBlockedByMe || isBlockedByPartner;
+        const blockReason = isBlockedByMe
+          ? 'Bạn đã chặn người dùng này. Hãy bỏ chặn để tiếp tục nhắn tin.'
+          : isBlockedByPartner
+            ? 'Bạn không thể nhắn tin cho người dùng này.'
+            : null;
         return {
           id: c.id,
           type: c.type,
           title: partner?.fullName ?? 'Người dùng Lyora',
           avatarUrl: partner?.avatarUrl ?? null,
           memberCount: 2,
-          directParticipant: partner ?? null,
+          directParticipant: partner
+            ? {
+                ...partner,
+                isOnline: isAnyBlocked ? false : partner.isOnline,
+              }
+            : null,
           lastMessage: lastMessageMap.get(c.id) ?? null,
+          isBlockedByMe,
+          isBlockedByPartner,
+          canSendMessage: !isAnyBlocked,
+          blockReason,
           createdAt: c.createdAt,
           updatedAt: c.updatedAt,
         };
@@ -445,6 +521,8 @@ export class ConversationsService {
         memberCount: memberCountMap.get(c.id) ?? 0,
         directParticipant: null,
         lastMessage: lastMessageMap.get(c.id) ?? null,
+        canSendMessage: true,
+        blockReason: null,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
       };
@@ -536,28 +614,64 @@ export class ConversationsService {
       order: { role: 'ASC', joinedAt: 'ASC' }, // OWNER trước, MEMBER sau
     });
 
-    const memberDtos: ConversationMemberDto[] = members.map((m) => ({
-      id: m.id,
-      userId: m.userId,
-      role: m.role,
-      joinedAt: m.joinedAt,
-      user: {
-        id: m.user?.id ?? m.userId,
-        fullName: m.user?.fullName ?? 'Người dùng Lyora',
-        avatarUrl: m.user?.avatarUrl ?? null,
-        isOnline: Boolean(m.user?.isOnline),
-      },
-    }));
+    const otherMemberIds = members
+      .map((m) => m.userId)
+      .filter((id) => id !== currentUserId);
+    const memberBlockMap =
+      this.userBlocksService && otherMemberIds.length > 0
+        ? await this.userBlocksService.getBlockMapForPartners(
+            currentUserId,
+            otherMemberIds,
+          )
+        : new Map<
+            string,
+            {
+              isBlockedByMe: boolean;
+              isBlockedByTarget: boolean;
+              isAnyBlocked: boolean;
+            }
+          >();
+
+    const memberDtos: ConversationMemberDto[] = members.map((m) => {
+      const block = memberBlockMap.get(m.userId);
+      const isAnyBlocked = Boolean(block?.isAnyBlocked);
+      return {
+        id: m.id,
+        userId: m.userId,
+        role: m.role,
+        joinedAt: m.joinedAt,
+        isBlockedByMe: Boolean(block?.isBlockedByMe),
+        isBlockedByPartner: Boolean(block?.isBlockedByTarget),
+        user: {
+          id: m.user?.id ?? m.userId,
+          fullName: m.user?.fullName ?? 'Người dùng Lyora',
+          avatarUrl: m.user?.avatarUrl ?? null,
+          isOnline: isAnyBlocked ? false : Boolean(m.user?.isOnline),
+        },
+      };
+    });
 
     // Tiêu đề cho DIRECT chat là tên đối tác
     let displayTitle = conversation.title ?? 'Cuộc trò chuyện';
     let displayAvatar = conversation.avatarUrl ?? null;
+    let isBlockedByMe = false;
+    let isBlockedByPartner = false;
+    let canSendMessage = true;
+    let blockReason: string | null = null;
 
     if (conversation.type === ConversationType.DIRECT) {
       const partner = memberDtos.find((m) => m.userId !== currentUserId);
       if (partner) {
         displayTitle = partner.user.fullName;
         displayAvatar = partner.user.avatarUrl;
+        isBlockedByMe = Boolean(partner.isBlockedByMe);
+        isBlockedByPartner = Boolean(partner.isBlockedByPartner);
+        canSendMessage = !isBlockedByMe && !isBlockedByPartner;
+        blockReason = isBlockedByMe
+          ? 'Bạn đã chặn người dùng này. Hãy bỏ chặn để tiếp tục nhắn tin.'
+          : isBlockedByPartner
+            ? 'Bạn không thể nhắn tin cho người dùng này.'
+            : null;
       }
     }
 
@@ -568,6 +682,10 @@ export class ConversationsService {
       avatarUrl: displayAvatar,
       directUserKey: conversation.directUserKey ?? null,
       creatorId: conversation.creatorId ?? null,
+      isBlockedByMe,
+      isBlockedByPartner,
+      canSendMessage,
+      blockReason,
       createdAt: conversation.createdAt,
       updatedAt: conversation.updatedAt,
       members: memberDtos,
@@ -738,6 +856,21 @@ export class ConversationsService {
       currentUserId,
       memberIdsToAdd,
     );
+
+    if (this.userBlocksService) {
+      const blockMap = await this.userBlocksService.getBlockMapForPartners(
+        currentUserId,
+        memberIdsToAdd,
+      );
+      const hasBlocked = memberIdsToAdd.some(
+        (id) => blockMap.get(id)?.isAnyBlocked,
+      );
+      if (hasBlocked) {
+        throw new ForbiddenException(
+          'Không thể thêm người dùng đang có trạng thái chặn vào nhóm trò chuyện',
+        );
+      }
+    }
 
     await this.dataSource.transaction(async (manager) => {
       // Chỉ OWNER mới được thêm thành viên (chống race condition với lock)
