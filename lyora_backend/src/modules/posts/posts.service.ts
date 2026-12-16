@@ -22,6 +22,7 @@ import {
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { UserBlocksService } from '../blocks/blocks.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
 import { GroupMember } from '../groups/entities/group-member.entity';
@@ -205,6 +206,8 @@ export class PostsService {
     @Optional()
     @InjectRepository(GroupMember)
     private readonly groupMemberRepository?: Repository<GroupMember>,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
   ) {}
 
   async hydratePostsForViewer(
@@ -683,8 +686,24 @@ export class PostsService {
       await this.assertCanBrowseGroupPosts(currentUser, query.groupId);
     }
 
-    const friendIds = await this.getAcceptedFriendIds(currentUser.id);
-    const joinedGroupIds = await this.getApprovedGroupIds(currentUser.id);
+    const [friendIds, joinedGroupIds, blockedUserIds] = await Promise.all([
+      this.getAcceptedFriendIds(currentUser.id),
+      this.getApprovedGroupIds(currentUser.id),
+      currentUser.role !== UserRole.ADMIN && this.userBlocksService
+        ? this.userBlocksService.getAllBlockedRelationUserIds(currentUser.id)
+        : Promise.resolve<string[]>([]),
+    ]);
+
+    if (
+      query.authorId &&
+      currentUser.role !== UserRole.ADMIN &&
+      blockedUserIds.includes(query.authorId)
+    ) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(page, limit, 0),
+      };
+    }
 
     if (filter === 'friends' && friendIds.length === 0) {
       return {
@@ -721,6 +740,7 @@ export class PostsService {
         query,
         friendIds,
         joinedGroupIds,
+        blockedUserIds,
       );
     }
 
@@ -729,6 +749,7 @@ export class PostsService {
       query,
       friendIds,
       joinedGroupIds,
+      blockedUserIds,
     );
 
     if (query.sort === 'popular') {
@@ -795,6 +816,7 @@ export class PostsService {
     query: PostQueryDto,
     friendIds: string[],
     joinedGroupIds: string[] = [],
+    blockedUserIds: string[] = [],
   ): Promise<PaginatedPosts> {
     const ranking = this.feedRankingService!;
     const { page, limit } = query;
@@ -816,6 +838,7 @@ export class PostsService {
         query,
         friendIds,
         joinedGroupIds,
+        blockedUserIds,
       )
         .andWhere(
           '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
@@ -842,6 +865,7 @@ export class PostsService {
         query,
         friendIds,
         joinedGroupIds,
+        blockedUserIds,
       )
         .andWhere(
           '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
@@ -881,6 +905,7 @@ export class PostsService {
         query,
         friendIds,
         joinedGroupIds,
+        blockedUserIds,
       )
         .andWhere(
           '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
@@ -904,6 +929,7 @@ export class PostsService {
         query,
         friendIds,
         joinedGroupIds,
+        blockedUserIds,
       )
         .andWhere(
           '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
@@ -936,6 +962,7 @@ export class PostsService {
     query: PostQueryDto,
     friendIds: string[],
     joinedGroupIds: string[] = [],
+    blockedUserIds: string[] = [],
   ): SelectQueryBuilder<Post> {
     const { search, visibility, authorId, filter, mediaType, groupId } = query;
 
@@ -1082,6 +1109,13 @@ export class PostsService {
 
     const isAdminProfileView =
       currentUser.role === UserRole.ADMIN && Boolean(authorId);
+
+    // Ẩn toàn bộ bài viết của người có quan hệ chặn 2 chiều (ngoại trừ Admin kiểm duyệt)
+    if (currentUser.role !== UserRole.ADMIN && blockedUserIds.length > 0) {
+      qb.andWhere('post.authorId NOT IN (:...blockedAuthorIds)', {
+        blockedAuthorIds: blockedUserIds,
+      });
+    }
 
     // Bài người xem đã bấm "Ẩn bài viết này" không hiện lại trên bảng tin/tìm kiếm/video.
     // Trang cá nhân (có authorId) và bài của chính mình vẫn hiện đầy đủ.
@@ -2138,6 +2172,18 @@ export class PostsService {
       throw new NotFoundException('Không tìm thấy bài viết');
     }
 
+    if (
+      currentUser.role !== UserRole.ADMIN &&
+      post.authorId !== currentUser.id &&
+      this.userBlocksService &&
+      (await this.userBlocksService.isAnyBlockedBetween(
+        currentUser.id,
+        post.authorId,
+      ))
+    ) {
+      throw new NotFoundException('Không tìm thấy bài viết');
+    }
+
     if (post.groupId) {
       if (!this.groupRepository || !this.groupMemberRepository) {
         throw new NotFoundException('Không tìm thấy bài viết');
@@ -2797,12 +2843,23 @@ export class PostsService {
           orig.visibility === PostVisibility.FRIENDS &&
           orig.authorId !== currentUserId,
       );
-    const acceptedFriendIdSet = needFriendLookup
-      ? new Set(await this.getAcceptedFriendIds(currentUserId))
-      : new Set<string>();
+    const [acceptedFriendIdSet, blockedAuthorIdSet] = await Promise.all([
+      needFriendLookup
+        ? this.getAcceptedFriendIds(currentUserId).then((ids) => new Set(ids))
+        : Promise.resolve(new Set<string>()),
+      !isAdmin && loadedSharedPosts.length > 0 && this.userBlocksService
+        ? this.userBlocksService
+            .getAllBlockedRelationUserIds(currentUserId)
+            .then((ids) => new Set(ids))
+        : Promise.resolve(new Set<string>()),
+    ]);
 
     const sharedPostMap = new Map<string, SharedPostPreviewResponse>();
     for (const orig of loadedSharedPosts) {
+      const isBlockedOrig =
+        !isAdmin &&
+        orig.authorId !== currentUserId &&
+        blockedAuthorIdSet.has(orig.authorId);
       const isHiddenOrig =
         (orig.moderationStatus ?? PostModerationStatus.ACTIVE) ===
         PostModerationStatus.HIDDEN;
@@ -2819,6 +2876,7 @@ export class PostsService {
         orig.groupApprovalStatus === GroupPostApprovalStatus.PENDING ||
         orig.groupApprovalStatus === GroupPostApprovalStatus.REJECTED;
       if (
+        isBlockedOrig ||
         !canSeeHiddenOrig ||
         !canSeeVisibilityOrig ||
         isPendingOrRejectedOrig
@@ -3133,11 +3191,24 @@ export class PostsService {
     if (candidateIds.length === 0 || visibility === PostVisibility.PRIVATE) {
       return [];
     }
+    const blockedSet = this.userBlocksService
+      ? new Set(
+          await this.userBlocksService.getAllBlockedRelationUserIds(
+            postAuthorId,
+          ),
+        )
+      : new Set<string>();
+    const nonBlockedCandidates = candidateIds.filter(
+      (uid) => !blockedSet.has(uid),
+    );
+    if (nonBlockedCandidates.length === 0) {
+      return [];
+    }
     if (visibility === PostVisibility.PUBLIC) {
-      return candidateIds;
+      return nonBlockedCandidates;
     }
     const friendIds = new Set(await this.getAcceptedFriendIds(postAuthorId));
-    return candidateIds.filter(
+    return nonBlockedCandidates.filter(
       (uid) => uid === postAuthorId || friendIds.has(uid),
     );
   }

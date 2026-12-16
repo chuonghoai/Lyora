@@ -66,6 +66,7 @@ export function useSharePostToFriendsController({
     {
       enabled: Boolean(isOpen && postId),
       limit: 15,
+      excludeBlocked: true,
     },
   );
 

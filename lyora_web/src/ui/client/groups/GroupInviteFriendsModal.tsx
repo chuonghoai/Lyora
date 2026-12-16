@@ -37,6 +37,7 @@ export const GroupInviteFriendsModal: React.FC<GroupInviteFriendsModalProps> = (
   const normalized = search.trim().toLowerCase();
   const candidates = friends.filter((f) => {
     if (existingMemberIds.has(f.id)) return false;
+    if (f.isBlockedByMe || f.isBlockedByPartner) return false;
     if (!normalized) return true;
     return f.fullName.toLowerCase().includes(normalized);
   });

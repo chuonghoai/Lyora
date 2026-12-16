@@ -6,6 +6,7 @@ import { AiFeatureSetting } from '../modules/ai/entities/ai-feature-setting.enti
 import { AiUsageLog } from '../modules/ai/entities/ai-usage-log.entity';
 import { AiConversation } from '../modules/ai-chat/entities/ai-conversation.entity';
 import { AiMessage } from '../modules/ai-chat/entities/ai-message.entity';
+import { UserBlock } from '../modules/blocks/entities/user-block.entity';
 import { ConversationMember } from '../modules/conversations/entities/conversation-member.entity';
 import { Conversation } from '../modules/conversations/entities/conversation.entity';
 import { IdempotencyRecord } from '../modules/conversations/entities/idempotency-record.entity';
@@ -46,6 +47,7 @@ export const AppDataSource = new DataSource({
   ssl,
   entities: [
     User,
+    UserBlock,
     Friendship,
     Group,
     GroupMember,

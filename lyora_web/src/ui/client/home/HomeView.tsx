@@ -18,6 +18,7 @@ import {
   ViolationDetailModal,
   type ViolationModalTarget,
 } from '@/ui/shared/ViolationIndicators';
+import { BlockUserFlowModals } from '@/ui/shared/BlockUserFlowModals';
 import { useHomeController } from './home.controller';
 import { PostComposer } from './PostComposer';
 import { PostCard } from './PostCard';
@@ -718,6 +719,7 @@ export default function HomeView(): React.ReactElement {
         target={violationModalTarget}
         onClose={() => setViolationModalTarget(null)}
       />
+      <BlockUserFlowModals controller={controller.blockFlow} />
     </div>
   );
 }

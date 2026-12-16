@@ -78,12 +78,14 @@ export function useHomeController() {
 
   const friends = useMemo<FriendContactItem[]>(() => {
     const rawFriends = friendsQuery.data ?? [];
-    return rawFriends.map((friend) => ({
-      id: friend.id,
-      fullName: friend.fullName,
-      avatarUrl: friend.avatarUrl,
-      isOnline: friend.isOnline ?? false,
-    }));
+    return rawFriends
+      .filter((friend) => !friend.isBlockedByMe && !friend.isBlockedByPartner)
+      .map((friend) => ({
+        id: friend.id,
+        fullName: friend.fullName,
+        avatarUrl: friend.avatarUrl,
+        isOnline: friend.isOnline ?? false,
+      }));
   }, [friendsQuery.data]);
 
   const filteredFriends = useMemo<FriendContactItem[]>(() => {

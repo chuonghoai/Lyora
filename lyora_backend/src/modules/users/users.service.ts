@@ -13,6 +13,7 @@ import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { RedisService } from '../../redis/redis.service';
+import { UserBlocksService } from '../blocks/blocks.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
 import { NotificationType } from '../notifications/entities/notification.entity';
@@ -31,6 +32,7 @@ import {
 } from './dto/flag-profile-media-violation.dto';
 import { LockUserDto } from './dto/lock-user.dto';
 import {
+  ProfileBlockStatusDto,
   ProfileFriendPreviewDto,
   PublicProfileFriendshipStatus,
   PublicProfileResponseDto,
@@ -66,6 +68,8 @@ export class UsersService {
     private readonly redisService?: RedisService,
     @Optional()
     private readonly notificationsService?: NotificationsService,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
   ) {}
 
   async setOnlineStatus(userId: string, isOnline: boolean): Promise<void> {
@@ -213,11 +217,39 @@ export class UsersService {
       throw new NotFoundException('Không tìm thấy thông tin người dùng');
     }
 
+    let blockStatus: ProfileBlockStatusDto = {
+      isBlockedByMe: false,
+      isBlockedByTarget: false,
+    };
+
+    if (
+      !isSelf &&
+      currentUser.role !== UserRole.ADMIN &&
+      this.userBlocksService
+    ) {
+      const resolvedBlock = await this.userBlocksService.getBlockStatus(
+        currentUser.id,
+        targetUser.id,
+      );
+      blockStatus = {
+        isBlockedByMe: resolvedBlock.isBlockedByMe,
+        isBlockedByTarget: resolvedBlock.isBlockedByTarget,
+      };
+      // Quyền chủ động thuộc về người chặn: người bị chặn (B) không thể xem hồ sơ của người chặn (A)
+      if (blockStatus.isBlockedByTarget && !blockStatus.isBlockedByMe) {
+        throw new NotFoundException('Không tìm thấy thông tin người dùng');
+      }
+    }
+
     const relationship = await this.buildProfileRelationshipSummary(
       currentUser.id,
       targetUser.id,
       isSelf,
+      blockStatus.isBlockedByMe,
     );
+
+    const isAnyBlocked =
+      blockStatus.isBlockedByMe || blockStatus.isBlockedByTarget;
 
     return {
       id: targetUser.id,
@@ -226,20 +258,33 @@ export class UsersService {
       fullName: targetUser.fullName,
       role: targetUser.role,
       phoneNumber: isSelf ? (targetUser.phoneNumber ?? null) : null,
-      bio: targetUser.bio ?? null,
-      location: targetUser.location ?? null,
-      hometown: targetUser.hometown ?? null,
-      workplace: targetUser.workplace ?? null,
-      education: targetUser.education ?? null,
-      website: targetUser.website ?? null,
+      bio: blockStatus.isBlockedByMe ? null : (targetUser.bio ?? null),
+      location: blockStatus.isBlockedByMe
+        ? null
+        : (targetUser.location ?? null),
+      hometown: blockStatus.isBlockedByMe
+        ? null
+        : (targetUser.hometown ?? null),
+      workplace: blockStatus.isBlockedByMe
+        ? null
+        : (targetUser.workplace ?? null),
+      education: blockStatus.isBlockedByMe
+        ? null
+        : (targetUser.education ?? null),
+      website: blockStatus.isBlockedByMe ? null : (targetUser.website ?? null),
       avatarUrl: targetUser.avatarUrl ?? null,
-      coverUrl: targetUser.coverUrl ?? null,
+      coverUrl: blockStatus.isBlockedByMe
+        ? null
+        : (targetUser.coverUrl ?? null),
       avatarViolation: buildAvatarViolation(targetUser),
-      coverViolation: buildCoverViolation(targetUser),
+      coverViolation: blockStatus.isBlockedByMe
+        ? null
+        : buildCoverViolation(targetUser),
       isActive: targetUser.isActive,
-      isOnline: Boolean(targetUser.isOnline),
+      isOnline: isAnyBlocked ? false : Boolean(targetUser.isOnline),
       createdAt: targetUser.createdAt,
       friendshipStatus: relationship.friendshipStatus,
+      blockStatus,
       friendsCount: relationship.friendsCount,
       mutualFriendsCount: relationship.mutualFriendsCount,
       friendsPreview: relationship.friendsPreview,
@@ -250,6 +295,7 @@ export class UsersService {
     viewerId: string,
     targetUserId: string,
     isSelf: boolean,
+    isBlockedByMe = false,
   ): Promise<{
     friendshipStatus: PublicProfileFriendshipStatus;
     friendsCount: number;
@@ -284,6 +330,16 @@ export class UsersService {
         }
         friendshipStatus = this.mapRelationToStatus(directRelation, viewerId);
       }
+    }
+
+    // Khi người xem đã chặn đối phương: vẫn trả khung hồ sơ cơ bản + friendshipStatus nhưng ẩn danh sách bạn bè
+    if (isBlockedByMe) {
+      return {
+        friendshipStatus,
+        friendsCount: 0,
+        mutualFriendsCount: 0,
+        friendsPreview: [],
+      };
     }
 
     const userIdsToInspect = isSelf ? [targetUserId] : [targetUserId, viewerId];

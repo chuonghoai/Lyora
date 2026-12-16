@@ -11,6 +11,7 @@ import {
   webSocketService,
 } from "@/core";
 import { useHashtagSuggestionsQuery } from "@/features/hashtags";
+import { invalidateQueriesOnBlockChange } from "@/features/blocks";
 import { useLogoutMutation, useRefreshSessionMutation } from "@/features/auth";
 import {
   useAcceptedFriendsQuery,
@@ -458,10 +459,17 @@ export function useClientLayoutController() {
         refreshFriendLists();
       },
     );
+    const unsubscribeBlockUpdated = webSocketService.subscribe(
+      "user.block.updated",
+      () => {
+        invalidateQueriesOnBlockChange(queryClient);
+      },
+    );
     return () => {
       unsubscribeNotification();
       unsubscribeNotificationUpdated();
       unsubscribeFriendship();
+      unsubscribeBlockUpdated();
       webSocketService.disconnect();
     };
   }, [isAuthenticated, queryClient]);
@@ -603,6 +611,7 @@ export function useClientLayoutController() {
   const isMessagesRoute = location.pathname === ROUTES.CLIENT.MESSAGES;
   const isSupportRoute = location.pathname === ROUTES.CLIENT.SUPPORT;
   const isFriendsRoute = location.pathname === ROUTES.CLIENT.FRIENDS;
+  const isBlockedUsersRoute = location.pathname === ROUTES.CLIENT.BLOCKED_USERS;
   const isGroupsRoute =
     location.pathname === ROUTES.CLIENT.GROUPS ||
     location.pathname.startsWith(`${ROUTES.CLIENT.GROUPS}/`);
@@ -663,6 +672,16 @@ export function useClientLayoutController() {
     if (location.pathname !== ROUTES.CLIENT.FRIENDS) {
       navigate(ROUTES.CLIENT.FRIENDS);
     }
+  };
+
+  const handleNavigateBlockedUsers = () => {
+    setIsAccountMenuOpen(false);
+    setAccountMenuPanel("main");
+    setIsNotificationOpen(false);
+    if (location.pathname !== ROUTES.CLIENT.BLOCKED_USERS) {
+      navigate(ROUTES.CLIENT.BLOCKED_USERS);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleNavigateGroups = () => {
@@ -886,6 +905,7 @@ export function useClientLayoutController() {
     isMessagesRoute,
     isSupportRoute,
     isFriendsRoute,
+    isBlockedUsersRoute,
     isGroupsRoute,
     isGroupDetailRoute,
     isVideosRoute,
@@ -925,6 +945,7 @@ export function useClientLayoutController() {
     handleNavigateMessages,
     handleNavigateSupport,
     handleNavigateFriends,
+    handleNavigateBlockedUsers,
     handleNavigateGroups,
     handleNavigateVideos,
     handleOpenProfile,

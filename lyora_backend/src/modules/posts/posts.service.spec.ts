@@ -3216,4 +3216,89 @@ describe('PostsService (Hashtags & Mentions)', () => {
     );
     expect(qbMock.orderBy).toHaveBeenCalledWith('popularity_score', 'DESC');
   });
+
+  it('ẩn toàn bộ bài viết hai chiều khi có quan hệ chặn ở findAllPaginated và chặn truy cập trực tiếp findOne (Admin vẫn xem bình thường)', async () => {
+    const blockedAuthorId = '99999999-9999-4999-8999-999999999999';
+    const postId = '88888888-8888-4888-8888-888888888888';
+
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+
+    const postRepo = {
+      createQueryBuilder: jest.fn().mockReturnValue(qbMock),
+      findOne: jest.fn().mockResolvedValue({
+        id: postId,
+        authorId: blockedAuthorId,
+        visibility: PostVisibility.PUBLIC,
+        moderationStatus: PostModerationStatus.ACTIVE,
+        content: 'Bài viết của người bị chặn',
+        author: { id: blockedAuthorId, fullName: 'Người Bị Chặn' },
+        createdAt: new Date('2026-12-16T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-16T00:00:00.000Z'),
+        reactionsCount: 0,
+        commentsCount: 0,
+        sharesCount: 0,
+      }),
+    } as unknown as Repository<Post>;
+
+    const friendshipRepo = {
+      find: jest.fn().mockResolvedValue([]),
+    } as unknown as Repository<Friendship>;
+
+    const userBlocksService = {
+      getAllBlockedRelationUserIds: jest
+        .fn()
+        .mockResolvedValue([blockedAuthorId]),
+      isAnyBlockedBetween: jest.fn().mockResolvedValue(true),
+    };
+
+    const svc = new PostsService(
+      postRepo,
+      {} as Repository<PostReaction>,
+      {} as Repository<PostComment>,
+      {} as Repository<User>,
+      friendshipRepo,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      userBlocksService as never,
+    );
+
+    // 1. Feed loại bỏ bài viết của blockedAuthorId
+    await svc.findAllPaginated(clientUser, { page: 1, limit: 10 });
+    expect(qbMock.andWhere).toHaveBeenCalledWith(
+      'post.authorId NOT IN (:...blockedAuthorIds)',
+      { blockedAuthorIds: [blockedAuthorId] },
+    );
+
+    // 2. Truy vấn theo authorId bị chặn trả rỗng ngay
+    const byAuthor = await svc.findAllPaginated(clientUser, {
+      page: 1,
+      limit: 10,
+      authorId: blockedAuthorId,
+    });
+    expect(byAuthor.items).toEqual([]);
+    expect(byAuthor.meta.totalItems).toBe(0);
+
+    // 3. Mở trực tiếp bài viết của người bị chặn -> 404
+    await expect(svc.findOne(clientUser, postId)).rejects.toThrow(
+      NotFoundException,
+    );
+  });
 });

@@ -185,6 +185,11 @@ export interface ProfileFriendSummary {
   isOnline?: boolean;
 }
 
+export interface ProfileBlockStatus {
+  isBlockedByMe: boolean;
+  isBlockedByTarget: boolean;
+}
+
 export interface PublicUserProfile {
   id: string;
   email?: string | null;
@@ -205,6 +210,7 @@ export interface PublicUserProfile {
   isOnline?: boolean;
   createdAt: string;
   friendshipStatus: ProfileFriendshipStatus;
+  blockStatus?: ProfileBlockStatus;
   friendsCount: number;
   mutualFriendsCount: number;
   friendsPreview: ProfileFriendSummary[];

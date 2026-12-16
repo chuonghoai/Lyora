@@ -126,6 +126,11 @@ export const GroupConversationInfoPanel: React.FC<
               {conversation.members?.map((member) => {
                 const isOwner = member.role === 'OWNER';
                 const isMe = member.userId === currentUserId;
+                const isMemberBlockedByMe = Boolean(
+                  !isMe &&
+                    (member.isBlockedByMe ||
+                      controller?.blockedByMeUserIds.has(member.userId)),
+                );
                 const memberInitial = (member.user?.fullName || 'U')
                   .charAt(0)
                   .toUpperCase();
@@ -173,6 +178,11 @@ export const GroupConversationInfoPanel: React.FC<
 
                     {/* Role Badge & Actions */}
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {isMemberBlockedByMe && (
+                        <span className="shrink-0 rounded bg-error/10 px-1.5 py-0.5 text-[10px] font-semibold text-error">
+                          Đã chặn
+                        </span>
+                      )}
                       {isOwner ? (
                         <span className="shrink-0 rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
                           Trưởng nhóm

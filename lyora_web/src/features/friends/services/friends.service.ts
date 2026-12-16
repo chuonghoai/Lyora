@@ -11,6 +11,7 @@ export interface IFriendsService {
     page?: number;
     limit?: number;
     search?: string;
+    excludeBlocked?: boolean;
   }): Promise<PaginatedFriendsResult>;
   getSuggestions(): Promise<FriendDiscoveryItem[]>;
   search(query: string): Promise<FriendSearchResult>;
@@ -37,7 +38,12 @@ export class FriendsService implements IFriendsService {
   }
 
   async getAcceptedFriendsPaginated(
-    params: { page?: number; limit?: number; search?: string } = {},
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      excludeBlocked?: boolean;
+    } = {},
   ): Promise<PaginatedFriendsResult> {
     const response = await this.repository.getAcceptedFriendsPaginated(params);
     const raw = response.data as unknown;

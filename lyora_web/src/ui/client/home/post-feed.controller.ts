@@ -45,6 +45,7 @@ import {
 } from '@/routes/paths';
 import { usePostAiAssistant } from './post-ai-assistant.controller';
 import type { ReactionsModalTarget } from './PostReactionsModal';
+import { useBlockUserFlowController } from '@/ui/shared/useBlockUserFlowController';
 
 export interface MediaLightboxState {
   items: PostMediaItem[];
@@ -250,6 +251,26 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const [reactionsPopover, setReactionsPopover] = useState<ReactionsPopoverState | null>(null);
   const [lightbox, setLightbox] = useState<MediaLightboxState | null>(null);
 
+  const blockFlow = useBlockUserFlowController({
+    onBlocked: () => {
+      setDetailPostId(null);
+      setShareTargetPostId(null);
+      setReactionsPopover(null);
+      setSharesModalState(null);
+    },
+  });
+
+  const handleRequestBlockAuthor = useCallback(
+    (authorId: string, authorName: string) => {
+      if (!authorId || authorId === currentUser?.id) return;
+      blockFlow.handleRequestBlockUser({
+        id: authorId,
+        fullName: authorName.trim() || 'Thành viên Lyora',
+      });
+    },
+    [blockFlow, currentUser?.id],
+  );
+
   const postReactionsQuery = usePostReactionsQuery(
     reactionsPopover && !reactionsPopover.commentId
       ? reactionsPopover.postId
@@ -379,7 +400,11 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
           setEditingPost(null);
         } else if (reactionsPopover) {
           setReactionsPopover(null);
-        } else if (!options.hasBlockingExternalModal && detailPostId) {
+        } else if (
+          !options.hasBlockingExternalModal &&
+          !blockFlow.hasOpenModal &&
+          detailPostId
+        ) {
           setDetailPostId(null);
         }
       } else if (lightbox && event.key === 'ArrowLeft') {
@@ -405,6 +430,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     sharesModalState,
     sharePostMutation.isPending,
     options.hasBlockingExternalModal,
+    blockFlow.hasOpenModal,
   ]);
 
   const handleRefreshFeed = useCallback(async () => {
@@ -1459,6 +1485,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     groupRequirePostApproval: Boolean(options.groupRequirePostApproval),
     isGroupAdmin: Boolean(options.isGroupAdmin),
     lightbox,
+    blockFlow,
 
     // Handlers
     handleRefreshFeed,
@@ -1532,6 +1559,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     handleCloseLightbox,
     handlePrevLightbox,
     handleNextLightbox,
+    handleRequestBlockAuthor,
   };
 }
 

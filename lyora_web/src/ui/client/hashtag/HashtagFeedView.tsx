@@ -3,6 +3,7 @@ import { Button, EmptyState, ErrorState, LoadingSpinner, LoadingState } from '@/
 import { ArrowLeftIcon, EditIcon, SearchIcon } from '../home/ClientIcons';
 import { MediaLightboxModal } from '../home/MediaLightboxModal';
 import { PostCard } from '../home/PostCard';
+import { BlockUserFlowModals } from '@/ui/shared/BlockUserFlowModals';
 import { PostDetailModal } from '../home/PostDetailModal';
 import { PostEditModal } from '../home/PostEditModal';
 import { PostReactionsModal } from '../home/PostReactionsModal';
@@ -248,6 +249,7 @@ export const HashtagFeedView: React.FC = () => {
         onClose={controller.handleCloseAppealModal}
         onSubmitAppeal={controller.handleSubmitPostAppeal}
       />
+      <BlockUserFlowModals controller={controller.blockFlow} />
     </div>
   );
 };

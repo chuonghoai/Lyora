@@ -7,6 +7,7 @@ import { ConversationMember } from '../modules/conversations/entities/conversati
 import { Conversation } from '../modules/conversations/entities/conversation.entity';
 import { IdempotencyRecord } from '../modules/conversations/entities/idempotency-record.entity';
 import { Friendship } from '../modules/friends/entities/friendship.entity';
+import { UserBlock } from '../modules/blocks/entities/user-block.entity';
 import { User } from '../modules/users/entities/user.entity';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -27,6 +28,7 @@ export const TestAppDataSource = new DataSource({
   ssl,
   entities: [
     User,
+    UserBlock,
     Friendship,
     Conversation,
     ConversationMember,

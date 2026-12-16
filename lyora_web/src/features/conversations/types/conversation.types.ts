@@ -16,6 +16,8 @@ export interface ConversationMember {
   role: ConversationMemberRole;
   joinedAt: string;
   user: ConversationParticipant;
+  isBlockedByMe?: boolean;
+  isBlockedByPartner?: boolean;
 }
 
 export interface ConversationSummary {
@@ -26,6 +28,10 @@ export interface ConversationSummary {
   memberCount: number;
   directParticipant?: ConversationParticipant | null;
   lastMessage?: LastMessageSummary | null;
+  isBlockedByMe?: boolean;
+  isBlockedByPartner?: boolean;
+  canSendMessage?: boolean;
+  blockReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -37,6 +43,10 @@ export interface ConversationDetail {
   avatarUrl: string | null;
   directUserKey?: string | null;
   creatorId?: string | null;
+  isBlockedByMe?: boolean;
+  isBlockedByPartner?: boolean;
+  canSendMessage?: boolean;
+  blockReason?: string | null;
   createdAt: string;
   updatedAt: string;
   members: ConversationMember[];

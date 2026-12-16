@@ -46,6 +46,7 @@ interface ConversationSidebarProps {
   onRetrySupport?: () => void;
   onOpenSupportPage?: () => void;
   unreadSummary?: MessageUnreadSummary;
+  blockedByMeUserIds?: ReadonlySet<string>;
   aiConversation?: AiConversationSummary | null;
   isAiSelected?: boolean;
   onSelectAi?: () => void;
@@ -75,6 +76,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
   onRetrySupport,
   onOpenSupportPage,
   unreadSummary = EMPTY_MESSAGE_UNREAD_SUMMARY,
+  blockedByMeUserIds,
   aiConversation = null,
   isAiSelected = false,
   onSelectAi,
@@ -424,6 +426,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
               conversation={conv}
               isSelected={conv.id === selectedId}
               unreadCount={unreadSummary.byConversation[`SOCIAL:${conv.id}`] ?? 0}
+              blockedByMeUserIds={blockedByMeUserIds}
               onSelect={onSelect}
               onPrefetch={onPrefetch}
             />

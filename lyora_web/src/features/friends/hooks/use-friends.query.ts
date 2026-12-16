@@ -112,18 +112,23 @@ export function useAcceptedFriendsQuery(options?: { enabled?: boolean }) {
 
 export function useInfiniteAcceptedFriendsQuery(
   search = "",
-  options?: { enabled?: boolean; limit?: number },
+  options?: { enabled?: boolean; limit?: number; excludeBlocked?: boolean },
 ) {
   const normalizedSearch = search.trim();
   const limit = options?.limit ?? 15;
+  const excludeBlocked = options?.excludeBlocked ?? false;
   return useInfiniteQuery({
-    queryKey: friendsKeys.acceptedPaginated(normalizedSearch),
+    queryKey: [
+      ...friendsKeys.acceptedPaginated(normalizedSearch),
+      excludeBlocked ? "exclude-blocked" : "all",
+    ] as const,
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       friendsService.getAcceptedFriendsPaginated({
         page: pageParam,
         limit,
         search: normalizedSearch || undefined,
+        excludeBlocked: excludeBlocked || undefined,
       }),
     getNextPageParam: (lastPage) =>
       lastPage.meta?.hasNextPage ? (lastPage.meta.page ?? 1) + 1 : undefined,

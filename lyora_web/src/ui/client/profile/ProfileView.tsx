@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { Button, ConfirmModal, ErrorState } from "@/core";
+import { Button, ConfirmModal, EmptyState, ErrorState } from "@/core";
 import {
   ViolationDetailModal,
   type ViolationModalTarget,
 } from "@/ui/shared/ViolationIndicators";
-import { ArrowLeftIcon } from "../home/ClientIcons";
+import { BlockUserFlowModals } from "@/ui/shared/BlockUserFlowModals";
+import { ArrowLeftIcon, BanIcon } from "../home/ClientIcons";
 import { MediaLightboxModal } from "../home/MediaLightboxModal";
 import { PostDetailModal } from "../home/PostDetailModal";
 import { PostEditModal } from "../home/PostEditModal";
@@ -113,17 +114,38 @@ export const ProfileView: React.FC = () => {
       />
 
       {/* Nội dung theo Tab */}
-      {controller.activeTab === "overview" && (
-        <ProfileOverviewSection controller={controller} />
-      )}
-      {controller.activeTab === "about" && (
-        <ProfileAboutSection controller={controller} />
-      )}
-      {controller.activeTab === "friends" && (
-        <ProfileFriendsSection controller={controller} />
-      )}
-      {controller.activeTab === "activity" && (
-        <ProfileActivitySection controller={controller} />
+      {controller.isBlockedByMe ? (
+        <section className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm">
+          <EmptyState
+            icon={<BanIcon className="h-6 w-6 text-error" />}
+            title={`Bạn đã chặn ${controller.profile.fullName}`}
+            description={
+              controller.profile.friendshipStatus === "FRIEND"
+                ? "Hai bạn hiện vẫn giữ trạng thái bạn bè, nhưng toàn bộ bài viết của hai người đều đang bị ẩn lẫn nhau và không thể nhắn tin trực tiếp."
+                : "Toàn bộ bài viết giữa hai người đang được ẩn hai chiều. Người này cũng không thể nhắn tin trực tiếp, xem trang cá nhân của bạn hoặc gửi lời mời kết bạn."
+            }
+            action={{
+              label: "Bỏ chặn người dùng",
+              onClick: controller.handleRequestUnblockProfileUser,
+              variant: "primary",
+            }}
+          />
+        </section>
+      ) : (
+        <>
+          {controller.activeTab === "overview" && (
+            <ProfileOverviewSection controller={controller} />
+          )}
+          {controller.activeTab === "about" && (
+            <ProfileAboutSection controller={controller} />
+          )}
+          {controller.activeTab === "friends" && (
+            <ProfileFriendsSection controller={controller} />
+          )}
+          {controller.activeTab === "activity" && (
+            <ProfileActivitySection controller={controller} />
+          )}
+        </>
       )}
 
       {/* Modal Chỉnh sửa Hồ sơ cá nhân & Các Modal Tương tác Bài viết */}
@@ -204,6 +226,8 @@ export const ProfileView: React.FC = () => {
             : undefined
         }
       />
+
+      <BlockUserFlowModals controller={controller.blockFlow} />
     </div>
   );
 };

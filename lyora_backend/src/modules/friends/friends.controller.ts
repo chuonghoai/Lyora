@@ -32,8 +32,12 @@ export class FriendsController {
   @ResponseMessage('Lấy danh sách bạn bè thành công')
   async getFriends(
     @CurrentUser() currentUser: AuthenticatedUser,
+    @Query('excludeBlocked') excludeBlocked?: string,
   ): Promise<FriendResponseDto[]> {
-    return this.friendsService.getAcceptedFriends(currentUser.id);
+    return this.friendsService.getAcceptedFriends(
+      currentUser.id,
+      excludeBlocked === 'true',
+    );
   }
 
   @Get('paginated')
