@@ -37,6 +37,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { PlatformActivityInterceptor } from './modules/platform-activity/platform-activity.interceptor';
 import { PlatformActivityModule } from './modules/platform-activity/platform-activity.module';
 import { PostsModule } from './modules/posts/posts.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
 import { SupportModule } from './modules/support/support.module';
 import { UsersModule } from './modules/users/users.module';
@@ -98,6 +99,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     MessagesModule,
     AiChatModule,
     PostsModule,
+    ReportsModule,
     AdminAiModule,
     SupportModule,
   ],

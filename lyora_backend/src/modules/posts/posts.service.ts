@@ -64,6 +64,7 @@ import { ReactPostDto } from './dto/react-post.dto';
 import { SharePostDto } from './dto/share-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PostAppeal } from './entities/post-appeal.entity';
+import { PostBookmark } from './entities/post-bookmark.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
 import { PostFeedback } from './entities/post-feedback.entity';
@@ -330,6 +331,9 @@ export class PostsService {
     private readonly groupMemberRepository?: Repository<GroupMember>,
     @Optional()
     private readonly userBlocksService?: UserBlocksService,
+    @Optional()
+    @InjectRepository(PostBookmark)
+    private readonly postBookmarkRepository?: Repository<PostBookmark>,
   ) {}
 
   async hydratePostsForViewer(
@@ -807,7 +811,7 @@ export class PostsService {
         }
       : query;
 
-    if (!isGuest && filter === 'saved') {
+    if (filter === 'saved' && !this.postBookmarkRepository) {
       throw new NotImplementedException(
         'Tính năng bài viết đã lưu hiện chưa được hỗ trợ trên hệ thống',
       );
@@ -889,7 +893,19 @@ export class PostsService {
       blockedUserIds,
     );
 
-    if (effectiveQuery.sort === 'popular') {
+    if (filter === 'saved') {
+      // Chỉ lấy bài người xem đã lưu, bài lưu gần nhất lên đầu.
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM "post_bookmarks" pbf WHERE pbf."postId" = post."id" AND pbf."userId" = :bookmarkOwnerId AND pbf."deletedAt" IS NULL)',
+        { bookmarkOwnerId: currentUser?.id },
+      )
+        .addSelect(
+          '(SELECT MAX(pbo."createdAt") FROM "post_bookmarks" pbo WHERE pbo."postId" = post."id" AND pbo."userId" = :bookmarkOwnerId AND pbo."deletedAt" IS NULL)',
+          'bookmarked_at',
+        )
+        .orderBy('bookmarked_at', 'DESC')
+        .addOrderBy('post.createdAt', 'DESC');
+    } else if (effectiveQuery.sort === 'popular') {
       qb.addSelect(
         '(post."reactionsCount" + post."commentsCount" * 2 + post."sharesCount" * 3)',
         'popularity_score',
@@ -3038,6 +3054,44 @@ export class PostsService {
     return { hidden: true };
   }
 
+  /** Lưu / bỏ lưu bài viết (bấm lần nữa để bỏ lưu). Trả về bài viết sau khi cập nhật. */
+  async toggleBookmark(
+    currentUser: AuthenticatedUser,
+    postId: string,
+  ): Promise<PostResponse> {
+    if (!this.postBookmarkRepository) {
+      throw new NotImplementedException(
+        'Tính năng lưu bài viết hiện chưa sẵn sàng',
+      );
+    }
+    const post = await this.assertCanViewPost(currentUser, postId);
+    const existing = await this.postBookmarkRepository.findOne({
+      where: { userId: currentUser.id, postId: post.id },
+    });
+
+    if (existing) {
+      await this.postBookmarkRepository.delete({
+        userId: currentUser.id,
+        postId: post.id,
+      });
+    } else {
+      try {
+        await this.postBookmarkRepository.insert({
+          userId: currentUser.id,
+          postId: post.id,
+        });
+      } catch (error) {
+        // Bấm 2 lần liên tiếp: bản ghi đã có thì coi như đã lưu.
+        if ((error as { code?: string }).code !== '23505') {
+          throw error;
+        }
+      }
+    }
+
+    const [response] = await this.toResponses([post], currentUser);
+    return response;
+  }
+
   async unhidePostFromFeed(
     currentUser: AuthenticatedUser,
     postId: string,
@@ -3151,6 +3205,8 @@ export class PostsService {
     const allPostIdsForSocialMeta = [
       ...new Set([...postIds, ...sharedPostIds]),
     ];
+
+    const bookmarkMetaPromise = this.loadBookmarkMeta(postIds, currentUserId);
 
     const useAggregateReactionQuery =
       typeof this.postReactionRepository.createQueryBuilder === 'function';
@@ -3460,6 +3516,8 @@ export class PostsService {
       commentsByPost.set(comment.postId, list);
     }
 
+    const bookmarkMeta = await bookmarkMetaPromise;
+
     return posts.map((post) => {
       const postComments = commentsByPost.get(post.id) ?? [];
       const breakdown =
@@ -3540,12 +3598,51 @@ export class PostsService {
         commentCount,
         comments: postComments,
         shareCount: post.sharesCount,
-        bookmarkCount: 0,
-        isBookmarked: false,
+        bookmarkCount: bookmarkMeta.counts.get(post.id) ?? 0,
+        isBookmarked: bookmarkMeta.mine.has(post.id),
         createdAt: post.createdAt.toISOString(),
         updatedAt: post.updatedAt.toISOString(),
       };
     });
+  }
+
+  private async loadBookmarkMeta(
+    postIds: string[],
+    viewerId: string,
+  ): Promise<{ counts: Map<string, number>; mine: Set<string> }> {
+    const counts = new Map<string, number>();
+    const mine = new Set<string>();
+    if (
+      !this.postBookmarkRepository ||
+      postIds.length === 0 ||
+      typeof this.postBookmarkRepository.createQueryBuilder !== 'function'
+    ) {
+      return { counts, mine };
+    }
+
+    const [countRows, viewerRows] = await Promise.all([
+      this.postBookmarkRepository
+        .createQueryBuilder('bookmark')
+        .select('bookmark.postId', 'postId')
+        .addSelect('COUNT(*)', 'count')
+        .where('bookmark.postId IN (:...postIds)', { postIds })
+        .groupBy('bookmark.postId')
+        .getRawMany<{ postId: string; count: string }>(),
+      this.postBookmarkRepository
+        .createQueryBuilder('bookmark')
+        .select('bookmark.postId', 'postId')
+        .where('bookmark.postId IN (:...postIds)', { postIds })
+        .andWhere('bookmark.userId = :viewerId', { viewerId })
+        .getRawMany<{ postId: string }>(),
+    ]);
+
+    for (const row of countRows) {
+      counts.set(row.postId, Number(row.count) || 0);
+    }
+    for (const row of viewerRows) {
+      mine.add(row.postId);
+    }
+    return { counts, mine };
   }
 
   private async getCommentReactionsSummary(

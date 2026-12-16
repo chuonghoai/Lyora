@@ -10,6 +10,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { User } from '../users/entities/user.entity';
 import { AdminPostsController } from './admin-posts.controller';
 import { PostAppeal } from './entities/post-appeal.entity';
+import { PostBookmark } from './entities/post-bookmark.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
 import { PostFeedback } from './entities/post-feedback.entity';
@@ -36,6 +37,7 @@ import { PostTaggingService } from './services/post-tagging.service';
       PostCommentReaction,
       PostShare,
       PostAppeal,
+      PostBookmark,
       PostFeedback,
       PostModerationReview,
       User,

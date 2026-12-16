@@ -121,6 +121,14 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
     'anh dai dien hoi nhom avatar vi pham kiem duyet group avatar violation flagged moderation',
   [NotificationType.GROUP_COVER_VIOLATION_FLAGGED]:
     'anh bia hoi nhom cover vi pham kiem duyet group cover violation flagged moderation',
+  [NotificationType.REPORT_RESOLVED]:
+    'bao cao vi pham da duoc xu ly ket qua report resolved',
+  [NotificationType.REPORT_DISMISSED]:
+    'bao cao vi pham khong vi pham bo qua report dismissed',
+  [NotificationType.ACCOUNT_WARNED]:
+    'canh cao tai khoan vi pham tieu chuan cong dong account warned warning',
+  [NotificationType.ACCOUNT_APPEAL_APPROVED]:
+    'khieu nai tai khoan duoc chap nhan mo khoa account appeal approved unlocked',
 };
 
 function normalizeSearchText(input: string): string {
@@ -148,7 +156,11 @@ export interface CreateModerationNoticeParams {
     | NotificationType.POST_AI_REVIEW_REJECTED
     | NotificationType.POST_VIOLATION_FLAGGED
     | NotificationType.AVATAR_VIOLATION_FLAGGED
-    | NotificationType.COVER_VIOLATION_FLAGGED;
+    | NotificationType.COVER_VIOLATION_FLAGGED
+    | NotificationType.REPORT_RESOLVED
+    | NotificationType.REPORT_DISMISSED
+    | NotificationType.ACCOUNT_WARNED
+    | NotificationType.ACCOUNT_APPEAL_APPROVED;
   title: string;
   description: string;
   targetPath?: string | null;
