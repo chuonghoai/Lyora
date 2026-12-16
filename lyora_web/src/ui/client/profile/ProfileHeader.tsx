@@ -1,5 +1,6 @@
-import React from 'react';
-import { AppImage, Button, formatDate } from '@/core';
+import React, { useState } from 'react';
+import { ReportModal, type ReportModalTarget } from '@/ui/shared/ReportModal';
+import { AppImage, Button, formatDate, isAdminRole } from '@/core';
 import {
   BanIcon,
   BriefcaseIcon,
@@ -10,6 +11,7 @@ import {
   ClockIcon,
   CopyIcon,
   EditIcon,
+  FlagIcon,
   MapPinIcon,
   MoreHorizontalIcon,
   ShieldCheckIcon,
@@ -34,6 +36,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   controller,
   onInspectViolation,
 }) => {
+  const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
   const profile = controller.profile;
   if (!profile) return null;
 
@@ -433,6 +436,24 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                       aria-label="Tùy chọn hồ sơ người dùng"
                       className="absolute right-0 mt-1.5 w-52 rounded-xl border border-border bg-card p-1.5 shadow-sm z-30"
                     >
+                      {!isAdminRole(profile.role) && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            controller.handleToggleProfileMoreMenu();
+                            setReportTarget({
+                              type: 'USER',
+                              id: profile.id,
+                              label: displayName,
+                            });
+                          }}
+                          className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-foreground hover:bg-background transition-colors cursor-pointer"
+                        >
+                          <FlagIcon className="w-4 h-4 text-warning" />
+                          <span>Báo cáo tài khoản</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         role="menuitem"
@@ -527,6 +548,8 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
           </nav>
         )}
       </div>
+
+      <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
     </section>
   );
 };

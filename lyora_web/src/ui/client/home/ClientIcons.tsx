@@ -595,3 +595,9 @@ export const EyeOffIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
     <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.58 10.58A3 3 0 0 0 13.42 13.42M9.88 5.09A10.45 10.45 0 0 1 12 4.5c6 0 9.75 7.5 9.75 7.5a17.28 17.28 0 0 1-3.17 4.19M6.23 6.23A17.29 17.29 0 0 0 2.25 12s3.75 7.5 9.75 7.5a10.4 10.4 0 0 0 4.27-.91" />
   </svg>
 );
+
+export const FlagIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 21V4.5m0 0h11.25l-1.5 3.75 1.5 3.75H4.5" />
+  </svg>
+);

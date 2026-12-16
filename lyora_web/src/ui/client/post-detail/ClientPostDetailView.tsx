@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ReportModal, type ReportModalTarget } from '@/ui/shared/ReportModal';
 import { createPortal } from 'react-dom';
 import {
   AppImage,
@@ -8,6 +9,7 @@ import {
   formatDateTime,
   formatRelativeTime,
   LoadingSpinner,
+  isAdminRole,
 } from '@/core';
 import {
   getReactionMeta,
@@ -216,6 +218,7 @@ export const ClientPostDetailView: React.FC = () => {
   } | null>(null);
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const likeTriggerRef = useRef<HTMLDivElement>(null);
   const dockOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -991,6 +994,27 @@ export const ClientPostDetailView: React.FC = () => {
               <span>{post.isBookmarked ? 'Đã lưu' : 'Lưu'}</span>
             </button>
           </div>
+
+          {!controller.isOwnPost && !isAdminRole(controller.currentUser?.role) && (
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setReportTarget({
+                    type: 'POST',
+                    id: post.id,
+                    label:
+                      post.content.trim().length > 0
+                        ? `"${post.content.trim().slice(0, 80)}${post.content.trim().length > 80 ? '...' : ''}" — ${post.author.fullName}`
+                        : `Bài viết của ${post.author.fullName}`,
+                  })
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-muted hover:text-error hover:underline cursor-pointer"
+              >
+                Báo cáo bài viết vi phạm
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Paginated Comments + Infinite Scroll */}
@@ -1296,6 +1320,7 @@ export const ClientPostDetailView: React.FC = () => {
         onClose={controller.handleCloseAppealModal}
         onSubmitAppeal={controller.handleSubmitPostAppeal}
       />
+      <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
       <ViolationDetailModal
         target={violationModalTarget}
         onClose={() => setViolationModalTarget(null)}

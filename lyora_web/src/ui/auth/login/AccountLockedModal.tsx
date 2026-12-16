@@ -1,11 +1,14 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, formatDateTime } from '@/core';
+import { AccountAppealSection } from './AccountAppealSection';
 
 export interface AccountLockedModalProps {
   isOpen: boolean;
   lockReason: string;
   lockedAt?: string | null;
+  /** Email + mật khẩu vừa nhập, dùng để gửi khiếu nại. */
+  credentials?: { email: string; password: string } | null;
   onClose: () => void;
 }
 
@@ -13,6 +16,7 @@ export const AccountLockedModal: React.FC<AccountLockedModalProps> = ({
   isOpen,
   lockReason,
   lockedAt,
+  credentials,
   onClose,
 }) => {
   useEffect(() => {
@@ -38,7 +42,7 @@ export const AccountLockedModal: React.FC<AccountLockedModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-md space-y-6"
+        className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-md space-y-6"
       >
         <div className="flex items-start gap-4">
           <div
@@ -87,13 +91,17 @@ export const AccountLockedModal: React.FC<AccountLockedModalProps> = ({
           )}
         </div>
 
-        <p className="text-xs text-muted leading-relaxed">
-          Nếu bạn cho rằng đây là nhầm lẫn, vui lòng liên hệ quản trị viên nền tảng để được xem xét và hỗ trợ mở khóa tài khoản.
-        </p>
+        {credentials ? (
+          <AccountAppealSection credentials={credentials} />
+        ) : (
+          <p className="text-xs text-muted leading-relaxed">
+            Nếu bạn cho rằng đây là nhầm lẫn, vui lòng liên hệ quản trị viên nền tảng để được xem xét và hỗ trợ mở khóa tài khoản.
+          </p>
+        )}
 
         <div className="flex justify-end border-t border-border pt-4">
           <Button type="button" variant="primary" onClick={onClose} className="px-6">
-            Đã hiểu
+            Đóng
           </Button>
         </div>
       </div>

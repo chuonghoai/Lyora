@@ -182,9 +182,29 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Vi phạm ảnh bìa nhóm",
     searchKeywords: "vi pham anh bia hoi nhom group cover violation flagged",
   },
+  REPORT_RESOLVED: {
+    labelVi: "Báo cáo đã được xử lý",
+    searchKeywords: "bao cao vi pham da duoc xu ly ket qua report resolved",
+  },
+  REPORT_DISMISSED: {
+    labelVi: "Báo cáo đã được xem xét",
+    searchKeywords: "bao cao vi pham khong vi pham bo qua report dismissed",
+  },
+  ACCOUNT_WARNED: {
+    labelVi: "Cảnh cáo vi phạm",
+    searchKeywords: "canh cao tai khoan vi pham tieu chuan cong dong account warned warning",
+  },
+  ACCOUNT_APPEAL_APPROVED: {
+    labelVi: "Khiếu nại tài khoản được chấp nhận",
+    searchKeywords: "khieu nai tai khoan duoc chap nhan mo khoa account appeal approved",
+  },
 };
 
 const USER_RELATED_TYPES = new Set<NotificationKind>([
+  "ACCOUNT_WARNED",
+  "ACCOUNT_APPEAL_APPROVED",
+  "REPORT_RESOLVED",
+  "REPORT_DISMISSED",
   "AVATAR_VIOLATION_FLAGGED",
   "COVER_VIOLATION_FLAGGED",
   "FRIEND_REQUEST",

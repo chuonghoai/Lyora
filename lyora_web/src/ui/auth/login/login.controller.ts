@@ -41,6 +41,11 @@ export function useLoginController() {
   const [lockedAccountNotice, setLockedAccountNotice] = useState<LockedAccountNotice | null>(
     null,
   );
+  // Giữ lại email + mật khẩu vừa nhập để người dùng gửi khiếu nại ngay trong modal khóa tài khoản.
+  const [lockedCredentials, setLockedCredentials] = useState<{
+    email: string;
+    password: string;
+  } | null>(null);
 
   const loginMutation = useLoginMutation({
     onSuccess: (session) => {
@@ -71,6 +76,10 @@ export function useLoginController() {
     onError: (err) => {
       const notice = extractLockedAccountNotice(err);
       if (notice) {
+        setLockedCredentials({
+          email: formData.email.trim(),
+          password: formData.password,
+        });
         setLockedAccountNotice(notice);
       }
     },
@@ -122,6 +131,7 @@ export function useLoginController() {
 
   const handleCloseLockedModal = () => {
     setLockedAccountNotice(null);
+    setLockedCredentials(null);
   };
 
   return {
@@ -131,6 +141,7 @@ export function useLoginController() {
     isLoading: loginMutation.isPending,
     apiError: loginMutation.error as ApiError | null,
     lockedAccountNotice,
+    lockedCredentials,
     handleFieldChange,
     handleTogglePassword,
     handleSubmit,
