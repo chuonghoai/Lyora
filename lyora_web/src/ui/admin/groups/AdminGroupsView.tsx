@@ -17,6 +17,7 @@ import type {
 import { getAdminUserDetailPath } from '@/routes/paths';
 import {
   EyeIcon,
+  FlagIcon,
   GlobeIcon,
   LockIcon,
   RefreshIcon,
@@ -25,7 +26,6 @@ import {
   UnlockIcon,
 } from '../components/AdminIcons';
 import { AdminGroupActionModal } from './AdminGroupActionModal';
-import { AdminGroupDetailModal } from './AdminGroupDetailModal';
 import { useAdminGroupsController } from './admin-groups.controller';
 
 function getJoinPolicyLabel(policy: GroupJoinPolicy): string {
@@ -90,7 +90,11 @@ export const AdminGroupsView: React.FC = () => {
           <p className="mt-1 text-2xl font-bold text-error tabular-nums">
             {stats ? stats.lockedGroups.toLocaleString('vi-VN') : '—'}
           </p>
-          <p className="mt-1 text-[11px] text-muted">Hạn chế tương tác mới</p>
+          <p className="mt-1 text-[11px] text-muted tabular-nums">
+            {stats
+              ? `${stats.flaggedGroups.toLocaleString('vi-VN')} nhóm bị gắn cờ vi phạm`
+              : 'Hạn chế tương tác mới'}
+          </p>
         </div>
 
         <div className="rounded-xl border border-border bg-card p-4">
@@ -152,6 +156,7 @@ export const AdminGroupsView: React.FC = () => {
             <option value="ALL">Mọi trạng thái</option>
             <option value="ACTIVE">Đang hoạt động</option>
             <option value="LOCKED">Đang tạm khóa</option>
+            <option value="VIOLATED">Đang vi phạm</option>
           </select>
 
           <select
@@ -266,17 +271,24 @@ export const AdminGroupsView: React.FC = () => {
                     <tr key={group.id} className="hover:bg-background/40 transition-colors">
                       <td className="py-3 px-4 align-top">
                         <div className="flex items-start gap-3">
-                          {group.avatarUrl ? (
-                            <AppImage
-                              src={group.avatarUrl}
-                              alt={group.name}
-                              className="h-10 w-10 shrink-0 rounded-xl border border-border object-cover"
-                            />
-                          ) : (
-                            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-secondary text-sm font-bold text-primary-active">
-                              {group.name.charAt(0).toUpperCase()}
-                            </span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => controller.handleOpenDetail(group.id)}
+                            aria-label={`Mở chi tiết hội nhóm ${group.name}`}
+                            className="shrink-0 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                          >
+                            {group.avatarUrl ? (
+                              <AppImage
+                                src={group.avatarUrl}
+                                alt={group.name}
+                                className="h-10 w-10 shrink-0 rounded-xl border border-border object-cover"
+                              />
+                            ) : (
+                              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-secondary text-sm font-bold text-primary-active">
+                                {group.name.charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                          </button>
                           <div className="min-w-0 max-w-xs">
                             <button
                               type="button"
@@ -352,15 +364,23 @@ export const AdminGroupsView: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-3 align-top">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            group.isLocked
-                              ? 'bg-error/10 text-error'
-                              : 'bg-success/10 text-success'
-                          }`}
-                        >
-                          {group.isLocked ? 'Tạm khóa' : 'Hoạt động'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              group.isLocked
+                                ? 'bg-error/10 text-error'
+                                : 'bg-success/10 text-success'
+                            }`}
+                          >
+                            {group.isLocked ? 'Tạm khóa' : 'Hoạt động'}
+                          </span>
+                          {group.isViolationFlagged && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-error/35 bg-error/10 px-2 py-0.5 text-[11px] font-semibold text-error">
+                              <FlagIcon className="w-3 h-3" />
+                              <span>Vi phạm</span>
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-4 align-top text-right">
@@ -373,6 +393,20 @@ export const AdminGroupsView: React.FC = () => {
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-background cursor-pointer"
                           >
                             <EyeIcon className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => controller.handleOpenActionModal('flag-group', group)}
+                            title={
+                              group.isViolationFlagged
+                                ? 'Cập nhật vi phạm hội nhóm'
+                                : 'Đánh dấu vi phạm hội nhóm'
+                            }
+                            aria-label={`Đánh dấu vi phạm ${group.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-error hover:bg-error/10 cursor-pointer"
+                          >
+                            <FlagIcon className="w-3.5 h-3.5" />
                           </button>
 
                           {group.isLocked ? (
@@ -448,8 +482,6 @@ export const AdminGroupsView: React.FC = () => {
           </>
         )}
       </section>
-
-      <AdminGroupDetailModal controller={controller} />
 
       <AdminGroupActionModal
         modalState={controller.actionModal}

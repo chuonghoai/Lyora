@@ -19,7 +19,10 @@ import {
   AdminGroupReasonDto,
   AdminUpdateGroupSettingsDto,
 } from './dto/admin-group-moderation.dto';
-import { AdminGroupQueryDto } from './dto/admin-group-query.dto';
+import {
+  AdminGroupPostsQueryDto,
+  AdminGroupQueryDto,
+} from './dto/admin-group-query.dto';
 import { GroupMemberQueryDto } from './dto/group-member-query.dto';
 import { AdminGroupsService } from './services/admin-groups.service';
 
@@ -61,7 +64,7 @@ export class AdminGroupsController {
   async getPosts(
     @CurrentUser() adminUser: AuthenticatedUser,
     @Param('id', VietnameseParseUUIDPipe) id: string,
-    @Query() query: GroupMemberQueryDto,
+    @Query() query: AdminGroupPostsQueryDto,
   ) {
     return this.adminGroupsService.getGroupPosts(adminUser, id, query);
   }
@@ -83,6 +86,60 @@ export class AdminGroupsController {
     @Param('id', VietnameseParseUUIDPipe) id: string,
   ) {
     return this.adminGroupsService.unlockGroup(adminUser, id);
+  }
+
+  @Patch(':id/violation')
+  @ResponseMessage(
+    'Đã đánh dấu vi phạm hội nhóm và gửi thông báo cho ban quản trị nhóm',
+  )
+  async flagGroupViolation(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() dto: AdminGroupReasonDto,
+  ) {
+    return this.adminGroupsService.flagGroupViolation(adminUser, id, dto);
+  }
+
+  @Patch(':id/violation/clear')
+  @ResponseMessage('Đã gỡ đánh dấu vi phạm hội nhóm')
+  async clearGroupViolation(@Param('id', VietnameseParseUUIDPipe) id: string) {
+    return this.adminGroupsService.clearGroupViolation(id);
+  }
+
+  @Patch(':id/avatar-violation')
+  @ResponseMessage(
+    'Đã đánh dấu vi phạm ảnh đại diện nhóm và gửi thông báo cho ban quản trị nhóm',
+  )
+  async flagAvatarViolation(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() dto: AdminGroupReasonDto,
+  ) {
+    return this.adminGroupsService.flagAvatarViolation(adminUser, id, dto);
+  }
+
+  @Patch(':id/avatar-violation/clear')
+  @ResponseMessage('Đã gỡ đánh dấu vi phạm ảnh đại diện nhóm')
+  async clearAvatarViolation(@Param('id', VietnameseParseUUIDPipe) id: string) {
+    return this.adminGroupsService.clearAvatarViolation(id);
+  }
+
+  @Patch(':id/cover-violation')
+  @ResponseMessage(
+    'Đã đánh dấu vi phạm ảnh bìa nhóm và gửi thông báo cho ban quản trị nhóm',
+  )
+  async flagCoverViolation(
+    @CurrentUser() adminUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() dto: AdminGroupReasonDto,
+  ) {
+    return this.adminGroupsService.flagCoverViolation(adminUser, id, dto);
+  }
+
+  @Patch(':id/cover-violation/clear')
+  @ResponseMessage('Đã gỡ đánh dấu vi phạm ảnh bìa nhóm')
+  async clearCoverViolation(@Param('id', VietnameseParseUUIDPipe) id: string) {
+    return this.adminGroupsService.clearCoverViolation(id);
   }
 
   @Patch(':id/settings')

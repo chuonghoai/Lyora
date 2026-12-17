@@ -42,6 +42,11 @@ export interface GroupSummaryResponse {
   postsCount: number;
   isLocked: boolean;
   lockedReason: string | null;
+  isViolationFlagged: boolean;
+  violationReason: string | null;
+  violationFlaggedAt: string | null;
+  avatarViolation: ProfileMediaViolationDto | null;
+  coverViolation: ProfileMediaViolationDto | null;
   creator: GroupUserSummaryResponse;
   myMembership: GroupMembershipSnapshotResponse | null;
   pendingRequestsCount?: number;
@@ -92,6 +97,7 @@ export interface AdminGroupStatisticsResponse {
   totalGroups: number;
   activeGroups: number;
   lockedGroups: number;
+  flaggedGroups: number;
   publicGroups: number;
   privateGroups: number;
   moderationEnabledGroups: number;
@@ -118,6 +124,11 @@ export interface AdminGroupItemResponse {
   lockedReason: string | null;
   lockedAt: string | null;
   lockedBy: GroupUserSummaryResponse | null;
+  isViolationFlagged: boolean;
+  violationReason: string | null;
+  violationFlaggedAt: string | null;
+  avatarViolation: ProfileMediaViolationDto | null;
+  coverViolation: ProfileMediaViolationDto | null;
   creator: GroupUserSummaryResponse;
   createdAt: string;
   updatedAt: string;

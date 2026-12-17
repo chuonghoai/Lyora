@@ -59,6 +59,9 @@ const AdminPostLikesLeaderboardView = lazy(
 const AdminGroupsView = lazy(
   () => import('@/ui/admin/groups/AdminGroupsView'),
 );
+const AdminGroupDetailView = lazy(
+  () => import('@/ui/admin/groups/AdminGroupDetailView'),
+);
 const AdminSupportView = lazy(
   () => import('@/ui/admin/support/AdminSupportView'),
 );
@@ -307,6 +310,14 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <AdminGroupsView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'groups/:groupId',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminGroupDetailView />
               </Suspense>
             ),
           },

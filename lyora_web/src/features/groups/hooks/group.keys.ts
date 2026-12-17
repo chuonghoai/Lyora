@@ -1,4 +1,5 @@
 import type {
+  AdminGroupPostsQueryParams,
   AdminGroupsQueryParams,
   GroupMembersQueryParams,
   GroupMyPostsQueryParams,
@@ -28,6 +29,6 @@ export const groupKeys = {
     [...groupKeys.adminAll(), 'detail', groupId] as const,
   adminMembers: (groupId: string, params: GroupMembersQueryParams = {}) =>
     [...groupKeys.adminDetail(groupId), 'members', params] as const,
-  adminPosts: (groupId: string, params: GroupMembersQueryParams = {}) =>
+  adminPosts: (groupId: string, params: AdminGroupPostsQueryParams = {}) =>
     [...groupKeys.adminDetail(groupId), 'posts', params] as const,
 };

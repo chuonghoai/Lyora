@@ -40,6 +40,11 @@ describe('GroupsService', () => {
     email: 'member@lyora.vn',
     role: UserRole.CLIENT,
   };
+  const systemAdminUser: AuthenticatedUser = {
+    id: '99999999-9999-4999-8999-999999999999',
+    email: 'sysadmin@lyora.vn',
+    role: UserRole.ADMIN,
+  };
 
   const groupId = '33333333-3333-4333-8333-333333333333';
   const requestId = '44444444-4444-4444-8444-444444444444';
@@ -66,6 +71,18 @@ describe('GroupsService', () => {
     postsCount: 0,
     isLocked: false,
     lockedReason: null,
+    isViolationFlagged: false,
+    violationReason: null,
+    violationFlaggedAt: null,
+    violationFlaggedById: null,
+    avatarViolationReason: null,
+    avatarViolationFlaggedAt: null,
+    avatarViolationFlaggedById: null,
+    avatarViolationEvidenceUrl: null,
+    coverViolationReason: null,
+    coverViolationFlaggedAt: null,
+    coverViolationFlaggedById: null,
+    coverViolationEvidenceUrl: null,
     createdAt: new Date('2026-12-01T10:00:00Z'),
     updatedAt: new Date('2026-12-01T10:00:00Z'),
     ...overrides,
@@ -624,5 +641,260 @@ describe('GroupsService', () => {
       'post.groupApprovalStatus = :rejectedStatus',
       { rejectedStatus: GroupPostApprovalStatus.REJECTED },
     );
+  });
+
+  it('allows system ADMIN without membership to manage locked group (update, approveJoinRequest, approvePost, pinPost)', async () => {
+    const lockedGroup = makeGroup({
+      isLocked: true,
+      lockedReason: 'Đang rà soát nội dung',
+      requirePostApproval: true,
+    });
+    groupRepo.findOne = jest.fn().mockResolvedValue(lockedGroup);
+    groupRepo.save = jest.fn((g) => Promise.resolve(g as Group));
+
+    // No membership for system admin
+    memberRepo.findOne = jest
+      .fn()
+      // update -> assertGroupAdmin
+      .mockResolvedValueOnce(null)
+      // approveJoinRequest -> assertGroupAdmin
+      .mockResolvedValueOnce(null)
+      // approveJoinRequest -> find pending request
+      .mockResolvedValueOnce({
+        id: requestId,
+        groupId,
+        userId: memberUser.id,
+        role: GroupMemberRole.MEMBER,
+        status: GroupMemberStatus.PENDING,
+        user: {
+          id: memberUser.id,
+          fullName: 'Thành Viên',
+          avatarUrl: null,
+        } as User,
+      })
+      // approvePost -> assertGroupAdmin
+      .mockResolvedValueOnce(null)
+      // pinPost -> assertGroupAdmin
+      .mockResolvedValueOnce(null);
+
+    const updated = await service.update(systemAdminUser, groupId, {
+      name: 'Tên Nhóm Đã Cập Nhật',
+    });
+    expect(updated.name).toBe('Tên Nhóm Đã Cập Nhật');
+
+    const approvedMember = await service.approveJoinRequest(
+      systemAdminUser,
+      groupId,
+      requestId,
+    );
+    expect(approvedMember.status).toBe(GroupMemberStatus.APPROVED);
+
+    postRepo.findOne = jest
+      .fn()
+      .mockResolvedValueOnce({
+        id: postId,
+        groupId,
+        authorId: memberUser.id,
+        content: 'Bài chờ duyệt',
+        groupApprovalStatus: GroupPostApprovalStatus.PENDING,
+      })
+      .mockResolvedValueOnce({
+        id: postId,
+        groupId,
+        authorId: memberUser.id,
+        content: 'Bài chờ duyệt',
+        groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+      })
+      .mockResolvedValueOnce({
+        id: postId,
+        groupId,
+        authorId: memberUser.id,
+        content: 'Bài đã duyệt',
+        groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+        groupPinnedAt: null,
+      });
+
+    const approvedPost = await service.approvePost(
+      systemAdminUser,
+      groupId,
+      postId,
+    );
+    expect(approvedPost.id).toBe(postId);
+
+    postRepo.count = jest.fn().mockResolvedValue(0);
+    const savePinnedPost = jest.fn((p: Post) => Promise.resolve(p));
+    postRepo.save = savePinnedPost;
+    const pinnedPost = await service.pinPost(systemAdminUser, groupId, postId);
+    expect(pinnedPost.id).toBe(postId);
+    expect(savePinnedPost).toHaveBeenCalledTimes(1);
+    expect(savePinnedPost.mock.calls[0][0].groupPinnedAt).toBeInstanceOf(Date);
+  });
+
+  it('allows system ADMIN without membership to remove group ADMIN and transfer OWNER even when locked', async () => {
+    const lockedGroup = makeGroup({ isLocked: true });
+    const groupAdminId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const currentOwnerMembership = {
+      id: 'owner-mem-id',
+      groupId,
+      userId: ownerUser.id,
+      role: GroupMemberRole.OWNER,
+      status: GroupMemberStatus.APPROVED,
+      user: { id: ownerUser.id, fullName: 'Chủ Nhóm', avatarUrl: null } as User,
+    } as GroupMember;
+    const targetAdminMembership = {
+      id: 'admin-mem-id',
+      groupId,
+      userId: groupAdminId,
+      role: GroupMemberRole.ADMIN,
+      status: GroupMemberStatus.APPROVED,
+      joinedAt: new Date('2026-12-01T10:00:00Z'),
+      user: {
+        id: groupAdminId,
+        fullName: 'Quản Trị Viên Nhóm',
+        avatarUrl: null,
+      } as User,
+    } as GroupMember;
+
+    groupRepo.findOne = jest.fn().mockResolvedValue(lockedGroup);
+    const updateExecute = jest.fn().mockResolvedValue(undefined);
+    groupRepo.createQueryBuilder = jest.fn().mockReturnValue({
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      execute: updateExecute,
+    });
+
+    // removeMember on group ADMIN succeeds for system ADMIN
+    memberRepo.findOne = jest
+      .fn()
+      .mockResolvedValueOnce(null) // actorMembership in assertGroupAdmin
+      .mockResolvedValueOnce(targetAdminMembership);
+
+    await service.removeMember(systemAdminUser, groupId, groupAdminId);
+    expect(memberRepo.softDelete).toHaveBeenCalledWith('admin-mem-id');
+    expect(updateExecute).toHaveBeenCalled();
+
+    // removeMember on OWNER still rejected
+    memberRepo.findOne = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(currentOwnerMembership);
+    await expect(
+      service.removeMember(systemAdminUser, groupId, ownerUser.id),
+    ).rejects.toThrow(ForbiddenException);
+
+    // updateMemberRole transferring OWNER without membership demotes current OWNER
+    memberRepo.findOne = jest
+      .fn()
+      .mockResolvedValueOnce(null) // actorMembership
+      .mockResolvedValueOnce(targetAdminMembership) // targetMembership
+      .mockResolvedValueOnce(currentOwnerMembership); // currentOwner inside transaction
+
+    const transferred = await service.updateMemberRole(
+      systemAdminUser,
+      groupId,
+      groupAdminId,
+      { role: GroupMemberRole.OWNER },
+    );
+    expect(transferred.role).toBe(GroupMemberRole.OWNER);
+    expect(currentOwnerMembership.role).toBe(GroupMemberRole.ADMIN);
+    expect(memberRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'owner-mem-id',
+        role: GroupMemberRole.ADMIN,
+      }),
+    );
+
+    // No-op when target is already OWNER
+    memberRepo.save = jest.fn();
+    memberRepo.findOne = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        ...targetAdminMembership,
+        role: GroupMemberRole.OWNER,
+      });
+    const noopResult = await service.updateMemberRole(
+      systemAdminUser,
+      groupId,
+      groupAdminId,
+      { role: GroupMemberRole.OWNER },
+    );
+    expect(noopResult.role).toBe(GroupMemberRole.OWNER);
+    expect(memberRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects regular non-member CLIENT on management operations', async () => {
+    const grp = makeGroup();
+    groupRepo.findOne = jest.fn().mockResolvedValue(grp);
+    memberRepo.findOne = jest.fn().mockResolvedValue(null);
+
+    await expect(
+      service.update(memberUser, groupId, { name: 'Đổi tên trái phép' }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.approveJoinRequest(memberUser, groupId, requestId),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.approvePost(memberUser, groupId, postId),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(service.pinPost(memberUser, groupId, postId)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      service.removeMember(memberUser, groupId, ownerUser.id),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.updateMemberRole(memberUser, groupId, ownerUser.id, {
+        role: GroupMemberRole.ADMIN,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('auto-clears avatarViolation and coverViolation when media URL changes on update', async () => {
+    const oldAvatar = 'https://res.cloudinary.com/demo/image/upload/old-av.jpg';
+    const newAvatar = 'https://res.cloudinary.com/demo/image/upload/new-av.jpg';
+    const oldCover = 'https://res.cloudinary.com/demo/image/upload/old-cv.jpg';
+    const flaggedAt = new Date('2026-12-10T00:00:00Z');
+
+    const grp = makeGroup({
+      avatarUrl: oldAvatar,
+      coverUrl: oldCover,
+      avatarViolationReason: 'Ảnh đại diện vi phạm',
+      avatarViolationFlaggedAt: flaggedAt,
+      avatarViolationFlaggedById: systemAdminUser.id,
+      avatarViolationEvidenceUrl: oldAvatar,
+      coverViolationReason: 'Ảnh bìa vi phạm',
+      coverViolationFlaggedAt: flaggedAt,
+      coverViolationFlaggedById: systemAdminUser.id,
+      coverViolationEvidenceUrl: oldCover,
+    });
+
+    groupRepo.findOne = jest.fn().mockResolvedValue(grp);
+    groupRepo.save = jest.fn((g) => Promise.resolve(g as Group));
+    memberRepo.findOne = jest.fn().mockResolvedValue({
+      id: requestId,
+      groupId,
+      userId: ownerUser.id,
+      role: GroupMemberRole.OWNER,
+      status: GroupMemberStatus.APPROVED,
+    });
+
+    // Updating with same avatarUrl keeps avatarViolation, changing coverUrl to null clears coverViolation
+    const res1 = await service.update(ownerUser, groupId, {
+      avatarUrl: oldAvatar,
+      coverUrl: null,
+    });
+    expect(res1.avatarViolation).not.toBeNull();
+    expect(res1.coverViolation).toBeNull();
+    expect(grp.coverViolationEvidenceUrl).toBeNull();
+
+    // Changing avatarUrl to new URL clears avatarViolation
+    const res2 = await service.update(ownerUser, groupId, {
+      avatarUrl: newAvatar,
+    });
+    expect(res2.avatarViolation).toBeNull();
+    expect(grp.avatarViolationReason).toBeNull();
+    expect(grp.avatarViolationEvidenceUrl).toBeNull();
   });
 });

@@ -115,6 +115,12 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
     'hoi nhom duoc mo khoa hoat dong tro lai group unlocked',
   [NotificationType.GROUP_REMOVED]:
     'hoi nhom da bi giai tan xoa go group removed',
+  [NotificationType.GROUP_VIOLATION_FLAGGED]:
+    'hoi nhom vi pham bao cao kiem duyet group violation flagged reported moderation',
+  [NotificationType.GROUP_AVATAR_VIOLATION_FLAGGED]:
+    'anh dai dien hoi nhom avatar vi pham kiem duyet group avatar violation flagged moderation',
+  [NotificationType.GROUP_COVER_VIOLATION_FLAGGED]:
+    'anh bia hoi nhom cover vi pham kiem duyet group cover violation flagged moderation',
 };
 
 function normalizeSearchText(input: string): string {
@@ -194,7 +200,10 @@ export interface CreateGroupNoticeParams {
     | NotificationType.GROUP_MEMBER_REMOVED
     | NotificationType.GROUP_LOCKED
     | NotificationType.GROUP_UNLOCKED
-    | NotificationType.GROUP_REMOVED;
+    | NotificationType.GROUP_REMOVED
+    | NotificationType.GROUP_VIOLATION_FLAGGED
+    | NotificationType.GROUP_AVATAR_VIOLATION_FLAGGED
+    | NotificationType.GROUP_COVER_VIOLATION_FLAGGED;
   title: string;
   description: string;
   targetPath?: string | null;

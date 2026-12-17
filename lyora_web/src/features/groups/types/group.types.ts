@@ -6,7 +6,8 @@ export type GroupJoinPolicy = 'OPEN' | 'APPROVAL_REQUIRED' | 'QUESTIONS_REQUIRED
 export type GroupMemberRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 export type GroupMemberStatus = 'PENDING' | 'APPROVED' | 'INVITED';
 export type GroupListScope = 'discover' | 'joined' | 'managed' | 'invited';
-export type AdminGroupStatusFilter = 'ALL' | 'ACTIVE' | 'LOCKED';
+export type AdminGroupStatusFilter = 'ALL' | 'ACTIVE' | 'LOCKED' | 'VIOLATED';
+export type AdminGroupPostFilter = 'ALL' | 'ACTIVE' | 'HIDDEN' | 'VIOLATED' | 'PINNED';
 
 export interface GroupJoinQuestion {
   id: string;
@@ -55,6 +56,11 @@ export interface GroupSummary {
   postsCount: number;
   isLocked: boolean;
   lockedReason: string | null;
+  isViolationFlagged: boolean;
+  violationReason: string | null;
+  violationFlaggedAt: string | null;
+  avatarViolation: MediaViolationInfo | null;
+  coverViolation: MediaViolationInfo | null;
   creator: GroupUserSummary;
   myMembership: GroupMembershipSnapshot | null;
   pendingRequestsCount?: number;
@@ -169,6 +175,7 @@ export interface AdminGroupStatistics {
   totalGroups: number;
   activeGroups: number;
   lockedGroups: number;
+  flaggedGroups: number;
   publicGroups: number;
   privateGroups: number;
   moderationEnabledGroups: number;
@@ -195,6 +202,11 @@ export interface AdminGroupItem {
   lockedReason: string | null;
   lockedAt: string | null;
   lockedBy: GroupUserSummary | null;
+  isViolationFlagged: boolean;
+  violationReason: string | null;
+  violationFlaggedAt: string | null;
+  avatarViolation: MediaViolationInfo | null;
+  coverViolation: MediaViolationInfo | null;
   creator: GroupUserSummary;
   createdAt: string;
   updatedAt: string;
@@ -218,6 +230,13 @@ export interface AdminGroupsQueryParams {
   joinPolicy?: GroupJoinPolicy;
   status?: AdminGroupStatusFilter;
   requirePostApproval?: 'true' | 'false';
+}
+
+export interface AdminGroupPostsQueryParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  filter?: AdminGroupPostFilter;
 }
 
 export interface AdminUpdateGroupSettingsPayload {

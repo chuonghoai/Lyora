@@ -3,6 +3,7 @@ import type { Post } from '@/features/posts';
 import type {
   AdminGroupDetail,
   AdminGroupItem,
+  AdminGroupPostsQueryParams,
   AdminGroupStatistics,
   AdminGroupsQueryParams,
   AdminUpdateGroupSettingsPayload,
@@ -97,10 +98,29 @@ export interface IGroupRepository {
   ): Promise<ApiResponse<GroupMemberItem[]>>;
   getAdminGroupPosts(
     groupId: string,
-    params: GroupMembersQueryParams,
+    params: AdminGroupPostsQueryParams,
   ): Promise<ApiResponse<Post[]>>;
   lockAdminGroup(groupId: string, reason: string): Promise<ApiResponse<AdminGroupDetail>>;
   unlockAdminGroup(groupId: string): Promise<ApiResponse<AdminGroupDetail>>;
+  flagAdminGroupViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<ApiResponse<AdminGroupDetail>>;
+  clearAdminGroupViolation(groupId: string): Promise<ApiResponse<AdminGroupDetail>>;
+  flagAdminGroupAvatarViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<ApiResponse<AdminGroupDetail>>;
+  clearAdminGroupAvatarViolation(
+    groupId: string,
+  ): Promise<ApiResponse<AdminGroupDetail>>;
+  flagAdminGroupCoverViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<ApiResponse<AdminGroupDetail>>;
+  clearAdminGroupCoverViolation(
+    groupId: string,
+  ): Promise<ApiResponse<AdminGroupDetail>>;
   updateAdminGroupSettings(
     groupId: string,
     payload: AdminUpdateGroupSettingsPayload,
@@ -398,7 +418,7 @@ export class GroupRepository implements IGroupRepository {
 
   async getAdminGroupPosts(
     groupId: string,
-    params: GroupMembersQueryParams,
+    params: AdminGroupPostsQueryParams,
   ): Promise<ApiResponse<Post[]>> {
     return apiClient.get<ApiResponse<Post[]>, ApiResponse<Post[]>>(
       `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_GROUPS}/${encodeURIComponent(groupId)}/posts`,
@@ -419,6 +439,60 @@ export class GroupRepository implements IGroupRepository {
   async unlockAdminGroup(groupId: string): Promise<ApiResponse<AdminGroupDetail>> {
     return apiClient.patch<ApiResponse<AdminGroupDetail>, ApiResponse<AdminGroupDetail>>(
       `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_GROUPS}/${encodeURIComponent(groupId)}/unlock`,
+    );
+  }
+
+  async flagAdminGroupViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<ApiResponse<AdminGroupDetail>> {
+    return apiClient.patch<ApiResponse<AdminGroupDetail>, ApiResponse<AdminGroupDetail>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_GROUPS}/${encodeURIComponent(groupId)}/violation`,
+      { reason },
+    );
+  }
+
+  async clearAdminGroupViolation(
+    groupId: string,
+  ): Promise<ApiResponse<AdminGroupDetail>> {
+    return apiClient.patch<ApiResponse<AdminGroupDetail>, ApiResponse<AdminGroupDetail>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_GROUPS}/${encodeURIComponent(groupId)}/violation/clear`,
+    );
+  }
+
+  async flagAdminGroupAvatarViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<ApiResponse<AdminGroupDetail>> {
+    return apiClient.patch<ApiResponse<AdminGroupDetail>, ApiResponse<AdminGroupDetail>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_GROUPS}/${encodeURIComponent(groupId)}/avatar-violation`,
+      { reason },
+    );
+  }
+
+  async clearAdminGroupAvatarViolation(
+    groupId: string,
+  ): Promise<ApiResponse<AdminGroupDetail>> {
+    return apiClient.patch<ApiResponse<AdminGroupDetail>, ApiResponse<AdminGroupDetail>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_GROUPS}/${encodeURIComponent(groupId)}/avatar-violation/clear`,
+    );
+  }
+
+  async flagAdminGroupCoverViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<ApiResponse<AdminGroupDetail>> {
+    return apiClient.patch<ApiResponse<AdminGroupDetail>, ApiResponse<AdminGroupDetail>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_GROUPS}/${encodeURIComponent(groupId)}/cover-violation`,
+      { reason },
+    );
+  }
+
+  async clearAdminGroupCoverViolation(
+    groupId: string,
+  ): Promise<ApiResponse<AdminGroupDetail>> {
+    return apiClient.patch<ApiResponse<AdminGroupDetail>, ApiResponse<AdminGroupDetail>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_GROUPS}/${encodeURIComponent(groupId)}/cover-violation/clear`,
     );
   }
 

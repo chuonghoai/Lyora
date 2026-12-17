@@ -1,25 +1,22 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { isApiError, toast, useDebounce } from '@/core';
 import {
-  useAdminGroupDetailQuery,
-  useAdminGroupMembersQuery,
-  useAdminGroupPostsQuery,
   useAdminGroupStatisticsQuery,
   useAdminGroupsQuery,
+  useFlagAdminGroupViolationMutation,
   useLockAdminGroupMutation,
   useRemoveAdminGroupMutation,
   useUnlockAdminGroupMutation,
-  useUpdateAdminGroupSettingsMutation,
   type AdminGroupItem,
   type AdminGroupStatusFilter,
-  type AdminUpdateGroupSettingsPayload,
   type GroupJoinPolicy,
   type GroupPrivacy,
 } from '@/features/groups';
-import { useRemoveAdminPostMutation } from '@/features/posts';
+import { getAdminGroupDetailPath } from '@/routes/paths';
+import type { AdminGroupActionMode } from './AdminGroupActionModal';
 
-export type AdminGroupDetailTab = 'overview' | 'members' | 'posts';
-export type AdminGroupActionMode = 'lock' | 'remove';
+export type { AdminGroupActionMode };
 
 function getErrorMessage(error: unknown): string {
   return isApiError(error)
@@ -30,6 +27,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function useAdminGroupsController() {
+  const navigate = useNavigate();
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebounce(searchInput, 300);
@@ -41,11 +39,6 @@ export function useAdminGroupsController() {
   const [moderationFilter, setModerationFilter] = useState<'ALL' | 'true' | 'false'>(
     'ALL',
   );
-
-  const [detailGroupId, setDetailGroupId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<AdminGroupDetailTab>('overview');
-  const [detailMembersPage, setDetailMembersPage] = useState(1);
-  const [detailPostsPage, setDetailPostsPage] = useState(1);
 
   const [actionModal, setActionModal] = useState<{
     mode: AdminGroupActionMode;
@@ -64,23 +57,10 @@ export function useAdminGroupsController() {
     requirePostApproval: moderationFilter === 'ALL' ? undefined : moderationFilter,
   });
 
-  const detailQuery = useAdminGroupDetailQuery(detailGroupId);
-  const detailMembersQuery = useAdminGroupMembersQuery(
-    detailGroupId,
-    { page: detailMembersPage, limit: 10 },
-    { enabled: Boolean(detailGroupId) && detailTab === 'members' },
-  );
-  const detailPostsQuery = useAdminGroupPostsQuery(
-    detailGroupId,
-    { page: detailPostsPage, limit: 8 },
-    { enabled: Boolean(detailGroupId) && detailTab === 'posts' },
-  );
-
   const lockMutation = useLockAdminGroupMutation();
   const unlockMutation = useUnlockAdminGroupMutation();
-  const updateSettingsMutation = useUpdateAdminGroupSettingsMutation();
   const removeMutation = useRemoveAdminGroupMutation();
-  const removePostMutation = useRemoveAdminPostMutation();
+  const flagViolationMutation = useFlagAdminGroupViolationMutation();
 
   const hasActiveFilters =
     searchInput.trim().length > 0 ||
@@ -101,20 +81,10 @@ export function useAdminGroupsController() {
   const handleRefresh = () => {
     void statsQuery.refetch();
     void listQuery.refetch();
-    if (detailGroupId) {
-      void detailQuery.refetch();
-    }
   };
 
   const handleOpenDetail = (groupId: string) => {
-    setDetailGroupId(groupId);
-    setDetailTab('overview');
-    setDetailMembersPage(1);
-    setDetailPostsPage(1);
-  };
-
-  const handleCloseDetail = () => {
-    setDetailGroupId(null);
+    navigate(getAdminGroupDetailPath(groupId));
   };
 
   const handleOpenActionModal = (mode: AdminGroupActionMode, group: AdminGroupItem) => {
@@ -134,15 +104,18 @@ export function useAdminGroupsController() {
           reason,
         });
         toast.success(`Đã tạm khóa hội nhóm "${actionModal.group.name}".`);
+      } else if (actionModal.mode === 'flag-group') {
+        await flagViolationMutation.mutateAsync({
+          groupId: actionModal.group.id,
+          reason,
+        });
+        toast.success(`Đã đánh dấu vi phạm hội nhóm "${actionModal.group.name}".`);
       } else {
         await removeMutation.mutateAsync({
           groupId: actionModal.group.id,
           reason,
         });
         toast.success(`Đã giải tán hội nhóm "${actionModal.group.name}".`);
-        if (detailGroupId === actionModal.group.id) {
-          setDetailGroupId(null);
-        }
       }
       setActionModal(null);
     } catch (error) {
@@ -156,33 +129,6 @@ export function useAdminGroupsController() {
       await unlockMutation.mutateAsync(unlockTarget.id);
       toast.success(`Đã mở khóa hội nhóm "${unlockTarget.name}".`);
       setUnlockTarget(null);
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    }
-  };
-
-  const handleUpdateGroupSettings = async (
-    groupId: string,
-    payload: AdminUpdateGroupSettingsPayload,
-  ) => {
-    try {
-      await updateSettingsMutation.mutateAsync({ groupId, payload });
-      toast.success('Đã cập nhật cấu hình hội nhóm.');
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    }
-  };
-
-  const handleRemoveGroupPost = async (postId: string) => {
-    try {
-      await removePostMutation.mutateAsync({
-        postId,
-        reason: 'Gỡ bỏ bởi quản trị viên hệ thống khi rà soát hội nhóm',
-      });
-      toast.success('Đã gỡ bài viết khỏi hội nhóm.');
-      void detailPostsQuery.refetch();
-      void detailQuery.refetch();
-      void statsQuery.refetch();
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
@@ -212,25 +158,13 @@ export function useAdminGroupsController() {
     isFetchingList: listQuery.isFetching,
     isListError: listQuery.isError,
 
-    detailGroupId,
-    detailTab,
-    detailGroup: detailQuery.data ?? null,
-    isLoadingDetail: detailQuery.isLoading,
-    detailMembersPage,
-    detailMembers: detailMembersQuery.data?.items ?? [],
-    detailMembersMeta: detailMembersQuery.data?.meta,
-    isLoadingDetailMembers: detailMembersQuery.isLoading,
-    detailPostsPage,
-    detailPosts: detailPostsQuery.data?.items ?? [],
-    detailPostsMeta: detailPostsQuery.data?.meta,
-    isLoadingDetailPosts: detailPostsQuery.isLoading,
-
     actionModal,
     unlockTarget,
-    isSubmittingAction: lockMutation.isPending || removeMutation.isPending,
+    isSubmittingAction:
+      lockMutation.isPending ||
+      removeMutation.isPending ||
+      flagViolationMutation.isPending,
     isUnlocking: unlockMutation.isPending,
-    isUpdatingSettings: updateSettingsMutation.isPending,
-    isRemovingPost: removePostMutation.isPending,
 
     handleSearchChange: (value: string) => {
       setSearchInput(value);
@@ -256,18 +190,12 @@ export function useAdminGroupsController() {
     handleResetFilters,
     handleRefresh,
     handleOpenDetail,
-    handleCloseDetail,
-    handleChangeDetailTab: setDetailTab,
-    handleChangeDetailMembersPage: setDetailMembersPage,
-    handleChangeDetailPostsPage: setDetailPostsPage,
     handleOpenActionModal,
     handleCloseActionModal,
     handleConfirmActionModal,
     handleOpenUnlockConfirm: setUnlockTarget,
     handleCloseUnlockConfirm: () => setUnlockTarget(null),
     handleConfirmUnlock,
-    handleUpdateGroupSettings,
-    handleRemoveGroupPost,
   };
 }
 

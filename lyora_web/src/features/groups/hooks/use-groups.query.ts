@@ -151,6 +151,7 @@ export function useUpdateGroupMutation() {
     onSuccess: (updated) => {
       queryClient.setQueryData(groupKeys.detail(updated.id), updated);
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
     },
   });
@@ -164,6 +165,7 @@ export function useDeleteGroupMutation() {
     onSuccess: (_data, groupId) => {
       queryClient.removeQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
     },
   });
@@ -222,6 +224,7 @@ export function useApproveGroupJoinRequestMutation() {
     onSuccess: (_data, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
     },
   });
 }
@@ -242,6 +245,7 @@ export function useRejectGroupJoinRequestMutation() {
     onSuccess: (_data, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
     },
   });
 }
@@ -254,6 +258,7 @@ export function useApproveAllGroupJoinRequestsMutation() {
     onSuccess: (_data, groupId) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
     },
   });
 }
@@ -267,6 +272,7 @@ export function useRejectAllGroupJoinRequestsMutation() {
     onSuccess: (_data, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
     },
   });
 }
@@ -286,6 +292,7 @@ export function useUpdateGroupMemberRoleMutation() {
     }) => groupService.updateMemberRole(groupId, userId, role),
     onSuccess: (_data, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
     },
   });
@@ -300,6 +307,7 @@ export function useRemoveCommunityGroupMemberMutation() {
     onSuccess: (_data, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
     },
   });
 }
@@ -344,6 +352,7 @@ export function useApproveGroupPostMutation() {
     onSuccess: (_data, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.details() });
     },
@@ -366,6 +375,7 @@ export function useRejectGroupPostMutation() {
     onSuccess: (_data, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.details() });
     },
@@ -380,6 +390,7 @@ export function useApproveAllGroupPostsMutation() {
     onSuccess: (_data, groupId) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.details() });
     },
@@ -395,6 +406,7 @@ export function useRejectAllGroupPostsMutation() {
     onSuccess: (_data, { groupId }) => {
       void queryClient.invalidateQueries({ queryKey: groupKeys.detail(groupId) });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.details() });
     },
@@ -418,6 +430,7 @@ export function usePinGroupPostMutation() {
         ? groupService.unpinPost(groupId, postId)
         : groupService.pinPost(groupId, postId),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
     },
   });

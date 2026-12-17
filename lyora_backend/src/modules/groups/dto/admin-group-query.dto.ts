@@ -12,14 +12,22 @@ export class AdminGroupQueryDto extends PaginationQueryDto {
   joinPolicy?: GroupJoinPolicy;
 
   @IsOptional()
-  @IsIn(['ALL', 'ACTIVE', 'LOCKED'], {
+  @IsIn(['ALL', 'ACTIVE', 'LOCKED', 'VIOLATED'], {
     message: 'Trạng thái hội nhóm không hợp lệ',
   })
-  status?: 'ALL' | 'ACTIVE' | 'LOCKED';
+  status?: 'ALL' | 'ACTIVE' | 'LOCKED' | 'VIOLATED';
 
   @IsOptional()
   @IsIn(['true', 'false'], {
     message: 'Bộ lọc kiểm duyệt bài viết không hợp lệ',
   })
   requirePostApproval?: 'true' | 'false';
+}
+
+export class AdminGroupPostsQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsIn(['ALL', 'ACTIVE', 'HIDDEN', 'VIOLATED', 'PINNED'], {
+    message: 'Bộ lọc bài viết trong hội nhóm không hợp lệ',
+  })
+  filter?: 'ALL' | 'ACTIVE' | 'HIDDEN' | 'VIOLATED' | 'PINNED';
 }

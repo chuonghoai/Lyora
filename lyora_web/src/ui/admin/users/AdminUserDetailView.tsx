@@ -986,7 +986,7 @@ export const AdminUserDetailView: React.FC = () => {
                     void ctrl.handleClearAvatarViolation();
                   } else if (target.kind === 'COVER') {
                     void ctrl.handleClearCoverViolation();
-                  } else if (target.postId) {
+                  } else if (target.kind === 'POST' && target.postId) {
                     void ctrl.handleUnflagPostViolation(target.postId);
                   }
                 },

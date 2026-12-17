@@ -573,7 +573,7 @@ export const ADMIN_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
     ],
     sourceFiles: [
       'lyora_web/src/ui/admin/groups/AdminGroupsView.tsx',
-      'lyora_web/src/ui/admin/groups/AdminGroupDetailModal.tsx',
+      'lyora_web/src/ui/admin/groups/AdminGroupDetailView.tsx',
       'lyora_web/src/ui/admin/groups/AdminGroupActionModal.tsx',
       'lyora_backend/src/modules/groups/admin-groups.controller.ts',
       'lyora_backend/src/modules/groups/services/admin-groups.service.ts',

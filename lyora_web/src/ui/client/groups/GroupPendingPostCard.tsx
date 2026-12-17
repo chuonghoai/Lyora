@@ -8,6 +8,7 @@ import { PostAudioPlayer, PostAvatarChip, PostMediaGallery } from '../home/PostC
 export interface GroupPendingPostCardProps {
   post: Post;
   isBusy?: boolean;
+  richTextMode?: 'client' | 'admin';
   onApprove: (postId: string) => void;
   onOpenRejectModal: (post: Post) => void;
   onOpenUserProfile: (userId: string) => void;
@@ -17,6 +18,7 @@ export interface GroupPendingPostCardProps {
 export const GroupPendingPostCard: React.FC<GroupPendingPostCardProps> = ({
   post,
   isBusy = false,
+  richTextMode = 'client',
   onApprove,
   onOpenRejectModal,
   onOpenUserProfile,
@@ -65,7 +67,11 @@ export const GroupPendingPostCard: React.FC<GroupPendingPostCardProps> = ({
       {post.content && (
         <div className="rounded-xl border border-border bg-background/50 p-3.5">
           <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">
-            <SocialRichText content={post.content} mentions={post.mentions} />
+            <SocialRichText
+              content={post.content}
+              mentions={post.mentions}
+              mode={richTextMode}
+            />
           </p>
         </div>
       )}

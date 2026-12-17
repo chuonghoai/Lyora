@@ -10,7 +10,18 @@ import {
 import { GlobeIcon, ImageIcon, LockIcon, PlusIcon, TrashIcon } from '../home/ClientIcons';
 
 export interface GroupSettingsPanelProps {
-  group: GroupDetail;
+  group: Pick<
+    GroupDetail,
+    | 'name'
+    | 'description'
+    | 'avatarUrl'
+    | 'coverUrl'
+    | 'privacy'
+    | 'joinPolicy'
+    | 'requirePostApproval'
+    | 'joinQuestions'
+    | 'rules'
+  >;
   isOwner: boolean;
   isSaving: boolean;
   onSave: (payload: UpdateGroupPayload) => Promise<void>;
