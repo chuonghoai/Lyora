@@ -170,6 +170,18 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Hội nhóm đã giải tán",
     searchKeywords: "hoi nhom da giai tan xoa group removed",
   },
+  GROUP_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm hội nhóm",
+    searchKeywords: "vi pham hoi nhom canh bao group violation flagged",
+  },
+  GROUP_AVATAR_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm ảnh đại diện nhóm",
+    searchKeywords: "vi pham anh dai dien hoi nhom group avatar violation flagged",
+  },
+  GROUP_COVER_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm ảnh bìa nhóm",
+    searchKeywords: "vi pham anh bia hoi nhom group cover violation flagged",
+  },
 };
 
 const USER_RELATED_TYPES = new Set<NotificationKind>([
@@ -319,6 +331,22 @@ export function resolveAdminNotificationRoute(
       };
     }
 
+    if (/^\/admin\/groups\/[^/]+$/.test(pathname)) {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Chi tiết hội nhóm",
+      };
+    }
+
+    if (pathname === "/admin/groups") {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Quản lý hội nhóm",
+      };
+    }
+
     if (pathname === "/admin/messages") {
       return {
         targetPath: rawPath,
@@ -428,6 +456,17 @@ export function resolveAdminNotificationRoute(
     pathname === "/groups" ||
     pathname.startsWith("/groups/")
   ) {
+    const groupMatch = pathname.match(/^\/groups\/([^/]+)$/);
+    if (groupMatch) {
+      const groupId = safeDecodePathSegment(groupMatch[1]).trim();
+      if (groupId) {
+        return {
+          targetPath: `/admin/groups/${encodeURIComponent(groupId)}`,
+          isSystemFixed: false,
+          destinationLabel: "Chi tiết hội nhóm",
+        };
+      }
+    }
     return {
       targetPath: "/admin/groups",
       isSystemFixed: false,

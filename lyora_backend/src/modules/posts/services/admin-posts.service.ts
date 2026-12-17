@@ -1305,6 +1305,26 @@ export class AdminPostsService {
   ): Promise<void> {
     const post = await this.getPostOrThrow(id);
     await this.postRepository.softDelete(post.id);
+    if (
+      post.groupId &&
+      post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED
+    ) {
+      if (this.groupRepository) {
+        await this.groupRepository
+          .createQueryBuilder()
+          .update(Group)
+          .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
+          .where('id = :groupId', { groupId: post.groupId })
+          .execute();
+      } else if (typeof this.dataSource?.createQueryBuilder === 'function') {
+        await this.dataSource
+          .createQueryBuilder()
+          .update(Group)
+          .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
+          .where('id = :groupId', { groupId: post.groupId })
+          .execute();
+      }
+    }
     if (this.hashtagsService) {
       await this.hashtagsService.invalidateTrendingCache();
     }

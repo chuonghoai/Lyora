@@ -12,6 +12,13 @@ import {
 } from '@/core';
 import { getClientProfilePath, ROUTES } from '@/routes/paths';
 import {
+  AvatarViolationButton,
+  CoverViolationButton,
+  ExclamationAlertIcon,
+  ViolationDetailModal,
+  type ViolationModalTarget,
+} from '@/ui/shared/ViolationIndicators';
+import {
   ClockIcon,
   GlobeIcon,
   GroupsCommunityIcon,
@@ -42,6 +49,8 @@ import { useGroupDetailController } from './group-detail.controller';
 
 export default function GroupDetailView(): React.ReactElement {
   const controller = useGroupDetailController();
+  const [violationModalTarget, setViolationModalTarget] =
+    React.useState<ViolationModalTarget | null>(null);
 
   if (controller.isLoadingGroup) {
     return (
@@ -78,7 +87,11 @@ export default function GroupDetailView(): React.ReactElement {
     <div className="w-full space-y-4">
       {/* Header Nhóm */}
       <section className="mx-auto w-[92%] overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-        <div className="relative h-56 sm:h-72 md:h-80 lg:h-[360px] w-full bg-secondary/45">
+        <div
+          className={`relative h-56 sm:h-72 md:h-80 lg:h-[360px] w-full bg-secondary/45 ${
+            group.coverViolation ? 'ring-2 ring-inset ring-error' : ''
+          }`}
+        >
           {group.coverUrl ? (
             <AppImage
               src={group.coverUrl}
@@ -88,23 +101,60 @@ export default function GroupDetailView(): React.ReactElement {
           ) : (
             <div className="h-full w-full bg-secondary/50" />
           )}
+
+          {group.coverViolation && (
+            <CoverViolationButton
+              onClick={() =>
+                setViolationModalTarget({
+                  kind: 'COVER',
+                  subjectName: group.name,
+                  reason: group.coverViolation!.reason,
+                  flaggedAt: group.coverViolation!.flaggedAt,
+                  evidenceUrl: group.coverViolation!.evidenceUrl ?? group.coverUrl ?? null,
+                })
+              }
+              className="absolute right-4 top-4 z-20"
+            />
+          )}
         </div>
 
         <div className="px-4 sm:px-6 pb-4 sm:pb-6 pt-0">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 -mt-14 sm:-mt-20 lg:-mt-24">
             <div className="flex flex-col sm:flex-row sm:items-end gap-4 min-w-0">
               <div className="flex flex-col items-start gap-2.5 shrink-0">
-                <div className="relative z-10 h-28 w-28 sm:h-36 sm:w-36 lg:h-40 lg:w-40 overflow-hidden rounded-2xl border-4 border-card bg-secondary shadow-sm flex items-center justify-center">
-                  {group.avatarUrl ? (
-                    <AppImage
-                      src={group.avatarUrl}
-                      alt={group.name}
-                      className="h-full w-full rounded-none object-cover"
+                <div className="relative z-10">
+                  <div
+                    className={`h-28 w-28 sm:h-36 sm:w-36 lg:h-40 lg:w-40 overflow-hidden rounded-2xl border-4 border-card bg-secondary shadow-sm flex items-center justify-center ${
+                      group.avatarViolation ? 'ring-[3px] ring-error' : ''
+                    }`}
+                  >
+                    {group.avatarUrl ? (
+                      <AppImage
+                        src={group.avatarUrl}
+                        alt={group.name}
+                        className="h-full w-full rounded-none object-cover"
+                      />
+                    ) : (
+                      <span className="text-4xl sm:text-5xl font-bold text-primary-active">
+                        {group.name.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+
+                  {group.avatarViolation && (
+                    <AvatarViolationButton
+                      size="lg"
+                      onClick={() =>
+                        setViolationModalTarget({
+                          kind: 'AVATAR',
+                          subjectName: group.name,
+                          reason: group.avatarViolation!.reason,
+                          flaggedAt: group.avatarViolation!.flaggedAt,
+                          evidenceUrl:
+                            group.avatarViolation!.evidenceUrl ?? group.avatarUrl ?? null,
+                        })
+                      }
                     />
-                  ) : (
-                    <span className="text-4xl sm:text-5xl font-bold text-primary-active">
-                      {group.name.charAt(0).toUpperCase()}
-                    </span>
                   )}
                 </div>
 
@@ -256,6 +306,36 @@ export default function GroupDetailView(): React.ReactElement {
               <strong>Hội nhóm đang bị tạm khóa:</strong>{' '}
               {group.lockedReason || 'Nhóm tạm ngừng tiếp nhận thành viên mới và bài đăng mới theo quyết định quản trị hệ thống.'}
             </div>
+          )}
+
+          {group.isViolationFlagged && (
+            <button
+              type="button"
+              onClick={() =>
+                setViolationModalTarget({
+                  kind: 'GROUP',
+                  subjectName: group.name,
+                  reason:
+                    group.violationReason?.trim() ||
+                    'Hội nhóm đã bị đánh dấu vi phạm tiêu chuẩn cộng đồng.',
+                  flaggedAt: group.violationFlaggedAt,
+                })
+              }
+              className="mt-4 w-full flex items-start justify-between gap-3 rounded-xl border border-error/35 bg-error/10 px-4 py-3 text-left text-xs text-error hover:bg-error/15 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/40"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ExclamationAlertIcon className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-semibold">Hội nhóm đang bị đánh dấu vi phạm</p>
+                  {group.violationReason && (
+                    <p className="mt-0.5 text-foreground/90 line-clamp-2">
+                      {group.violationReason}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <span className="shrink-0 font-semibold underline">Xem chi tiết</span>
+            </button>
           )}
 
           {/* Thanh Tab */}
@@ -1001,6 +1081,10 @@ export default function GroupDetailView(): React.ReactElement {
       />
       <MediaLightboxModal controller={controller.feedController} />
       <BlockUserFlowModals controller={controller.feedController.blockFlow} />
+      <ViolationDetailModal
+        target={violationModalTarget}
+        onClose={() => setViolationModalTarget(null)}
+      />
     </div>
   );
 }

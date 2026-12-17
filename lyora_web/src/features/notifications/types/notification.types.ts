@@ -38,7 +38,10 @@ export type NotificationKind =
   | "GROUP_MEMBER_REMOVED"
   | "GROUP_LOCKED"
   | "GROUP_UNLOCKED"
-  | "GROUP_REMOVED";
+  | "GROUP_REMOVED"
+  | "GROUP_VIOLATION_FLAGGED"
+  | "GROUP_AVATAR_VIOLATION_FLAGGED"
+  | "GROUP_COVER_VIOLATION_FLAGGED";
 
 export type NotificationReadStatusFilter = "ALL" | "UNREAD" | "READ";
 

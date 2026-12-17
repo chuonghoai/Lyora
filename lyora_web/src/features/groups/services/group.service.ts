@@ -8,6 +8,7 @@ import {
 import { groupRepository, type IGroupRepository } from '../repositories/group.repository';
 import type {
   AdminGroupDetail,
+  AdminGroupPostsQueryParams,
   AdminGroupStatistics,
   AdminGroupsQueryParams,
   AdminUpdateGroupSettingsPayload,
@@ -343,15 +344,15 @@ export class GroupService {
 
   async getAdminGroupPosts(
     groupId: string,
-    params: GroupMembersQueryParams = {},
+    params: AdminGroupPostsQueryParams = {},
   ): Promise<PaginatedGroupPostsResult> {
     const page = params.page ?? 1;
     const limit = params.limit ?? 10;
     const response = await this.repository.getAdminGroupPosts(groupId, {
-      ...params,
       page,
       limit,
-      search: params.search?.trim() || undefined,
+      ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+      ...(params.filter && params.filter !== 'ALL' ? { filter: params.filter } : {}),
     });
     const items = response.data ?? [];
     return {
@@ -373,6 +374,73 @@ export class GroupService {
 
   async unlockAdminGroup(groupId: string): Promise<AdminGroupDetail> {
     const response = await this.repository.unlockAdminGroup(groupId);
+    return response.data;
+  }
+
+  async flagAdminGroupViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<AdminGroupDetail> {
+    const parsed = adminGroupReasonSchema.safeParse({ reason });
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message ?? 'Lý do đánh dấu vi phạm nhóm chưa hợp lệ',
+      );
+    }
+    const response = await this.repository.flagAdminGroupViolation(
+      groupId,
+      parsed.data.reason,
+    );
+    return response.data;
+  }
+
+  async clearAdminGroupViolation(groupId: string): Promise<AdminGroupDetail> {
+    const response = await this.repository.clearAdminGroupViolation(groupId);
+    return response.data;
+  }
+
+  async flagAdminGroupAvatarViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<AdminGroupDetail> {
+    const parsed = adminGroupReasonSchema.safeParse({ reason });
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message ??
+          'Lý do đánh dấu vi phạm ảnh đại diện chưa hợp lệ',
+      );
+    }
+    const response = await this.repository.flagAdminGroupAvatarViolation(
+      groupId,
+      parsed.data.reason,
+    );
+    return response.data;
+  }
+
+  async clearAdminGroupAvatarViolation(groupId: string): Promise<AdminGroupDetail> {
+    const response = await this.repository.clearAdminGroupAvatarViolation(groupId);
+    return response.data;
+  }
+
+  async flagAdminGroupCoverViolation(
+    groupId: string,
+    reason: string,
+  ): Promise<AdminGroupDetail> {
+    const parsed = adminGroupReasonSchema.safeParse({ reason });
+    if (!parsed.success) {
+      throw new Error(
+        parsed.error.issues[0]?.message ?? 'Lý do đánh dấu vi phạm ảnh bìa chưa hợp lệ',
+      );
+    }
+    const response = await this.repository.flagAdminGroupCoverViolation(
+      groupId,
+      parsed.data.reason,
+    );
+    return response.data;
+  }
+
+  async clearAdminGroupCoverViolation(groupId: string): Promise<AdminGroupDetail> {
+    const response = await this.repository.clearAdminGroupCoverViolation(groupId);
     return response.data;
   }
 

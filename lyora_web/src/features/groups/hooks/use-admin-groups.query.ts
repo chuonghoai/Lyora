@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { postKeys } from '@/features/posts/hooks/post.keys';
 import { groupService } from '../services/group.service';
 import type {
+  AdminGroupPostsQueryParams,
   AdminGroupsQueryParams,
   AdminUpdateGroupSettingsPayload,
   GroupMembersQueryParams,
@@ -52,6 +53,7 @@ export function useAdminGroupMembersQuery(
     page: params.page ?? 1,
     limit: params.limit ?? 10,
     search: params.search?.trim() || undefined,
+    role: params.role,
   };
 
   return useQuery({
@@ -64,13 +66,14 @@ export function useAdminGroupMembersQuery(
 
 export function useAdminGroupPostsQuery(
   groupId: string | null,
-  params: GroupMembersQueryParams = {},
+  params: AdminGroupPostsQueryParams = {},
   options?: { enabled?: boolean },
 ) {
-  const normalized: GroupMembersQueryParams = {
+  const normalized: AdminGroupPostsQueryParams = {
     page: params.page ?? 1,
     limit: params.limit ?? 10,
     search: params.search?.trim() || undefined,
+    filter: params.filter && params.filter !== 'ALL' ? params.filter : undefined,
   };
 
   return useQuery({
@@ -142,6 +145,95 @@ export function useRemoveAdminGroupMutation() {
       void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
       void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+    },
+  });
+}
+
+export function useFlagAdminGroupViolationMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ groupId, reason }: { groupId: string; reason: string }) =>
+      groupService.flagAdminGroupViolation(groupId, reason),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(groupKeys.adminDetail(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(updated.id) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+    },
+  });
+}
+
+export function useClearAdminGroupViolationMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (groupId: string) => groupService.clearAdminGroupViolation(groupId),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(groupKeys.adminDetail(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(updated.id) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+    },
+  });
+}
+
+export function useFlagAdminGroupAvatarViolationMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ groupId, reason }: { groupId: string; reason: string }) =>
+      groupService.flagAdminGroupAvatarViolation(groupId, reason),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(groupKeys.adminDetail(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(updated.id) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+    },
+  });
+}
+
+export function useClearAdminGroupAvatarViolationMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (groupId: string) =>
+      groupService.clearAdminGroupAvatarViolation(groupId),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(groupKeys.adminDetail(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(updated.id) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+    },
+  });
+}
+
+export function useFlagAdminGroupCoverViolationMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ groupId, reason }: { groupId: string; reason: string }) =>
+      groupService.flagAdminGroupCoverViolation(groupId, reason),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(groupKeys.adminDetail(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(updated.id) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
+    },
+  });
+}
+
+export function useClearAdminGroupCoverViolationMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (groupId: string) =>
+      groupService.clearAdminGroupCoverViolation(groupId),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(groupKeys.adminDetail(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: groupKeys.adminAll() });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.detail(updated.id) });
+      void queryClient.invalidateQueries({ queryKey: groupKeys.lists() });
     },
   });
 }

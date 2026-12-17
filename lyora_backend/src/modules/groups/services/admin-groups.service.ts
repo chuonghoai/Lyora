@@ -13,15 +13,22 @@ import type { AuthenticatedUser } from '../../../common/interfaces/authenticated
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { Post } from '../../posts/entities/post.entity';
+import { PostModerationStatus } from '../../posts/enums/post.enums';
 import type { PostResponse } from '../../posts/interfaces/post-response.interface';
 import { PostsService } from '../../posts/posts.service';
-import { buildAvatarViolation } from '../../users/dto/flag-profile-media-violation.dto';
+import {
+  buildAvatarViolation,
+  buildCoverViolation,
+} from '../../users/dto/flag-profile-media-violation.dto';
 import { User } from '../../users/entities/user.entity';
 import {
   AdminGroupReasonDto,
   AdminUpdateGroupSettingsDto,
 } from '../dto/admin-group-moderation.dto';
-import { AdminGroupQueryDto } from '../dto/admin-group-query.dto';
+import {
+  AdminGroupPostsQueryDto,
+  AdminGroupQueryDto,
+} from '../dto/admin-group-query.dto';
 import { GroupMemberQueryDto } from '../dto/group-member-query.dto';
 import { GroupMember } from '../entities/group-member.entity';
 import { Group } from '../entities/group.entity';
@@ -94,6 +101,10 @@ export class AdminGroupsService {
           'lockedGroups',
         )
         .addSelect(
+          `SUM(CASE WHEN grp."isViolationFlagged" = true THEN 1 ELSE 0 END)`,
+          'flaggedGroups',
+        )
+        .addSelect(
           `SUM(CASE WHEN grp.privacy = :publicPrivacy THEN 1 ELSE 0 END)`,
           'publicGroups',
         )
@@ -148,6 +159,7 @@ export class AdminGroupsService {
       totalGroups: toInt(groupStatsRaw?.totalGroups),
       activeGroups: toInt(groupStatsRaw?.activeGroups),
       lockedGroups: toInt(groupStatsRaw?.lockedGroups),
+      flaggedGroups: toInt(groupStatsRaw?.flaggedGroups),
       publicGroups: toInt(groupStatsRaw?.publicGroups),
       privateGroups: toInt(groupStatsRaw?.privateGroups),
       moderationEnabledGroups: toInt(groupStatsRaw?.moderationEnabledGroups),
@@ -180,6 +192,8 @@ export class AdminGroupsService {
       qb.andWhere('grp.isLocked = false');
     } else if (query.status === 'LOCKED') {
       qb.andWhere('grp.isLocked = true');
+    } else if (query.status === 'VIOLATED') {
+      qb.andWhere('grp.isViolationFlagged = true');
     }
     if (query.requirePostApproval === 'true') {
       qb.andWhere('grp.requirePostApproval = true');
@@ -281,7 +295,7 @@ export class AdminGroupsService {
   async getGroupPosts(
     adminUser: AuthenticatedUser,
     groupId: string,
-    query: GroupMemberQueryDto,
+    query: AdminGroupPostsQueryDto,
   ): Promise<{ items: PostResponse[]; meta: PaginationMetaDto }> {
     await this.getGroupOrThrow(groupId);
     const page = query.page ?? 1;
@@ -291,10 +305,23 @@ export class AdminGroupsService {
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.author', 'author')
       .where('post.groupId = :groupId', { groupId })
-      .andWhere(
-        '(post.groupApprovalStatus IS NULL OR post.groupApprovalStatus != :rejectedGroupStatus)',
-        { rejectedGroupStatus: GroupPostApprovalStatus.REJECTED },
-      );
+      .andWhere('post.groupApprovalStatus = :approvedStatus', {
+        approvedStatus: GroupPostApprovalStatus.APPROVED,
+      });
+
+    if (query.filter === 'ACTIVE') {
+      qb.andWhere('post.moderationStatus = :activeModerationStatus', {
+        activeModerationStatus: PostModerationStatus.ACTIVE,
+      });
+    } else if (query.filter === 'HIDDEN') {
+      qb.andWhere('post.moderationStatus = :hiddenModerationStatus', {
+        hiddenModerationStatus: PostModerationStatus.HIDDEN,
+      });
+    } else if (query.filter === 'VIOLATED') {
+      qb.andWhere('post.isViolationFlagged = true');
+    } else if (query.filter === 'PINNED') {
+      qb.andWhere('post.groupPinnedAt IS NOT NULL');
+    }
 
     const keyword = query.search?.trim();
     if (keyword) {
@@ -310,7 +337,8 @@ export class AdminGroupsService {
     }
 
     const [posts, totalItems] = await qb
-      .orderBy('post.createdAt', 'DESC')
+      .orderBy('post.groupPinnedAt', 'DESC', 'NULLS LAST')
+      .addOrderBy('post.createdAt', 'DESC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
@@ -371,6 +399,129 @@ export class AdminGroupsService {
       targetPath: `/groups/${group.id}`,
     });
 
+    return this.findOneDetail(group.id);
+  }
+
+  async flagGroupViolation(
+    adminUser: AuthenticatedUser,
+    groupId: string,
+    dto: AdminGroupReasonDto,
+  ): Promise<AdminGroupDetailResponse> {
+    const group = await this.getGroupOrThrow(groupId);
+    const reason = dto.reason.trim();
+    group.isViolationFlagged = true;
+    group.violationReason = reason;
+    group.violationFlaggedAt = new Date();
+    group.violationFlaggedById = adminUser.id;
+    await this.groupRepository.save(group);
+
+    await this.notifyGroupManagers({
+      group,
+      actorId: adminUser.id,
+      type: NotificationType.GROUP_VIOLATION_FLAGGED,
+      title: `Hội nhóm ${group.name} bị đánh dấu vi phạm`,
+      description: `Hội nhóm đã bị Quản trị viên đánh dấu vi phạm tiêu chuẩn cộng đồng. Lý do: ${reason}`,
+      targetPath: `/groups/${group.id}`,
+    });
+
+    return this.findOneDetail(group.id);
+  }
+
+  async clearGroupViolation(
+    groupId: string,
+  ): Promise<AdminGroupDetailResponse> {
+    const group = await this.getGroupOrThrow(groupId);
+    group.isViolationFlagged = false;
+    group.violationReason = null;
+    group.violationFlaggedAt = null;
+    group.violationFlaggedById = null;
+    await this.groupRepository.save(group);
+    return this.findOneDetail(group.id);
+  }
+
+  async flagAvatarViolation(
+    adminUser: AuthenticatedUser,
+    groupId: string,
+    dto: AdminGroupReasonDto,
+  ): Promise<AdminGroupDetailResponse> {
+    const group = await this.getGroupOrThrow(groupId);
+    if (!group.avatarUrl?.trim()) {
+      throw new BadRequestException(
+        'Hội nhóm hiện chưa có ảnh đại diện để đánh dấu vi phạm',
+      );
+    }
+
+    const reason = dto.reason.trim();
+    group.avatarViolationReason = reason;
+    group.avatarViolationFlaggedAt = new Date();
+    group.avatarViolationFlaggedById = adminUser.id;
+    group.avatarViolationEvidenceUrl = group.avatarUrl;
+    await this.groupRepository.save(group);
+
+    await this.notifyGroupManagers({
+      group,
+      actorId: adminUser.id,
+      type: NotificationType.GROUP_AVATAR_VIOLATION_FLAGGED,
+      title: `Ảnh đại diện nhóm ${group.name} bị đánh dấu vi phạm`,
+      description: `Ảnh đại diện hiện tại của hội nhóm đã bị Quản trị viên đánh dấu vi phạm tiêu chuẩn cộng đồng. Lý do: ${reason}`,
+      targetPath: `/groups/${group.id}`,
+    });
+
+    return this.findOneDetail(group.id);
+  }
+
+  async clearAvatarViolation(
+    groupId: string,
+  ): Promise<AdminGroupDetailResponse> {
+    const group = await this.getGroupOrThrow(groupId);
+    group.avatarViolationReason = null;
+    group.avatarViolationFlaggedAt = null;
+    group.avatarViolationFlaggedById = null;
+    group.avatarViolationEvidenceUrl = null;
+    await this.groupRepository.save(group);
+    return this.findOneDetail(group.id);
+  }
+
+  async flagCoverViolation(
+    adminUser: AuthenticatedUser,
+    groupId: string,
+    dto: AdminGroupReasonDto,
+  ): Promise<AdminGroupDetailResponse> {
+    const group = await this.getGroupOrThrow(groupId);
+    if (!group.coverUrl?.trim()) {
+      throw new BadRequestException(
+        'Hội nhóm hiện chưa có ảnh bìa để đánh dấu vi phạm',
+      );
+    }
+
+    const reason = dto.reason.trim();
+    group.coverViolationReason = reason;
+    group.coverViolationFlaggedAt = new Date();
+    group.coverViolationFlaggedById = adminUser.id;
+    group.coverViolationEvidenceUrl = group.coverUrl;
+    await this.groupRepository.save(group);
+
+    await this.notifyGroupManagers({
+      group,
+      actorId: adminUser.id,
+      type: NotificationType.GROUP_COVER_VIOLATION_FLAGGED,
+      title: `Ảnh bìa nhóm ${group.name} bị đánh dấu vi phạm`,
+      description: `Ảnh bìa hiện tại của hội nhóm đã bị Quản trị viên đánh dấu vi phạm tiêu chuẩn cộng đồng. Lý do: ${reason}`,
+      targetPath: `/groups/${group.id}`,
+    });
+
+    return this.findOneDetail(group.id);
+  }
+
+  async clearCoverViolation(
+    groupId: string,
+  ): Promise<AdminGroupDetailResponse> {
+    const group = await this.getGroupOrThrow(groupId);
+    group.coverViolationReason = null;
+    group.coverViolationFlaggedAt = null;
+    group.coverViolationFlaggedById = null;
+    group.coverViolationEvidenceUrl = null;
+    await this.groupRepository.save(group);
     return this.findOneDetail(group.id);
   }
 
@@ -514,6 +665,13 @@ export class AdminGroupsService {
             group.lockedById,
           )
         : null,
+      isViolationFlagged: Boolean(group.isViolationFlagged),
+      violationReason: group.violationReason ?? null,
+      violationFlaggedAt: group.violationFlaggedAt
+        ? group.violationFlaggedAt.toISOString()
+        : null,
+      avatarViolation: buildAvatarViolation(group),
+      coverViolation: buildCoverViolation(group),
       creator: mapUserSummary(group.creator, group.creatorId),
       createdAt: group.createdAt.toISOString(),
       updatedAt: group.updatedAt.toISOString(),
@@ -526,7 +684,10 @@ export class AdminGroupsService {
     type:
       | NotificationType.GROUP_LOCKED
       | NotificationType.GROUP_UNLOCKED
-      | NotificationType.GROUP_REMOVED;
+      | NotificationType.GROUP_REMOVED
+      | NotificationType.GROUP_VIOLATION_FLAGGED
+      | NotificationType.GROUP_AVATAR_VIOLATION_FLAGGED
+      | NotificationType.GROUP_COVER_VIOLATION_FLAGGED;
     title: string;
     description: string;
     targetPath: string;

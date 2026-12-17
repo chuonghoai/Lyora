@@ -22,7 +22,10 @@ import { Post } from '../posts/entities/post.entity';
 import type { PostResponse } from '../posts/interfaces/post-response.interface';
 import { PostsService } from '../posts/posts.service';
 import { CloudinaryService } from '../posts/services/cloudinary.service';
-import { buildAvatarViolation } from '../users/dto/flag-profile-media-violation.dto';
+import {
+  buildAvatarViolation,
+  buildCoverViolation,
+} from '../users/dto/flag-profile-media-violation.dto';
 import { User } from '../users/entities/user.entity';
 import {
   CreateGroupDto,
@@ -342,10 +345,10 @@ export class GroupsService {
     dto: UpdateGroupDto,
   ): Promise<GroupDetailResponse> {
     const { group, membership } = await this.assertGroupAdmin(
-      currentUser.id,
+      currentUser,
       groupId,
     );
-    this.assertGroupUnlocked(group);
+    this.assertGroupUnlocked(group, currentUser);
 
     if (dto.name !== undefined) {
       const trimmed = dto.name.trim();
@@ -359,9 +362,27 @@ export class GroupsService {
     }
     if (dto.avatarUrl !== undefined) {
       group.avatarUrl = dto.avatarUrl ?? null;
+      if (
+        group.avatarViolationEvidenceUrl &&
+        dto.avatarUrl !== group.avatarViolationEvidenceUrl
+      ) {
+        group.avatarViolationReason = null;
+        group.avatarViolationFlaggedAt = null;
+        group.avatarViolationFlaggedById = null;
+        group.avatarViolationEvidenceUrl = null;
+      }
     }
     if (dto.coverUrl !== undefined) {
       group.coverUrl = dto.coverUrl ?? null;
+      if (
+        group.coverViolationEvidenceUrl &&
+        dto.coverUrl !== group.coverViolationEvidenceUrl
+      ) {
+        group.coverViolationReason = null;
+        group.coverViolationFlaggedAt = null;
+        group.coverViolationFlaggedById = null;
+        group.coverViolationEvidenceUrl = null;
+      }
     }
     if (dto.privacy !== undefined) {
       group.privacy = dto.privacy;
@@ -667,7 +688,7 @@ export class GroupsService {
     groupId: string,
     query: GroupMemberQueryDto,
   ): Promise<PaginatedGroupJoinRequestsResponse> {
-    await this.assertGroupAdmin(currentUser.id, groupId);
+    await this.assertGroupAdmin(currentUser, groupId);
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
@@ -710,8 +731,8 @@ export class GroupsService {
     groupId: string,
     memberId: string,
   ): Promise<GroupMemberResponse> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
-    this.assertGroupUnlocked(group);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
+    this.assertGroupUnlocked(group, currentUser);
 
     if (!isUUID(memberId, '4')) {
       throw new NotFoundException('Không tìm thấy yêu cầu gia nhập');
@@ -770,7 +791,7 @@ export class GroupsService {
     memberId: string,
     dto?: RejectJoinRequestDto,
   ): Promise<void> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
     if (!isUUID(memberId, '4')) {
       throw new NotFoundException('Không tìm thấy yêu cầu gia nhập');
     }
@@ -805,8 +826,8 @@ export class GroupsService {
     currentUser: AuthenticatedUser,
     groupId: string,
   ): Promise<GroupBulkActionResponse> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
-    this.assertGroupUnlocked(group);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
+    this.assertGroupUnlocked(group, currentUser);
 
     const pendingRequests = await this.groupMemberRepository.find({
       where: {
@@ -867,7 +888,7 @@ export class GroupsService {
     groupId: string,
     dto?: RejectJoinRequestDto,
   ): Promise<GroupBulkActionResponse> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
 
     const pendingRequests = await this.groupMemberRepository.find({
       where: {
@@ -908,12 +929,13 @@ export class GroupsService {
     dto: UpdateGroupMemberRoleDto,
   ): Promise<GroupMemberResponse> {
     const group = await this.getGroupOrThrow(groupId);
-    this.assertGroupUnlocked(group);
+    this.assertGroupUnlocked(group, currentUser);
 
     if (!isUUID(targetUserId, '4')) {
       throw new NotFoundException('Không tìm thấy thành viên trong nhóm');
     }
 
+    const isSystemAdmin = currentUser.role === UserRole.ADMIN;
     const actorMembership = await this.groupMemberRepository.findOne({
       where: {
         groupId: group.id,
@@ -921,13 +943,19 @@ export class GroupsService {
         status: GroupMemberStatus.APPROVED,
       },
     });
-    if (!actorMembership || actorMembership.role !== GroupMemberRole.OWNER) {
+    if (
+      !isSystemAdmin &&
+      (!actorMembership || actorMembership.role !== GroupMemberRole.OWNER)
+    ) {
       throw new ForbiddenException(
         'Chỉ quản trị viên chính mới có thể thay đổi vai trò thành viên',
       );
     }
 
-    if (targetUserId === currentUser.id) {
+    if (
+      targetUserId === currentUser.id &&
+      (!isSystemAdmin || actorMembership?.role === GroupMemberRole.OWNER)
+    ) {
       throw new BadRequestException(
         'Không thể tự thay đổi vai trò quản trị viên chính của chính mình',
       );
@@ -944,11 +972,42 @@ export class GroupsService {
       throw new NotFoundException('Không tìm thấy thành viên trong nhóm');
     }
 
+    if (
+      dto.role === GroupMemberRole.OWNER &&
+      targetMembership.role === GroupMemberRole.OWNER
+    ) {
+      return {
+        id: targetMembership.id,
+        userId: targetMembership.userId,
+        role: targetMembership.role,
+        status: targetMembership.status,
+        joinedAt: targetMembership.joinedAt
+          ? targetMembership.joinedAt.toISOString()
+          : null,
+        user: mapUserSummary(targetMembership.user, targetMembership.userId),
+      };
+    }
+
+    const targetUser = targetMembership.user;
     const saved = await this.dataSource.transaction(async (manager) => {
       const memberRepo = manager.getRepository(GroupMember);
       if (dto.role === GroupMemberRole.OWNER) {
-        actorMembership.role = GroupMemberRole.ADMIN;
-        await memberRepo.save(actorMembership);
+        if (actorMembership?.role === GroupMemberRole.OWNER) {
+          actorMembership.role = GroupMemberRole.ADMIN;
+          await memberRepo.save(actorMembership);
+        } else {
+          const currentOwner = await memberRepo.findOne({
+            where: {
+              groupId: group.id,
+              status: GroupMemberStatus.APPROVED,
+              role: GroupMemberRole.OWNER,
+            },
+          });
+          if (currentOwner && currentOwner.id !== targetMembership.id) {
+            currentOwner.role = GroupMemberRole.ADMIN;
+            await memberRepo.save(currentOwner);
+          }
+        }
       }
       targetMembership.role = dto.role;
       return memberRepo.save(targetMembership);
@@ -976,7 +1035,7 @@ export class GroupsService {
       role: saved.role,
       status: saved.status,
       joinedAt: saved.joinedAt ? saved.joinedAt.toISOString() : null,
-      user: mapUserSummary(saved.user, saved.userId),
+      user: mapUserSummary(saved.user ?? targetUser, saved.userId),
     };
   }
 
@@ -985,10 +1044,11 @@ export class GroupsService {
     groupId: string,
     targetUserId: string,
   ): Promise<void> {
-    const { group, membership: actorMembership } = await this.assertGroupAdmin(
-      currentUser.id,
-      groupId,
-    );
+    const {
+      group,
+      membership: actorMembership,
+      isSystemAdmin,
+    } = await this.assertGroupAdmin(currentUser, groupId);
     if (!isUUID(targetUserId, '4')) {
       throw new NotFoundException('Không tìm thấy thành viên trong nhóm');
     }
@@ -1010,12 +1070,13 @@ export class GroupsService {
     }
     if (targetMembership.role === GroupMemberRole.OWNER) {
       throw new ForbiddenException(
-        'Không thể xóa quản trị viên chính khỏi hội nhóm',
+        'Vui lòng chuyển quyền quản trị viên chính cho thành viên khác trước khi xóa khỏi nhóm',
       );
     }
     if (
       targetMembership.role === GroupMemberRole.ADMIN &&
-      actorMembership.role !== GroupMemberRole.OWNER
+      !isSystemAdmin &&
+      actorMembership?.role !== GroupMemberRole.OWNER
     ) {
       throw new ForbiddenException(
         'Chỉ quản trị viên chính mới có quyền xóa quản trị viên khác',
@@ -1209,7 +1270,7 @@ export class GroupsService {
     groupId: string,
     query: GroupMemberQueryDto,
   ): Promise<{ items: PostResponse[]; meta: PaginationMetaDto }> {
-    await this.assertGroupAdmin(currentUser.id, groupId);
+    await this.assertGroupAdmin(currentUser, groupId);
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
 
@@ -1238,8 +1299,8 @@ export class GroupsService {
     groupId: string,
     postId: string,
   ): Promise<PostResponse> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
-    this.assertGroupUnlocked(group);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
+    this.assertGroupUnlocked(group, currentUser);
 
     if (!isUUID(postId, '4')) {
       throw new NotFoundException('Không tìm thấy bài viết chờ duyệt');
@@ -1298,7 +1359,7 @@ export class GroupsService {
     postId: string,
     dto: RejectGroupPostDto,
   ): Promise<void> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
 
     if (!isUUID(postId, '4')) {
       throw new NotFoundException('Không tìm thấy bài viết chờ duyệt');
@@ -1344,8 +1405,8 @@ export class GroupsService {
     currentUser: AuthenticatedUser,
     groupId: string,
   ): Promise<GroupBulkActionResponse> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
-    this.assertGroupUnlocked(group);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
+    this.assertGroupUnlocked(group, currentUser);
 
     const pendingPosts = await this.postRepository.find({
       where: {
@@ -1407,7 +1468,7 @@ export class GroupsService {
     groupId: string,
     dto: RejectGroupPostDto,
   ): Promise<GroupBulkActionResponse> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
 
     const pendingPosts = await this.postRepository.find({
       where: {
@@ -1558,8 +1619,8 @@ export class GroupsService {
     groupId: string,
     postId: string,
   ): Promise<PostResponse> {
-    const { group } = await this.assertGroupAdmin(currentUser.id, groupId);
-    this.assertGroupUnlocked(group);
+    const { group } = await this.assertGroupAdmin(currentUser, groupId);
+    this.assertGroupUnlocked(group, currentUser);
 
     if (!isUUID(postId, '4')) {
       throw new NotFoundException('Không tìm thấy bài viết trong nhóm');
@@ -1608,7 +1669,7 @@ export class GroupsService {
     groupId: string,
     postId: string,
   ): Promise<PostResponse> {
-    await this.assertGroupAdmin(currentUser.id, groupId);
+    await this.assertGroupAdmin(currentUser, groupId);
     if (!isUUID(postId, '4')) {
       throw new NotFoundException('Không tìm thấy bài viết trong nhóm');
     }
@@ -1642,7 +1703,13 @@ export class GroupsService {
     return group;
   }
 
-  private assertGroupUnlocked(group: Group): void {
+  private assertGroupUnlocked(
+    group: Group,
+    currentUser?: AuthenticatedUser,
+  ): void {
+    if (currentUser?.role === UserRole.ADMIN) {
+      return;
+    }
     if (group.isLocked) {
       throw new ForbiddenException(
         group.lockedReason
@@ -1653,17 +1720,28 @@ export class GroupsService {
   }
 
   private async assertGroupAdmin(
-    userId: string,
+    currentUser: AuthenticatedUser,
     groupId: string,
-  ): Promise<{ group: Group; membership: GroupMember }> {
+  ): Promise<{
+    group: Group;
+    membership: GroupMember | null;
+    isSystemAdmin: boolean;
+  }> {
     const group = await this.getGroupOrThrow(groupId);
     const membership = await this.groupMemberRepository.findOne({
       where: {
         groupId: group.id,
-        userId,
+        userId: currentUser.id,
         status: GroupMemberStatus.APPROVED,
       },
     });
+    if (currentUser.role === UserRole.ADMIN) {
+      return {
+        group,
+        membership: membership ?? null,
+        isSystemAdmin: true,
+      };
+    }
     if (
       !membership ||
       (membership.role !== GroupMemberRole.OWNER &&
@@ -1673,7 +1751,7 @@ export class GroupsService {
         'Chỉ quản trị viên của hội nhóm mới có quyền thực hiện thao tác này',
       );
     }
-    return { group, membership };
+    return { group, membership, isSystemAdmin: false };
   }
 
   private async wasInvitedByGroupAdmin(
@@ -1869,6 +1947,13 @@ export class GroupsService {
       postsCount: group.postsCount,
       isLocked: group.isLocked,
       lockedReason: group.lockedReason ?? null,
+      isViolationFlagged: Boolean(group.isViolationFlagged),
+      violationReason: group.violationReason ?? null,
+      violationFlaggedAt: group.violationFlaggedAt
+        ? group.violationFlaggedAt.toISOString()
+        : null,
+      avatarViolation: buildAvatarViolation(group),
+      coverViolation: buildCoverViolation(group),
       creator: mapUserSummary(group.creator, group.creatorId),
       myMembership: this.mapMembershipSnapshot(membership, inviter),
       ...(pendingRequestsCount !== undefined ? { pendingRequestsCount } : {}),

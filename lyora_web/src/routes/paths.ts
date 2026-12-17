@@ -22,6 +22,7 @@ export const ROUTES = {
     POSTS: '/admin/posts',
     POST_LIKES_LEADERBOARD: '/admin/posts/likes-leaderboard',
     GROUPS: '/admin/groups',
+    GROUP_DETAIL: '/admin/groups/:groupId',
     SUPPORT: '/admin/support',
     MESSAGES: '/admin/messages',
     AI: '/admin/ai',
@@ -36,6 +37,10 @@ export const ROUTES = {
 
 export function getAdminUserDetailPath(userId: string): string {
   return `/admin/users/${encodeURIComponent(userId.trim())}`;
+}
+
+export function getAdminGroupDetailPath(groupId: string): string {
+  return `/admin/groups/${encodeURIComponent(groupId.trim())}`;
 }
 
 export function getClientProfilePath(userId?: string, selfId?: string): string {
