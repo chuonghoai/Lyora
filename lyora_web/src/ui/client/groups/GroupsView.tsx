@@ -78,13 +78,17 @@ export default function GroupsView(): React.ReactElement {
           />
         </div>
 
-        <nav aria-label="Điều hướng hội nhóm" className="grid grid-cols-3 lg:grid-cols-1 gap-1.5">
-          {(
-            [
-              { id: 'feed', label: 'Bảng tin nhóm' },
-              { id: 'my-groups', label: 'Nhóm của bạn' },
-              { id: 'discover', label: 'Khám phá' },
-            ] as const
+        <nav
+          aria-label="Điều hướng hội nhóm"
+          className={`grid ${controller.isAuthenticated ? 'grid-cols-3' : 'grid-cols-1'} lg:grid-cols-1 gap-1.5`}
+        >
+          {(controller.isAuthenticated
+            ? ([
+                { id: 'feed', label: 'Bảng tin nhóm' },
+                { id: 'my-groups', label: 'Nhóm của bạn' },
+                { id: 'discover', label: 'Khám phá' },
+              ] as const)
+            : ([{ id: 'discover', label: 'Khám phá' }] as const)
           ).map((tab) => (
             <button
               key={tab.id}

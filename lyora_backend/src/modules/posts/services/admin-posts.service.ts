@@ -11,7 +11,7 @@ import { isUUID } from 'class-validator';
 import { Brackets, DataSource, In, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../../common/dto/api-response.dto';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
-import { UserRole } from '../../../common/enums/role.enum';
+import { ADMIN_ROLES, UserRole } from '../../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { Friendship } from '../../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../../friends/enums/friendship-status.enum';
@@ -85,6 +85,11 @@ import {
   PostModerationReviewItemResponse,
   PostModerationReviewTargetPreview,
 } from '../interfaces/post-moderation-review.interface';
+import {
+  hardDeletePostInTransaction,
+  PostsService,
+  resolveSharedPostPreview,
+} from '../posts.service';
 import { FeedRankingService } from './feed-ranking.service';
 import { resolveTopicFields } from './post-tagging.service';
 
@@ -161,6 +166,8 @@ export class AdminPostsService {
     @Optional()
     @InjectRepository(Group)
     private readonly groupRepository?: Repository<Group>,
+    @Optional()
+    private readonly postsService?: PostsService,
   ) {}
 
   async getStatistics(): Promise<AdminPostStatistics> {
@@ -197,7 +204,7 @@ export class AdminPostsService {
         'withMediaCount',
       )
       .addSelect(
-        `COUNT(post.id) FILTER (WHERE author.role = :adminRole)`,
+        `COUNT(post.id) FILTER (WHERE author.role IN (:...adminRoles))`,
         'adminPostsCount',
       )
       .addSelect(
@@ -217,7 +224,7 @@ export class AdminPostsService {
         hiddenStatus: PostModerationStatus.HIDDEN,
         startOfToday: startOfToday.toISOString(),
         startOfMonth: startOfMonth.toISOString(),
-        adminRole: UserRole.ADMIN,
+        adminRoles: [...ADMIN_ROLES],
         publicVis: PostVisibility.PUBLIC,
         friendsVis: PostVisibility.FRIENDS,
         privateVis: PostVisibility.PRIVATE,
@@ -1304,29 +1311,20 @@ export class AdminPostsService {
     dto?: RemoveModerationReasonDto,
   ): Promise<void> {
     const post = await this.getPostOrThrow(id);
-    await this.postRepository.softDelete(post.id);
-    if (
-      post.groupId &&
-      post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED
-    ) {
-      if (this.groupRepository) {
-        await this.groupRepository
-          .createQueryBuilder()
-          .update(Group)
-          .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
-          .where('id = :groupId', { groupId: post.groupId })
-          .execute();
-      } else if (typeof this.dataSource?.createQueryBuilder === 'function') {
-        await this.dataSource
-          .createQueryBuilder()
-          .update(Group)
-          .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
-          .where('id = :groupId', { groupId: post.groupId })
-          .execute();
+    if (this.postsService) {
+      await this.postsService.hardDeletePost(post);
+    } else if (typeof this.dataSource?.transaction === 'function') {
+      await this.dataSource.transaction(async (manager) => {
+        await hardDeletePostInTransaction(manager, post);
+      });
+      if (this.hashtagsService) {
+        await this.hashtagsService.invalidateTrendingCache();
       }
-    }
-    if (this.hashtagsService) {
-      await this.hashtagsService.invalidateTrendingCache();
+      if (this.feedRankingService) {
+        await this.feedRankingService.invalidate(post.authorId);
+      }
+    } else {
+      await this.postRepository.delete({ id: post.id });
     }
 
     if (post.authorId !== adminUser.id) {
@@ -1343,7 +1341,7 @@ export class AdminPostsService {
         type: NotificationType.POST_REMOVED,
         title: 'Bài viết của bạn đã bị gỡ bỏ',
         description: `Bài viết ${excerpt} đã bị Quản trị viên gỡ bỏ theo quy định tiêu chuẩn cộng đồng.${reasonSuffix}`,
-        targetPath: `/post/${post.id}`,
+        targetPath: null,
       });
     }
   }
@@ -1571,7 +1569,10 @@ export class AdminPostsService {
     const post = await this.postRepository.findOne({
       where: { id: appeal.postId },
     });
-    if (post && post.moderationStatus === PostModerationStatus.HIDDEN) {
+    if (!post) {
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+    }
+    if (post.moderationStatus === PostModerationStatus.HIDDEN) {
       post.moderationStatus = PostModerationStatus.ACTIVE;
       post.moderationReason = null;
       post.moderatedAt = now;
@@ -1766,11 +1767,11 @@ export class AdminPostsService {
 
   private async getPostOrThrow(id: string): Promise<Post> {
     if (!isUUID(id, '4')) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
     const post = await this.postRepository.findOne({ where: { id } });
     if (!post) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
     return post;
   }
@@ -1916,51 +1917,52 @@ export class AdminPostsService {
       });
     }
 
-    return posts.map((post) => ({
-      id: post.id,
-      author: {
-        id: post.author.id,
-        fullName: post.author.fullName,
-        email: post.author.email,
-        avatarUrl: post.author.avatarUrl ?? null,
-        avatarViolation: buildAvatarViolation(post.author),
-        role: post.author.role ?? UserRole.CLIENT,
-      },
-      content: post.content,
-      hashtags: hashtagsByPost.get(post.id) ?? [],
-      mentions: mentionsByPost.get(post.id) ?? [],
-      visibility: post.visibility,
-      media: post.media ?? [],
-      taggedUserIds: post.taggedUserIds ?? [],
-      group: post.groupId ? (groupSummaryMap.get(post.groupId) ?? null) : null,
-      groupApprovalStatus: post.groupApprovalStatus ?? null,
-      sharedPostId: post.sharedPostId ?? null,
-      sharedPost: post.sharedPostId
-        ? (sharedPostMap.get(post.sharedPostId) ?? {
-            id: post.sharedPostId,
-            isUnavailable: true,
-          })
-        : null,
-      moderationStatus: post.moderationStatus ?? PostModerationStatus.ACTIVE,
-      moderationReason: post.moderationReason ?? null,
-      moderatedAt: post.moderatedAt ? post.moderatedAt.toISOString() : null,
-      moderatedBy: post.moderatedById
-        ? (moderatorMap.get(post.moderatedById) ?? null)
-        : null,
-      violationFlag:
-        post.isViolationFlagged && post.violationReason
-          ? {
-              reason: post.violationReason,
-              flaggedAt: post.violationFlaggedAt
-                ? post.violationFlaggedAt.toISOString()
-                : null,
-            }
+    return posts.map((post) => {
+      const resolvedSharedPost = resolveSharedPostPreview(post, sharedPostMap);
+      return {
+        id: post.id,
+        author: {
+          id: post.author.id,
+          fullName: post.author.fullName,
+          email: post.author.email,
+          avatarUrl: post.author.avatarUrl ?? null,
+          avatarViolation: buildAvatarViolation(post.author),
+          role: post.author.role ?? UserRole.CLIENT,
+        },
+        content: post.content,
+        hashtags: hashtagsByPost.get(post.id) ?? [],
+        mentions: mentionsByPost.get(post.id) ?? [],
+        visibility: post.visibility,
+        media: post.media ?? [],
+        taggedUserIds: post.taggedUserIds ?? [],
+        group: post.groupId
+          ? (groupSummaryMap.get(post.groupId) ?? null)
           : null,
-      reactionCount: reactionCountMap.get(post.id) ?? post.reactionsCount,
-      commentCount: commentCountMap.get(post.id) ?? post.commentsCount,
-      shareCount: post.sharesCount,
-      createdAt: post.createdAt.toISOString(),
-      updatedAt: post.updatedAt.toISOString(),
-    }));
+        groupApprovalStatus: post.groupApprovalStatus ?? null,
+        sharedPostId: post.sharedPostId ?? null,
+        sharedPost: resolvedSharedPost,
+        isSharedPostUnavailable: Boolean(resolvedSharedPost?.isUnavailable),
+        moderationStatus: post.moderationStatus ?? PostModerationStatus.ACTIVE,
+        moderationReason: post.moderationReason ?? null,
+        moderatedAt: post.moderatedAt ? post.moderatedAt.toISOString() : null,
+        moderatedBy: post.moderatedById
+          ? (moderatorMap.get(post.moderatedById) ?? null)
+          : null,
+        violationFlag:
+          post.isViolationFlagged && post.violationReason
+            ? {
+                reason: post.violationReason,
+                flaggedAt: post.violationFlaggedAt
+                  ? post.violationFlaggedAt.toISOString()
+                  : null,
+              }
+            : null,
+        reactionCount: reactionCountMap.get(post.id) ?? post.reactionsCount,
+        commentCount: commentCountMap.get(post.id) ?? post.commentsCount,
+        shareCount: post.sharesCount,
+        createdAt: post.createdAt.toISOString(),
+        updatedAt: post.updatedAt.toISOString(),
+      };
+    });
   }
 }

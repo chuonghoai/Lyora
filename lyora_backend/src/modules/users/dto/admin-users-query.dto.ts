@@ -10,7 +10,7 @@ export type AdminUserSortOrder = 'DESC' | 'ASC';
 
 export class AdminUsersQueryDto extends PaginationQueryDto {
   @IsOptional()
-  @IsIn(['ALL', UserRole.CLIENT, UserRole.ADMIN], {
+  @IsIn(['ALL', UserRole.CLIENT, UserRole.ADMIN, UserRole.SUPER_ADMIN], {
     message: 'Bộ lọc vai trò không hợp lệ',
   })
   role?: AdminUserRoleFilter = 'ALL';

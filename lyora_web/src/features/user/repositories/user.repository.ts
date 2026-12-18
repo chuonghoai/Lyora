@@ -6,6 +6,7 @@ import type {
   AdminUsersSummaryCounts,
   AdminUserSummaryItem,
   CreateAdminUserPayload,
+  DeleteUserResponse,
   FlagProfileMediaViolationPayload,
   LockUserPayload,
   UpdateUserProfilePayload,
@@ -24,6 +25,7 @@ export interface IUserRepository {
   createUser(payload: CreateAdminUserPayload): Promise<ApiResponse<AdminUserSummaryItem>>;
   lockUser(userId: string, payload: LockUserPayload): Promise<ApiResponse<AdminUserSummaryItem>>;
   unlockUser(userId: string): Promise<ApiResponse<AdminUserSummaryItem>>;
+  deleteUser?(userId: string): Promise<ApiResponse<DeleteUserResponse>>;
   flagAvatarViolation(
     userId: string,
     payload: FlagProfileMediaViolationPayload,
@@ -108,6 +110,13 @@ export class UserRepository implements IUserRepository {
     >(
       `${CORE_CONSTANTS.API_ENDPOINTS.USERS}/${encodeURIComponent(userId)}/unlock`,
     );
+  }
+
+  async deleteUser(userId: string): Promise<ApiResponse<DeleteUserResponse>> {
+    return apiClient.delete<
+      ApiResponse<DeleteUserResponse>,
+      ApiResponse<DeleteUserResponse>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.USERS}/${encodeURIComponent(userId)}`);
   }
 
   async flagAvatarViolation(

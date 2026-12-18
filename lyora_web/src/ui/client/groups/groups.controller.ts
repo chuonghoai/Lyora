@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useCallback, useMemo, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
 import { useAcceptedFriendsQuery } from '@/features/friends';
 import {
@@ -12,7 +12,7 @@ import {
   type GroupSummary,
 } from '@/features/groups';
 import { useUserProfileQuery } from '@/features/user';
-import { getClientGroupDetailPath } from '@/routes/paths';
+import { getClientGroupDetailPath, ROUTES } from '@/routes/paths';
 import {
   usePostFeedController,
   type FriendContactItem,
@@ -29,13 +29,28 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function useGroupsController() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.user);
+  const isAuthenticated = Boolean(currentUser);
 
   const tabParam = searchParams.get('tab');
-  const activeTab: GroupsHubTab =
-    tabParam === 'my-groups' || tabParam === 'discover' ? tabParam : 'feed';
+  const activeTab: GroupsHubTab = !isAuthenticated
+    ? 'discover'
+    : tabParam === 'my-groups' || tabParam === 'discover'
+      ? tabParam
+      : 'feed';
+
+  const requireAuthForAction = useCallback(
+    (message = 'Vui lòng đăng nhập để thực hiện thao tác này.'): boolean => {
+      if (currentUser) return true;
+      toast.info(message);
+      navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+      return false;
+    },
+    [currentUser, location, navigate],
+  );
 
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebounce(searchInput, 300);
@@ -63,25 +78,34 @@ export function useGroupsController() {
   const feedController = usePostFeedController({
     filter: 'groups',
     limit: 6,
-    enabled: activeTab === 'feed',
+    enabled: isAuthenticated && activeTab === 'feed',
     friends,
     profileUser,
     hasBlockingExternalModal: isCreateModalOpen || Boolean(questionTargetGroup),
   });
 
-  const joinedGroupsQuery = useGroupsQuery({
-    scope: 'joined',
-    limit: 30,
-    search: debouncedSearch,
-  });
-  const managedGroupsQuery = useGroupsQuery({
-    scope: 'managed',
-    limit: 20,
-  });
-  const invitedGroupsQuery = useGroupsQuery({
-    scope: 'invited',
-    limit: 20,
-  });
+  const joinedGroupsQuery = useGroupsQuery(
+    {
+      scope: 'joined',
+      limit: 30,
+      search: debouncedSearch,
+    },
+    { enabled: isAuthenticated },
+  );
+  const managedGroupsQuery = useGroupsQuery(
+    {
+      scope: 'managed',
+      limit: 20,
+    },
+    { enabled: isAuthenticated },
+  );
+  const invitedGroupsQuery = useGroupsQuery(
+    {
+      scope: 'invited',
+      limit: 20,
+    },
+    { enabled: isAuthenticated },
+  );
   const discoverGroupsQuery = useGroupsQuery(
     {
       scope: 'discover',
@@ -98,6 +122,10 @@ export function useGroupsController() {
   const respondInvitationMutation = useRespondGroupInvitationMutation();
 
   const handleSelectTab = (tab: GroupsHubTab) => {
+    if (!isAuthenticated && tab !== 'discover') {
+      requireAuthForAction('Vui lòng đăng nhập để xem hội nhóm của bạn.');
+      return;
+    }
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (tab === 'feed') next.delete('tab');
@@ -114,7 +142,10 @@ export function useGroupsController() {
     }
   };
 
-  const handleOpenCreateModal = () => setIsCreateModalOpen(true);
+  const handleOpenCreateModal = () => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để tạo hội nhóm mới.')) return;
+    setIsCreateModalOpen(true);
+  };
   const handleCloseCreateModal = () => setIsCreateModalOpen(false);
 
   const handleCreateGroup = async (payload: CreateGroupPayload) => {
@@ -129,6 +160,7 @@ export function useGroupsController() {
   };
 
   const handleJoinClick = async (group: GroupSummary) => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để tham gia hội nhóm.')) return;
     if (group.joinPolicy === 'QUESTIONS_REQUIRED') {
       setQuestionTargetGroup(group);
       return;
@@ -169,6 +201,9 @@ export function useGroupsController() {
   };
 
   const handleCancelJoinRequest = async (groupId: string) => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để hủy yêu cầu gia nhập.')) {
+      return;
+    }
     setBusyGroupId(groupId);
     try {
       await cancelRequestMutation.mutateAsync(groupId);
@@ -184,6 +219,9 @@ export function useGroupsController() {
     groupId: string,
     action: 'ACCEPT' | 'DECLINE',
   ) => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để phản hồi lời mời tham gia nhóm.')) {
+      return;
+    }
     setBusyGroupId(groupId);
     try {
       const result = await respondInvitationMutation.mutateAsync({ groupId, action });
@@ -202,6 +240,7 @@ export function useGroupsController() {
   };
 
   return {
+    isAuthenticated,
     activeTab,
     searchInput,
     discoverPage,

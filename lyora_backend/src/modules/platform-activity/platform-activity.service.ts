@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { UserRole } from '../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../common/enums/role.enum';
 import { PlatformActivityHourly } from './entities/platform-activity-hourly.entity';
 import type {
   AdminPlatformActivityResponse,
@@ -116,7 +116,7 @@ export class PlatformActivityService {
 
     for (const entry of this.activeSockets.values()) {
       allUserIds.add(entry.userId);
-      if (entry.role === UserRole.ADMIN) {
+      if (isAdminRole(entry.role)) {
         adminUserIds.add(entry.userId);
       } else {
         clientUserIds.add(entry.userId);

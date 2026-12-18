@@ -4,6 +4,7 @@ export class UserStatisticsDto {
   totalUsers: number;
   clientCount: number;
   adminCount: number;
+  superAdminCount: number;
   activeCount: number;
   inactiveCount: number;
   newUsersToday: number;

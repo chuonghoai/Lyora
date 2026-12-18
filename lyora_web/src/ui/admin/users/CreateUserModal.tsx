@@ -12,6 +12,7 @@ export interface CreateUserModalProps {
   isOpen: boolean;
   isSubmitting: boolean;
   apiError: string | null;
+  canCreateAdmin?: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateAdminUserPayload) => Promise<void>;
 }
@@ -36,6 +37,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   isOpen,
   isSubmitting,
   apiError,
+  canCreateAdmin = false,
   onClose,
   onSubmit,
 }) => {
@@ -66,6 +68,10 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
     return null;
   }
 
+  const availableRoleOptions = ADMIN_USER_ROLE_OPTIONS.filter(
+    (option) => option.value === 'CLIENT' || (option.value === 'ADMIN' && canCreateAdmin),
+  );
+
   const updateField = <K extends keyof CreateUserFormState>(
     field: K,
     value: CreateUserFormState[K],
@@ -81,7 +87,11 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = createAdminUserFormSchema.safeParse(formData);
+    const payloadToValidate = {
+      ...formData,
+      role: canCreateAdmin ? formData.role : 'CLIENT',
+    };
+    const parsed = createAdminUserFormSchema.safeParse(payloadToValidate);
     if (!parsed.success) {
       const nextErrors: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
@@ -241,9 +251,15 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 Vai trò tài khoản
               </legend>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {ADMIN_USER_ROLE_OPTIONS.map((option) => {
-                  const selected = formData.role === option.value;
+              <div
+                className={[
+                  'grid grid-cols-1 gap-2.5',
+                  availableRoleOptions.length > 1 ? 'sm:grid-cols-2' : '',
+                ].join(' ')}
+              >
+                {availableRoleOptions.map((option) => {
+                  const selected =
+                    (canCreateAdmin ? formData.role : 'CLIENT') === option.value;
                   return (
                     <label
                       key={option.value}
@@ -282,7 +298,13 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 </p>
               )}
 
-              {formData.role === 'ADMIN' && (
+              {!canCreateAdmin && (
+                <p className="text-xs text-muted">
+                  Chỉ tài khoản Quản trị cấp cao mới có quyền khởi tạo tài khoản Quản trị viên.
+                </p>
+              )}
+
+              {canCreateAdmin && formData.role === 'ADMIN' && (
                 <p className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning leading-relaxed">
                   Lưu ý: Tài khoản Quản trị có toàn quyền quản lý người dùng và truy cập Trung Tâm Quản Trị.
                 </p>

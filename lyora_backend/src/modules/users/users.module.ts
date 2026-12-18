@@ -5,6 +5,7 @@ import { Friendship } from '../friends/entities/friendship.entity';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { User } from './entities/user.entity';
 import { ProfileMediaService } from './services/profile-media.service';
+import { SuperAdminBootstrapService } from './services/super-admin-bootstrap.service';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
@@ -15,7 +16,7 @@ import { UsersService } from './users.service';
     NotificationsModule,
   ],
   controllers: [UsersController],
-  providers: [UsersService, ProfileMediaService],
+  providers: [UsersService, ProfileMediaService, SuperAdminBootstrapService],
   exports: [UsersService, ProfileMediaService],
 })
 export class UsersModule {}

@@ -1872,6 +1872,12 @@ export function useAdminPostsController() {
     detailPost: detailQuery.data ?? null,
     isDetailLoading: detailQuery.isLoading,
     isDetailError: detailQuery.isError,
+    isDetailNotFound: Boolean(
+      detailPostId &&
+        detailQuery.isError &&
+        isApiError(detailQuery.error) &&
+        detailQuery.error.statusCode === 404,
+    ),
     lightbox,
 
     // Moderation Modal & Row States

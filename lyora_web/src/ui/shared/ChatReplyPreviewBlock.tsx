@@ -199,7 +199,7 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
             }`}
           >
             <ChatPostLinkIcon className="h-4 w-4 shrink-0" />
-            <span>Bài viết không còn khả dụng</span>
+            <span>Bài viết không tồn tại hoặc đã bị xóa</span>
           </div>
         ) : isBubble ? (
           <div className="w-[240px] sm:w-[280px] max-w-full overflow-hidden rounded-xl border border-foreground/15 bg-card/85 text-left">

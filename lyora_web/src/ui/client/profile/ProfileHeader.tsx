@@ -136,7 +136,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 />
               )}
 
-              {!controller.isOwnProfile && !controller.isBlockedByMe && profile.isOnline && (
+              {!controller.isOwnProfile && !controller.isGuest && !controller.isBlockedByMe && profile.isOnline && (
                 <span
                   title="Đang hoạt động"
                   className="absolute bottom-1.5 right-1.5 h-4 w-4 rounded-full bg-success ring-2 ring-card"
@@ -234,7 +234,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                     >
                       <UsersIcon className="w-4 h-4 text-primary shrink-0" />
                       <span>{profile.friendsCount} bạn bè</span>
-                      {!controller.isOwnProfile && profile.mutualFriendsCount > 0 && (
+                      {!controller.isOwnProfile && !controller.isGuest && profile.mutualFriendsCount > 0 && (
                         <span className="font-normal text-muted">
                           ({profile.mutualFriendsCount} bạn chung)
                         </span>
@@ -270,6 +270,16 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                   <span>Sao chép liên kết</span>
                 </Button>
               </>
+            ) : controller.isGuest ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void controller.handleCopyProfileLink()}
+                className="gap-1.5"
+              >
+                <CopyIcon className="w-4 h-4 text-muted" />
+                <span>Sao chép liên kết</span>
+              </Button>
             ) : controller.isBlockedByMe ? (
               <>
                 <Button
@@ -497,23 +507,23 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => controller.handleSelectTab('activity')}
-              aria-current={controller.activeTab === 'activity' ? 'page' : undefined}
-              className={`relative shrink-0 inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
-                controller.activeTab === 'activity'
-                  ? 'text-primary'
-                  : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
-              }`}
-            >
-              <span>
-                {controller.isOwnProfile ? 'Dấu ấn & Đã lưu' : 'Được gắn thẻ'}
-              </span>
-              {controller.activeTab === 'activity' && (
-                <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
-              )}
-            </button>
+            {controller.isOwnProfile && (
+              <button
+                type="button"
+                onClick={() => controller.handleSelectTab('activity')}
+                aria-current={controller.activeTab === 'activity' ? 'page' : undefined}
+                className={`relative shrink-0 inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
+                  controller.activeTab === 'activity'
+                    ? 'text-primary'
+                    : 'text-muted hover:text-foreground hover:bg-background rounded-t-lg'
+                }`}
+              >
+                <span>Lịch sử tương tác</span>
+                {controller.activeTab === 'activity' && (
+                  <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
+                )}
+              </button>
+            )}
           </nav>
         )}
       </div>

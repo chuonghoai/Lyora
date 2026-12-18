@@ -39,3 +39,30 @@ export interface AuthSession {
   refreshToken: string;
   user: UserProfile;
 }
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+  revokeOtherSessions?: boolean;
+}
+
+export interface ChangePasswordResponse {
+  changed: boolean;
+  revokedOtherSessionsCount: number;
+}
+
+export interface UserSessionItem {
+  sessionId: string;
+  isCurrent: boolean;
+  deviceLabel: string;
+  browser: string;
+  os: string;
+  ipMasked: string | null;
+  userAgent: string | null;
+  createdAt: string | null;
+  lastActiveAt: string | null;
+}
+
+export interface RevokeOtherSessionsResponse {
+  revokedCount: number;
+}

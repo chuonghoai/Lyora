@@ -560,6 +560,15 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
 
         {/* Ô nhập bình luận ghim đáy */}
         <div className="shrink-0 border-t border-border bg-card px-3.5 py-2.5">
+          {!controller.isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => controller.handleFocusCommentInput(post.id)}
+              className="w-full rounded-full border border-border bg-background px-4 py-2 text-left text-xs text-muted hover:border-secondary-strong hover:text-foreground transition-colors cursor-pointer"
+            >
+              Đăng nhập để viết bình luận...
+            </button>
+          ) : (
           <form
             onSubmit={(e) => void controller.handleSubmitComment(post.id, e)}
             className="flex items-start gap-2"
@@ -693,6 +702,7 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
               )}
             </div>
           </form>
+          )}
         </div>
       </div>
 

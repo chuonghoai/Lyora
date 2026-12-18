@@ -47,12 +47,13 @@ export function useHomeController() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.user);
+  const isAuthenticated = Boolean(currentUser);
   const appTitle = import.meta.env.VITE_APP_TITLE || 'Lyora';
 
   const activeTab: PostsFeedFilter = 'all';
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilterOption>('ALL');
 
-  const friendsQuery = useAcceptedFriendsQuery();
+  const friendsQuery = useAcceptedFriendsQuery({ enabled: isAuthenticated });
   const createDirectConversationMutation = useCreateDirectConversationMutation();
   const createPostAppealMutation = useCreatePostAppealMutation();
   const userProfileQuery = useUserProfileQuery({
@@ -124,9 +125,9 @@ export function useHomeController() {
   const postFeed = usePostFeedController({
     limit: 5,
     filter: activeTab,
-    visibility: visibilityFilter === 'ALL' ? undefined : visibilityFilter,
-    // Trang chủ dùng bảng tin đề xuất; hồ sơ/tìm kiếm/video vẫn mới nhất trước.
-    sort: 'recommended',
+    visibility: isAuthenticated && visibilityFilter !== 'ALL' ? visibilityFilter : undefined,
+    // Trang chủ dùng bảng tin đề xuất cho thành viên; khách xem mới nhất trước.
+    sort: isAuthenticated ? 'recommended' : 'latest',
     friends,
     profileUser,
     hasBlockingExternalModal: isAllFriendsModalOpen || Boolean(appealTargetPost),
@@ -142,6 +143,11 @@ export function useHomeController() {
   const prefillComposerHashtag = postFeed.handlePrefillComposerHashtag;
   useEffect(() => {
     if (!shouldOpenComposerFromQuery && !composeTagFromQuery) return;
+    if (!isAuthenticated) {
+      toast.info('Vui lòng đăng nhập để đăng bài viết.');
+      navigate(ROUTES.AUTH.LOGIN);
+      return;
+    }
     if (composeTagFromQuery) {
       prefillComposerHashtag(composeTagFromQuery);
     } else {
@@ -162,6 +168,8 @@ export function useHomeController() {
   }, [
     shouldOpenComposerFromQuery,
     composeTagFromQuery,
+    isAuthenticated,
+    navigate,
     expandComposer,
     prefillComposerHashtag,
     setSearchParams,
@@ -297,6 +305,14 @@ export function useHomeController() {
     }
   };
 
+  const handleNavigateLogin = () => {
+    navigate(ROUTES.AUTH.LOGIN);
+  };
+
+  const handleNavigateRegister = () => {
+    navigate(ROUTES.AUTH.REGISTER);
+  };
+
   return {
     appTitle,
     ...postFeed,
@@ -332,6 +348,8 @@ export function useHomeController() {
     handleOpenAppealModal,
     handleCloseAppealModal,
     handleSubmitPostAppeal,
+    handleNavigateLogin,
+    handleNavigateRegister,
   };
 }
 

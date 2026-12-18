@@ -2,10 +2,13 @@ import React from 'react';
 import {
   AppImage,
   Button,
+  ConfirmModal,
   EmptyState,
   ErrorState,
   formatDate,
+  isAdminRole,
   LoadingSpinner,
+  type UserRole,
 } from '@/core';
 import type {
   AdminUserOnlineFilter,
@@ -18,6 +21,7 @@ import {
   MessageSquareIcon,
   RefreshIcon,
   SearchIcon,
+  TrashIcon,
   UserPlusIcon,
   UsersIcon,
 } from '../components/AdminIcons';
@@ -30,12 +34,14 @@ import { CreateUserModal } from './CreateUserModal';
 const ROLE_TABS: Array<{ id: AdminUserRoleTab; label: string }> = [
   { id: 'ALL', label: 'Tất cả' },
   { id: 'CLIENT', label: 'Người dùng' },
-  { id: 'ADMIN', label: 'Quản trị' },
+  { id: 'ADMIN', label: 'Quản trị viên' },
+  { id: 'SUPER_ADMIN', label: 'Quản trị cấp cao' },
 ];
 
-const ROLE_LABELS: Record<'CLIENT' | 'ADMIN', string> = {
+const ROLE_LABELS: Record<UserRole, string> = {
   CLIENT: 'Người dùng',
-  ADMIN: 'Quản trị',
+  ADMIN: 'Quản trị viên',
+  SUPER_ADMIN: 'Quản trị cấp cao',
 };
 
 export const AdminUsersView: React.FC = () => {
@@ -45,6 +51,7 @@ export const AdminUsersView: React.FC = () => {
     ALL: ctrl.summary.all,
     CLIENT: ctrl.summary.client,
     ADMIN: ctrl.summary.admin,
+    SUPER_ADMIN: ctrl.summary.superAdmin ?? 0,
   };
 
   const rangeStart =
@@ -451,9 +458,11 @@ export const AdminUsersView: React.FC = () => {
                         <span
                           className={[
                             'inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium border',
-                            account.role === 'ADMIN'
-                              ? 'border-secondary-strong bg-secondary text-primary'
-                              : 'border-border bg-background text-foreground',
+                            account.role === 'SUPER_ADMIN'
+                              ? 'border-primary/40 bg-secondary text-primary-active'
+                              : account.role === 'ADMIN'
+                                ? 'border-secondary-strong bg-secondary text-primary'
+                                : 'border-border bg-background text-foreground',
                           ].join(' ')}
                         >
                           {ROLE_LABELS[account.role] ?? account.role}
@@ -498,7 +507,7 @@ export const AdminUsersView: React.FC = () => {
 
                       <td className="py-3.5 px-5 text-right">
                         <div className="inline-flex items-center justify-end gap-2">
-                          {account.role === 'ADMIN' &&
+                          {isAdminRole(account.role) &&
                             account.isActive &&
                             account.id !== ctrl.currentUserId && (
                               <button
@@ -523,6 +532,20 @@ export const AdminUsersView: React.FC = () => {
                           >
                             Xem hồ sơ
                           </button>
+                          {ctrl.canDeleteUser(account) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                ctrl.handleOpenDeleteConfirm(account);
+                              }}
+                              aria-label={`Xóa tài khoản ${displayName}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-error/30 bg-card px-2.5 py-1.5 text-xs font-medium text-error hover:bg-error/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                            >
+                              <TrashIcon className="w-3.5 h-3.5" />
+                              <span>Xóa</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -612,21 +635,37 @@ export const AdminUsersView: React.FC = () => {
                     </div>
                   </button>
 
-                  {account.role === 'ADMIN' &&
+                  {((isAdminRole(account.role) &&
                     account.isActive &&
-                    account.id !== ctrl.currentUserId && (
-                      <div className="flex justify-end pt-1">
+                    account.id !== ctrl.currentUserId) ||
+                    ctrl.canDeleteUser(account)) && (
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                      {isAdminRole(account.role) &&
+                        account.isActive &&
+                        account.id !== ctrl.currentUserId && (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            onClick={() => ctrl.handleMessageAdmin(account)}
+                            className="h-8 gap-1.5 px-3 text-xs"
+                          >
+                            <MessageSquareIcon className="w-3.5 h-3.5" />
+                            <span>Nhắn tin</span>
+                          </Button>
+                        )}
+                      {ctrl.canDeleteUser(account) && (
                         <Button
                           type="button"
-                          variant="primary"
-                          onClick={() => ctrl.handleMessageAdmin(account)}
-                          className="h-8 gap-1.5 px-3 text-xs"
+                          variant="outline"
+                          onClick={() => ctrl.handleOpenDeleteConfirm(account)}
+                          className="h-8 gap-1.5 px-3 text-xs border-error/30 text-error hover:bg-error/10"
                         >
-                          <MessageSquareIcon className="w-3.5 h-3.5" />
-                          <span>Nhắn tin</span>
+                          <TrashIcon className="w-3.5 h-3.5" />
+                          <span>Xóa</span>
                         </Button>
-                      </div>
-                    )}
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -671,8 +710,22 @@ export const AdminUsersView: React.FC = () => {
         isOpen={ctrl.isCreateModalOpen}
         isSubmitting={ctrl.isCreatingUser}
         apiError={ctrl.createUserError}
+        canCreateAdmin={ctrl.isSuperAdmin}
         onClose={ctrl.handleCloseCreateModal}
         onSubmit={ctrl.handleCreateUser}
+      />
+
+      {/* Delete User Confirm Modal */}
+      <ConfirmModal
+        isOpen={Boolean(ctrl.deleteTarget)}
+        title={`Xóa tài khoản ${ctrl.deleteTarget?.fullName?.trim() || ctrl.deleteTarget?.email || ''}?`}
+        description="Hành động này sẽ xóa mềm và vô hiệu hóa vĩnh viễn tài khoản khỏi danh sách hoạt động, đồng thời thu hồi toàn bộ phiên đăng nhập đang tồn tại trên mọi thiết bị."
+        confirmLabel="Xác nhận xóa"
+        cancelLabel="Hủy"
+        variant="danger"
+        isLoading={ctrl.isDeletingUser}
+        onConfirm={() => void ctrl.handleConfirmDelete()}
+        onCancel={ctrl.handleCloseDeleteConfirm}
       />
     </div>
   );

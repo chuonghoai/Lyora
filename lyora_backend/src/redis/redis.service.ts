@@ -25,6 +25,25 @@ export interface ThrottleHitResult {
   timeToBlockExpire: number;
 }
 
+export interface StoredSessionMetadata {
+  userAgent?: string | null;
+  ip?: string | null;
+  createdAt?: string;
+  lastActiveAt?: string;
+}
+
+export interface StoredSessionRecord {
+  refreshToken: string;
+  userAgent: string | null;
+  ip: string | null;
+  createdAt: string;
+  lastActiveAt: string;
+}
+
+export interface ActiveSessionEntry extends StoredSessionRecord {
+  sessionId: string;
+}
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
@@ -217,15 +236,94 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return val !== null;
   }
 
+  private parseSessionRecord(raw: string): StoredSessionRecord {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        'refreshToken' in parsed &&
+        typeof (parsed as { refreshToken?: unknown }).refreshToken === 'string'
+      ) {
+        const record = parsed as {
+          refreshToken: string;
+          userAgent?: unknown;
+          ip?: unknown;
+          createdAt?: unknown;
+          lastActiveAt?: unknown;
+        };
+        const fallbackIso = new Date().toISOString();
+        return {
+          refreshToken: record.refreshToken,
+          userAgent:
+            typeof record.userAgent === 'string' ? record.userAgent : null,
+          ip: typeof record.ip === 'string' ? record.ip : null,
+          createdAt:
+            typeof record.createdAt === 'string'
+              ? record.createdAt
+              : fallbackIso,
+          lastActiveAt:
+            typeof record.lastActiveAt === 'string'
+              ? record.lastActiveAt
+              : fallbackIso,
+        };
+      }
+    } catch {
+      // Hỗ trợ đọc ngược định dạng refresh token chuỗi thuần cũ
+    }
+
+    const legacyIso = new Date(0).toISOString();
+    return {
+      refreshToken: raw,
+      userAgent: null,
+      ip: null,
+      createdAt: legacyIso,
+      lastActiveAt: legacyIso,
+    };
+  }
+
+  private async getSessionIndexIds(userId: string): Promise<string[]> {
+    const indexKey = REDIS_KEYS.userSessionIndex(userId);
+    const res = await this.execClient('SMEMBERS', (client) =>
+      client.smembers(indexKey),
+    );
+    const redisIds = res.ok ? res.value : [];
+    const memoryIds = Array.from(this.memorySessionSets.get(userId) ?? []);
+    return Array.from(new Set([...redisIds, ...memoryIds]));
+  }
+
+  private async removeSessionFromIndex(
+    userId: string,
+    sessionId: string,
+  ): Promise<void> {
+    const indexKey = REDIS_KEYS.userSessionIndex(userId);
+    const res = await this.execClient('SREM', (client) =>
+      client.srem(indexKey, sessionId),
+    );
+    if (!res.ok) {
+      this.memorySessionSets.get(userId)?.delete(sessionId);
+    }
+  }
+
   async saveSession(
     userId: string,
     sessionId: string,
     refreshToken: string,
     ttlSeconds: number = REDIS_TTL.DEFAULT_REFRESH_TOKEN_SECONDS,
+    metadata?: StoredSessionMetadata,
   ): Promise<void> {
+    const nowIso = new Date().toISOString();
+    const record: StoredSessionRecord = {
+      refreshToken,
+      userAgent: metadata?.userAgent ?? null,
+      ip: metadata?.ip ?? null,
+      createdAt: metadata?.createdAt ?? nowIso,
+      lastActiveAt: metadata?.lastActiveAt ?? nowIso,
+    };
+
     await this.set(
       REDIS_KEYS.userSession(userId, sessionId),
-      refreshToken,
+      JSON.stringify(record),
       ttlSeconds,
     );
 
@@ -241,34 +339,106 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async getSessionRecord(
+    userId: string,
+    sessionId: string,
+  ): Promise<StoredSessionRecord | null> {
+    const raw = await this.get(REDIS_KEYS.userSession(userId, sessionId));
+    return raw !== null ? this.parseSessionRecord(raw) : null;
+  }
+
   async getSession(userId: string, sessionId: string): Promise<string | null> {
-    return this.get(REDIS_KEYS.userSession(userId, sessionId));
+    const record = await this.getSessionRecord(userId, sessionId);
+    return record?.refreshToken ?? null;
+  }
+
+  async listUserSessions(userId: string): Promise<ActiveSessionEntry[]> {
+    const allIds = await this.getSessionIndexIds(userId);
+    if (allIds.length === 0) {
+      return [];
+    }
+
+    const entries = await Promise.all(
+      allIds.map(async (sessionId) => {
+        const record = await this.getSessionRecord(userId, sessionId);
+        if (!record) {
+          await this.removeSessionFromIndex(userId, sessionId);
+          return null;
+        }
+        return { sessionId, ...record };
+      }),
+    );
+
+    return entries.filter((item): item is ActiveSessionEntry => item !== null);
+  }
+
+  async touchSession(userId: string, sessionId: string): Promise<void> {
+    const key = REDIS_KEYS.userSession(userId, sessionId);
+    const raw = await this.get(key);
+    if (raw === null) {
+      return;
+    }
+
+    const record = this.parseSessionRecord(raw);
+    const updated: StoredSessionRecord = {
+      ...record,
+      lastActiveAt: new Date().toISOString(),
+    };
+
+    let ttlSeconds = REDIS_TTL.DEFAULT_REFRESH_TOKEN_SECONDS;
+    const ttlRes = await this.execClient('TTL', (client) => client.ttl(key));
+    if (ttlRes.ok && ttlRes.value > 0) {
+      ttlSeconds = ttlRes.value;
+    } else if (!ttlRes.ok) {
+      const memEntry = this.memoryStore.get(key);
+      if (memEntry?.expiresAt !== null && memEntry?.expiresAt !== undefined) {
+        ttlSeconds = Math.max(
+          1,
+          Math.ceil((memEntry.expiresAt - Date.now()) / 1000),
+        );
+      }
+    }
+
+    await this.set(key, JSON.stringify(updated), ttlSeconds);
   }
 
   async revokeSession(userId: string, sessionId: string): Promise<void> {
     await this.del(REDIS_KEYS.userSession(userId, sessionId));
+    await this.removeSessionFromIndex(userId, sessionId);
+  }
 
-    const indexKey = REDIS_KEYS.userSessionIndex(userId);
-    const res = await this.execClient('SREM', (client) =>
-      client.srem(indexKey, sessionId),
-    );
-    if (!res.ok) {
-      this.memorySessionSets.get(userId)?.delete(sessionId);
+  async revokeOtherUserSessions(
+    userId: string,
+    keepSessionId?: string,
+  ): Promise<number> {
+    const allIds = await this.getSessionIndexIds(userId);
+    const targetIds = allIds.filter((id) => id !== keepSessionId);
+    if (targetIds.length === 0) {
+      return 0;
     }
+
+    let revokedCount = 0;
+    await Promise.all(
+      targetIds.map(async (sessionId) => {
+        const existing = await this.get(
+          REDIS_KEYS.userSession(userId, sessionId),
+        );
+        await this.revokeSession(userId, sessionId);
+        if (existing !== null) {
+          revokedCount += 1;
+        }
+      }),
+    );
+
+    return revokedCount;
   }
 
   async revokeAllUserSessions(userId: string): Promise<void> {
     const indexKey = REDIS_KEYS.userSessionIndex(userId);
-    const res = await this.execClient('SMEMBERS', (client) =>
-      client.smembers(indexKey),
-    );
-
-    const redisIds = res.ok ? res.value : [];
-    const memoryIds = Array.from(this.memorySessionSets.get(userId) ?? []);
-    const allSessionIds = new Set([...redisIds, ...memoryIds]);
+    const allSessionIds = await this.getSessionIndexIds(userId);
 
     await Promise.all([
-      ...Array.from(allSessionIds).map((sessionId) =>
+      ...allSessionIds.map((sessionId) =>
         this.del(REDIS_KEYS.userSession(userId, sessionId)),
       ),
       this.del(indexKey),

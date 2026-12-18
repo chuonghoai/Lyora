@@ -108,9 +108,13 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
     } as unknown as Repository<User>;
 
     const txSoftDelete = jest.fn().mockResolvedValue(undefined);
+    const txDelete = jest.fn().mockResolvedValue({ affected: 1 });
+    const txQuery = jest.fn().mockResolvedValue([]);
     const txUpdateExecute = jest.fn().mockResolvedValue(undefined);
     const txManager = {
       softDelete: txSoftDelete,
+      delete: txDelete,
+      query: txQuery,
       createQueryBuilder: jest.fn().mockReturnValue({
         update: jest.fn().mockReturnThis(),
         set: jest.fn().mockReturnThis(),
@@ -221,6 +225,8 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       findUsers,
       txManager,
       txSoftDelete,
+      txDelete,
+      txQuery,
       txUpdateExecute,
       createModerationNotice,
       createPostInteractionNotice,
@@ -393,8 +399,8 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
     );
   });
 
-  it('removePost soft-deletes post and sends POST_REMOVED notice', async () => {
-    const { service, findOnePost, softDeletePost, createModerationNotice } =
+  it('removePost hard-deletes post in transaction and sends POST_REMOVED notice', async () => {
+    const { service, findOnePost, txDelete, createModerationNotice } =
       setupService();
     findOnePost.mockResolvedValue(createFixture(memberId));
 
@@ -402,12 +408,12 @@ describe('AdminPostsService (Post Supervision & Moderation)', () => {
       reason: 'Quảng cáo trái phép lặp lại',
     });
 
-    expect(softDeletePost).toHaveBeenCalledWith(postId);
+    expect(txDelete).toHaveBeenCalledWith(Post, { id: postId });
     expect(createModerationNotice).toHaveBeenCalledWith(
       expect.objectContaining({
         recipientId: memberId,
         type: NotificationType.POST_REMOVED,
-        targetPath: `/post/${postId}`,
+        targetPath: null,
       }),
     );
   });

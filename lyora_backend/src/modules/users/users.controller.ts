@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -17,6 +18,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OptionalAuth } from '../../common/decorators/optional-auth.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiResponseDto } from '../../common/dto/api-response.dto';
@@ -66,8 +68,11 @@ export class UsersController {
   @Roles(UserRole.ADMIN)
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage('Tạo tài khoản người dùng thành công')
-  async create(@Body() dto: CreateUserDto) {
-    return this.usersService.createUser(dto);
+  async create(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: CreateUserDto,
+  ) {
+    return this.usersService.createUser(dto, currentUser);
   }
 
   @Get('statistics')
@@ -153,8 +158,11 @@ export class UsersController {
   @Patch(':id/unlock')
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Đã mở khóa tài khoản người dùng thành công')
-  async unlockUser(@Param('id', VietnameseParseUUIDPipe) id: string) {
-    return this.usersService.unlockUser(id);
+  async unlockUser(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.usersService.unlockUser(currentUser, id);
   }
 
   @Patch(':id/avatar-violation')
@@ -204,10 +212,10 @@ export class UsersController {
   }
 
   @Get(':id/profile')
-  @Roles(UserRole.CLIENT, UserRole.ADMIN)
+  @OptionalAuth()
   @ResponseMessage('Lấy thông tin hồ sơ người dùng thành công')
   async getPublicProfile(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Param('id') id: string,
   ) {
     return this.usersService.getPublicProfile(currentUser, id);
@@ -218,5 +226,15 @@ export class UsersController {
   @ResponseMessage('Lấy thông tin người dùng thành công')
   async findOne(@Param('id', VietnameseParseUUIDPipe) id: string) {
     return this.usersService.findById(id);
+  }
+
+  @Delete(':id')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ResponseMessage('Đã xóa tài khoản người dùng thành công')
+  async remove(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.usersService.deleteUser(currentUser, id);
   }
 }

@@ -1,4 +1,4 @@
-import { UserRole } from '../../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../../common/enums/role.enum';
 import type { MessageSharedPostPreview } from '../../messages/interfaces/message.interface';
 import { AiMessageType } from '../enums/ai-chat.enums';
 import type { LyoraGuideEntry } from './knowledge.types';
@@ -150,7 +150,7 @@ export function buildAiChatUserTurnText(ctx: AiChatUserTurnContext): string {
 }
 
 export function getQuickPromptsByRole(role: UserRole): string[] {
-  if (role === UserRole.ADMIN) {
+  if (isAdminRole(role)) {
     return [
       'Hướng dẫn quy trình duyệt khiếu nại bài viết bị ẩn trên /admin/posts',
       'Cách tạm khóa, gỡ bài viết và quản lý hội nhóm cộng đồng trên /admin/groups',

@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import {
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { isApiError, toast, useAuthStore, useClickOutside } from "@/core";
 import {
   updateExtendedProfileSchema,
-  useProfileActivityQuery,
+  useProfileMyActivityQuery,
   useProfilePageQuery,
   useUpdateExtendedProfileMutation,
   useUploadProfileImageMutation,
-  type ProfileActivityItem,
-  type ProfileActivityTabKey,
+  type MyActivityItem,
+  type MyActivityType,
   type ProfileFriendsFilter,
   type ProfileFriendSummary,
   type ProfileTabKey,
@@ -17,15 +23,20 @@ import {
 import { useCreateDirectConversationMutation } from "@/features/conversations";
 import { useCreatePostAppealMutation, type Post } from "@/features/posts";
 import {
+  friendsKeys,
+  friendsService,
   useAcceptFriendRequestMutation,
   useAcceptedFriendsQuery,
-  useReceivedFriendRequestsQuery,
   useRemoveFriendRequestMutation,
   useSendFriendRequestMutation,
   useUnfriendMutation,
   type FriendDiscoveryItem,
 } from "@/features/friends";
-import { getClientProfilePath, ROUTES } from "@/routes/paths";
+import {
+  getClientPostDetailPath,
+  getClientProfilePath,
+  ROUTES,
+} from "@/routes/paths";
 import {
   usePostFeedController,
   type FriendContactItem,
@@ -73,12 +84,33 @@ export function useProfileController() {
   const { userId } = useParams<{ userId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const currentUser = useAuthStore((s) => s.user);
+  const isGuest = !currentUser;
+  const isOwnRouteIntent = !userId || userId === "me";
+  const canFetchProfile = !isGuest || !isOwnRouteIntent;
 
-  const profileQuery = useProfilePageQuery(userId);
-  const acceptedFriendsQuery = useAcceptedFriendsQuery();
-  const receivedRequestsQuery = useReceivedFriendRequestsQuery();
-  const activityQuery = useProfileActivityQuery(userId);
+  const profileQuery = useProfilePageQuery(userId, {
+    enabled: canFetchProfile,
+  });
+  const acceptedFriendsQuery = useAcceptedFriendsQuery({
+    enabled: !isGuest,
+  });
+
+  const profileFromQuery = profileQuery.data ?? null;
+  const isOwnProfile = Boolean(
+    currentUser &&
+      (profileFromQuery
+        ? profileFromQuery.friendshipStatus === "SELF"
+        : !userId || userId === "me" || userId === currentUser.id),
+  );
+
+  const receivedRequestsQuery = useQuery({
+    queryKey: friendsKeys.receivedRequests(),
+    queryFn: () => friendsService.getReceivedRequests(),
+    enabled: Boolean(currentUser) && isOwnProfile,
+    staleTime: 30_000,
+  });
 
   const updateProfileMutation = useUpdateExtendedProfileMutation();
   const uploadProfileImageMutation = useUploadProfileImageMutation();
@@ -90,10 +122,18 @@ export function useProfileController() {
   const createPostAppealMutation = useCreatePostAppealMutation();
 
   const tabParam = searchParams.get("tab");
-  const activeTab: ProfileTabKey =
+  const rawActiveTab: ProfileTabKey =
     tabParam === "about" || tabParam === "friends" || tabParam === "activity"
       ? tabParam
       : "overview";
+  const activeTab: ProfileTabKey =
+    rawActiveTab === "activity" && !isOwnProfile ? "overview" : rawActiveTab;
+
+  const [activityTab, setActivityTab] = useState<MyActivityType>("commented");
+  const myActivityQuery = useProfileMyActivityQuery(activityTab, {
+    enabled:
+      Boolean(currentUser) && isOwnProfile && activeTab === "activity",
+  });
 
   const [profileVisibilityFilter, setProfileVisibilityFilter] =
     useState<VisibilityFilterOption>("ALL");
@@ -120,8 +160,10 @@ export function useProfileController() {
   useClickOutside(profileMoreMenuRef, () => setIsProfileMoreMenuOpen(false));
 
   const profile = useMemo(() => {
-    const profileFromQuery = profileQuery.data ?? null;
     if (!profileFromQuery || profileFromQuery.friendshipStatus === "SELF") {
+      return profileFromQuery;
+    }
+    if (isGuest) {
       return profileFromQuery;
     }
 
@@ -131,30 +173,38 @@ export function useProfileController() {
     return isAcceptedFriend
       ? { ...profileFromQuery, friendshipStatus: "FRIEND" as const }
       : profileFromQuery;
-  }, [acceptedFriendsQuery.data, profileQuery.data]);
-  const isOwnProfile = Boolean(
-    profile
-      ? profile.friendshipStatus === "SELF"
-      : !userId ||
-          userId === "me" ||
-          (currentUser?.id && userId === currentUser.id),
-  );
+  }, [acceptedFriendsQuery.data, isGuest, profileFromQuery]);
   const isBlockedByMe = Boolean(
-    !isOwnProfile && profile?.blockStatus?.isBlockedByMe,
+    !isGuest && !isOwnProfile && profile?.blockStatus?.isBlockedByMe,
   );
   const isBlockedByTarget = Boolean(
-    !isOwnProfile && profile?.blockStatus?.isBlockedByTarget,
+    !isGuest && !isOwnProfile && profile?.blockStatus?.isBlockedByTarget,
   );
 
-  const [activityTab, setActivityTab] =
-    useState<ProfileActivityTabKey>("tagged");
-
-  // Chuyển URL /me về /{userId} mặc định khi đã xác định user hiện tại
+  // Chuyển hướng khách truy cập /me về /login; chuyển /me của user đã đăng nhập về /{userId}
   useEffect(() => {
+    if (isGuest && isOwnRouteIntent) {
+      navigate(ROUTES.AUTH.LOGIN, { replace: true, state: { from: location } });
+      return;
+    }
     if (userId === "me" && currentUser?.id) {
       navigate(getClientProfilePath(currentUser.id), { replace: true });
     }
-  }, [userId, currentUser?.id, navigate]);
+  }, [isGuest, isOwnRouteIntent, userId, currentUser?.id, navigate, location]);
+
+  // Ẩn tab lịch sử tương tác khỏi URL khi xem hồ sơ người khác
+  useEffect(() => {
+    if (rawActiveTab === "activity" && !isOwnProfile && !profileQuery.isLoading) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("tab");
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [rawActiveTab, isOwnProfile, profileQuery.isLoading, setSearchParams]);
 
   const releasePendingMediaPreviews = () => {
     pendingAvatarFileRef.current = null;
@@ -184,7 +234,7 @@ export function useProfileController() {
   }, [userId]);
 
   useEffect(() => {
-    setActivityTab("tagged");
+    setActivityTab("commented");
   }, [userId, isOwnProfile]);
 
   useEffect(() => {
@@ -263,7 +313,7 @@ export function useProfileController() {
 
   const resolvedTargetAuthorId = isOwnProfile
     ? (profile?.id ?? currentUser?.id)
-    : (profile?.id ?? userId);
+    : (profile?.id ?? (userId && userId !== "me" ? userId : undefined));
 
   const postFeed = usePostFeedController({
     limit: 10,
@@ -271,7 +321,9 @@ export function useProfileController() {
     authorId: resolvedTargetAuthorId,
     visibility:
       profileVisibilityFilter === "ALL" ? undefined : profileVisibilityFilter,
-    enabled: Boolean(resolvedTargetAuthorId) && !isBlockedByMe,
+    sort: isGuest ? "latest" : undefined,
+    enabled:
+      Boolean(resolvedTargetAuthorId) && !isBlockedByMe && canFetchProfile,
     friends: friendsForFeed,
     profileUser: profile ?? currentUser,
     hasBlockingExternalModal:
@@ -352,7 +404,17 @@ export function useProfileController() {
     acceptRequestMutation.isPending ||
     unfriendMutation.isPending;
 
+  const requireAuthForAction = (
+    message = "Vui lòng đăng nhập để tiếp tục.",
+  ): boolean => {
+    if (currentUser) return true;
+    toast.info(message);
+    navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+    return false;
+  };
+
   const handleSelectTab = (tab: ProfileTabKey) => {
+    if (tab === "activity" && !isOwnProfile) return;
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -392,6 +454,7 @@ export function useProfileController() {
   const handleOpenMessages = async () => {
     setIsFriendMenuOpen(false);
     setIsProfileMoreMenuOpen(false);
+    if (!requireAuthForAction("Vui lòng đăng nhập để nhắn tin.")) return;
     if (isBlockedByMe) {
       toast.warning("Bạn đã chặn người dùng này. Hãy bỏ chặn trước khi nhắn tin.");
       return;
@@ -437,6 +500,7 @@ export function useProfileController() {
   };
 
   const handleOpenEditModal = () => {
+    if (!requireAuthForAction()) return;
     releasePendingMediaPreviews();
     setEditForm(buildEditFormState(profile));
     setEditErrors({});
@@ -595,6 +659,7 @@ export function useProfileController() {
   const handleRequestBlockProfileUser = () => {
     setIsFriendMenuOpen(false);
     setIsProfileMoreMenuOpen(false);
+    if (!requireAuthForAction()) return;
     if (!profile || isOwnProfile) return;
     postFeed.blockFlow.handleRequestBlockUser({
       id: profile.id,
@@ -605,6 +670,7 @@ export function useProfileController() {
   const handleRequestUnblockProfileUser = () => {
     setIsFriendMenuOpen(false);
     setIsProfileMoreMenuOpen(false);
+    if (!requireAuthForAction()) return;
     if (!profile || isOwnProfile) return;
     postFeed.blockFlow.handleRequestUnblockUser({
       id: profile.id,
@@ -616,6 +682,7 @@ export function useProfileController() {
     targetUserId: string,
     targetName?: string,
   ) => {
+    if (!requireAuthForAction("Vui lòng đăng nhập để tiếp tục.")) return;
     try {
       await sendRequestMutation.mutateAsync(targetUserId);
       toast.success(
@@ -705,6 +772,7 @@ export function useProfileController() {
     targetFullName: string,
   ) => {
     setIsFriendMenuOpen(false);
+    if (!requireAuthForAction()) return;
     setUnfriendTarget({ id: targetUserId, fullName: targetFullName });
   };
 
@@ -731,51 +799,29 @@ export function useProfileController() {
     }
   };
 
-  const activityFeed = useMemo(
-    () =>
-      activityQuery.data ?? {
-        tagged: [],
-        reacted: [],
-        saved: [],
-        authored: [],
-      },
-    [activityQuery.data],
-  );
+  const activityItems = useMemo<MyActivityItem[]>(() => {
+    return (myActivityQuery.data?.pages ?? []).flatMap((page) => page.items);
+  }, [myActivityQuery.data]);
 
-  const activeActivityTab: ProfileActivityTabKey = useMemo(() => {
-    if (isOwnProfile) {
-      return activityTab === "reacted" || activityTab === "saved"
-        ? activityTab
-        : "tagged";
-    }
-    return "tagged";
-  }, [isOwnProfile, activityTab]);
-
-  const activityItems = useMemo<ProfileActivityItem[]>(() => {
-    return activityFeed[activeActivityTab] ?? [];
-  }, [activityFeed, activeActivityTab]);
-
-  const activityCounts = useMemo(
-    () => ({
-      tagged: activityFeed.tagged.length,
-      reacted: activityFeed.reacted.length,
-      saved: activityFeed.saved.length,
-      totalGrouped:
-        activityFeed.tagged.length +
-        activityFeed.reacted.length +
-        activityFeed.saved.length,
-    }),
-    [activityFeed],
-  );
-
-  const handleSelectActivityTab = (tab: ProfileActivityTabKey) => {
+  const handleSelectActivityTab = (tab: MyActivityType) => {
     setActivityTab(tab);
   };
 
-  const handleOpenActivityTab = (tab: ProfileActivityTabKey) => {
+  const handleOpenActivityTab = (tab: MyActivityType) => {
+    if (!isOwnProfile) return;
     setActivityTab(tab);
     handleSelectTab("activity");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleLoadMoreActivity = () => {
+    if (myActivityQuery.hasNextPage && !myActivityQuery.isFetchingNextPage) {
+      void myActivityQuery.fetchNextPage();
+    }
+  };
+
+  const handleOpenActivityPost = (postId: string) => {
+    navigate(getClientPostDetailPath(postId));
   };
 
   const handleNavigateToMyPosts = () => {
@@ -784,19 +830,31 @@ export function useProfileController() {
   };
 
   const handleRetryFriends = () => {
+    if (!currentUser) return;
     void acceptedFriendsQuery.refetch();
-    void receivedRequestsQuery.refetch();
+    if (isOwnProfile) {
+      void receivedRequestsQuery.refetch();
+    }
   };
 
   const handleRetryActivity = () => {
-    void activityQuery.refetch();
+    if (!currentUser || !isOwnProfile) return;
+    void myActivityQuery.refetch();
   };
 
   const handleRefetchProfile = () => {
-    void profileQuery.refetch();
-    void acceptedFriendsQuery.refetch();
-    void receivedRequestsQuery.refetch();
-    void activityQuery.refetch();
+    if (canFetchProfile) {
+      void profileQuery.refetch();
+    }
+    if (currentUser) {
+      void acceptedFriendsQuery.refetch();
+      if (isOwnProfile) {
+        void receivedRequestsQuery.refetch();
+        if (activeTab === "activity") {
+          void myActivityQuery.refetch();
+        }
+      }
+    }
     if (profile) {
       void postFeed.handleRefreshFeed();
     }
@@ -835,26 +893,131 @@ export function useProfileController() {
     }
   };
 
+  const GUEST_INTERACTION_MSG = "Vui lòng đăng nhập để tiếp tục.";
+
+  const handleReactPost: typeof postFeed.handleReactPost = (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleReactPost(...args);
+  };
+
+  const handleReactComment: typeof postFeed.handleReactComment = async (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleReactComment(...args);
+  };
+
+  const handleToggleBookmark: typeof postFeed.handleToggleBookmark = async (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleToggleBookmark(...args);
+  };
+
+  const handleSharePost: typeof postFeed.handleSharePost = (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleSharePost(...args);
+  };
+
+  const handleShareToFeed: typeof postFeed.handleShareToFeed = async (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleShareToFeed(...args);
+  };
+
+  const handleSubmitComment: typeof postFeed.handleSubmitComment = async (
+    postId,
+    event,
+    ...rest
+  ) => {
+    if (!currentUser) {
+      event.preventDefault();
+      requireAuthForAction(GUEST_INTERACTION_MSG);
+      return;
+    }
+    return postFeed.handleSubmitComment(postId, event, ...rest);
+  };
+
+  const handleFocusCommentInput: typeof postFeed.handleFocusCommentInput = (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleFocusCommentInput(...args);
+  };
+
+  const handleStartReplyComment: typeof postFeed.handleStartReplyComment = (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleStartReplyComment(...args);
+  };
+
+  const handleHidePost: typeof postFeed.handleHidePost = async (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleHidePost(...args);
+  };
+
+  const handleUndoHidePost: typeof postFeed.handleUndoHidePost = async (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleUndoHidePost(...args);
+  };
+
+  const handleDeletePost: typeof postFeed.handleDeletePost = async (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleDeletePost(...args);
+  };
+
+  const handleOpenEditPost: typeof postFeed.handleOpenEditPost = (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleOpenEditPost(...args);
+  };
+
+  const handleRequestBlockAuthor: typeof postFeed.handleRequestBlockAuthor = (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleRequestBlockAuthor(...args);
+  };
+
+  const handleOpenChatWithFriend: typeof postFeed.handleOpenChatWithFriend = (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleOpenChatWithFriend(...args);
+  };
+
+  const handleExpandComposer: typeof postFeed.handleExpandComposer = (...args) => {
+    if (!requireAuthForAction(GUEST_INTERACTION_MSG)) return;
+    return postFeed.handleExpandComposer(...args);
+  };
+
   return {
     ...postFeed,
+    handleReactPost,
+    handleReactComment,
+    handleToggleBookmark,
+    handleSharePost,
+    handleShareToFeed,
+    handleSubmitComment,
+    handleFocusCommentInput,
+    handleStartReplyComment,
+    handleHidePost,
+    handleUndoHidePost,
+    handleDeletePost,
+    handleOpenEditPost,
+    handleRequestBlockAuthor,
+    handleOpenChatWithFriend,
+    handleExpandComposer,
     currentUser,
+    isGuest,
     profile,
     isOwnProfile,
     isBlockedByMe,
     isBlockedByTarget,
-    isLoading: profileQuery.isLoading,
+    isLoading: !canFetchProfile || profileQuery.isLoading,
     isError: profileQuery.isError,
     isLoadingFriends:
-      acceptedFriendsQuery.isLoading || receivedRequestsQuery.isLoading,
+      !isGuest &&
+      (acceptedFriendsQuery.isLoading || receivedRequestsQuery.isLoading),
     isFriendsError:
-      acceptedFriendsQuery.isError || receivedRequestsQuery.isError,
+      !isGuest &&
+      (acceptedFriendsQuery.isError || receivedRequestsQuery.isError),
     activeTab,
     profileVisibilityFilter,
-    activityTab: activeActivityTab,
+    activityTab,
     activityItems,
-    activityCounts,
-    isLoadingActivity: activityQuery.isLoading,
-    isActivityError: activityQuery.isError,
+    isLoadingActivity: myActivityQuery.isLoading,
+    isActivityError: myActivityQuery.isError,
+    hasNextActivityPage: Boolean(myActivityQuery.hasNextPage),
+    isFetchingNextActivityPage: myActivityQuery.isFetchingNextPage,
+    isFetchNextActivityPageError: myActivityQuery.isFetchNextPageError,
     friendsFilter,
     friendSearchQuery,
     filteredFriendsList,
@@ -880,6 +1043,8 @@ export function useProfileController() {
     handleSelectProfileVisibilityFilter,
     handleSelectActivityTab,
     handleOpenActivityTab,
+    handleLoadMoreActivity,
+    handleOpenActivityPost,
     handleNavigateToMyPosts,
     handleSelectFriendsFilter,
     handleFriendSearchChange,

@@ -7,13 +7,14 @@ import {
   NotFoundException,
   Optional,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { randomUUID } from 'crypto';
 import { Brackets, DataSource, In, IsNull, Not, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
-import { UserRole } from '../../common/enums/role.enum';
+import { isAdminRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { UserBlocksService } from '../blocks/blocks.service';
 import { NotificationType } from '../notifications/entities/notification.entity';
@@ -219,7 +220,7 @@ export class GroupsService {
   }
 
   async findAll(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     query: GroupQueryDto,
   ): Promise<PaginatedGroupsResponse> {
     const page = query.page ?? 1;
@@ -231,34 +232,45 @@ export class GroupsService {
       .createQueryBuilder('grp')
       .leftJoinAndSelect('grp.creator', 'creator');
 
-    if (scope === 'joined') {
-      qb.innerJoin(
-        GroupMember,
-        'gm',
-        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.deletedAt IS NULL',
-        {
-          viewerId: currentUser.id,
-          approvedStatus: GroupMemberStatus.APPROVED,
-        },
-      );
-    } else if (scope === 'managed') {
-      qb.innerJoin(
-        GroupMember,
-        'gm',
-        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.role IN (:...adminRoles) AND gm.deletedAt IS NULL',
-        {
-          viewerId: currentUser.id,
-          approvedStatus: GroupMemberStatus.APPROVED,
-          adminRoles: [GroupMemberRole.OWNER, GroupMemberRole.ADMIN],
-        },
-      );
-    } else if (scope === 'invited') {
-      qb.innerJoin(
-        GroupMember,
-        'gm',
-        'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :invitedStatus AND gm.deletedAt IS NULL',
-        { viewerId: currentUser.id, invitedStatus: GroupMemberStatus.INVITED },
-      ).andWhere('grp.isLocked = false');
+    if (scope === 'joined' || scope === 'managed' || scope === 'invited') {
+      if (!currentUser) {
+        throw new UnauthorizedException(
+          'Vui lòng đăng nhập để xem danh sách hội nhóm cá nhân',
+        );
+      }
+
+      if (scope === 'joined') {
+        qb.innerJoin(
+          GroupMember,
+          'gm',
+          'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.deletedAt IS NULL',
+          {
+            viewerId: currentUser.id,
+            approvedStatus: GroupMemberStatus.APPROVED,
+          },
+        );
+      } else if (scope === 'managed') {
+        qb.innerJoin(
+          GroupMember,
+          'gm',
+          'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.role IN (:...adminRoles) AND gm.deletedAt IS NULL',
+          {
+            viewerId: currentUser.id,
+            approvedStatus: GroupMemberStatus.APPROVED,
+            adminRoles: [GroupMemberRole.OWNER, GroupMemberRole.ADMIN],
+          },
+        );
+      } else {
+        qb.innerJoin(
+          GroupMember,
+          'gm',
+          'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :invitedStatus AND gm.deletedAt IS NULL',
+          {
+            viewerId: currentUser.id,
+            invitedStatus: GroupMemberStatus.INVITED,
+          },
+        ).andWhere('grp.isLocked = false');
+      }
     } else {
       qb.andWhere('grp.isLocked = false');
     }
@@ -285,7 +297,7 @@ export class GroupsService {
       .take(limit)
       .getManyAndCount();
 
-    const items = await this.hydrateGroupSummaries(groups, currentUser.id);
+    const items = await this.hydrateGroupSummaries(groups, currentUser?.id);
     return {
       items,
       meta: new PaginationMetaDto(page, limit, totalItems),
@@ -293,20 +305,25 @@ export class GroupsService {
   }
 
   async findOne(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     groupId: string,
   ): Promise<GroupDetailResponse> {
     const group = await this.getGroupOrThrow(groupId);
-    const membership = await this.groupMemberRepository.findOne({
-      where: { groupId: group.id, userId: currentUser.id },
-    });
+    if (!currentUser && group.isLocked) {
+      throw new ForbiddenException('Hội nhóm này hiện đang bị tạm khóa.');
+    }
+
+    const membership = currentUser
+      ? await this.groupMemberRepository.findOne({
+          where: { groupId: group.id, userId: currentUser.id },
+        })
+      : null;
 
     const isGroupAdmin =
       membership?.status === GroupMemberStatus.APPROVED &&
       (membership.role === GroupMemberRole.OWNER ||
         membership.role === GroupMemberRole.ADMIN);
-    const canViewAdminCounts =
-      isGroupAdmin || currentUser.role === UserRole.ADMIN;
+    const canViewAdminCounts = isGroupAdmin || isAdminRole(currentUser?.role);
 
     const [inviter, pendingRequestsCount, pendingPostsCount] =
       await Promise.all([
@@ -432,7 +449,7 @@ export class GroupsService {
 
   async remove(currentUser: AuthenticatedUser, groupId: string): Promise<void> {
     const group = await this.getGroupOrThrow(groupId);
-    if (currentUser.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser.role)) {
       const membership = await this.groupMemberRepository.findOne({
         where: {
           groupId: group.id,
@@ -615,16 +632,25 @@ export class GroupsService {
   }
 
   async getMembers(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     groupId: string,
     query: GroupMemberQueryDto,
   ): Promise<PaginatedGroupMembersResponse> {
     const group = await this.getGroupOrThrow(groupId);
+    if (!currentUser && group.isLocked) {
+      throw new ForbiddenException('Hội nhóm này hiện đang bị tạm khóa.');
+    }
 
     if (
       group.privacy === GroupPrivacy.PRIVATE &&
-      currentUser.role !== UserRole.ADMIN
+      !isAdminRole(currentUser?.role)
     ) {
+      if (!currentUser) {
+        throw new ForbiddenException(
+          'Đây là nhóm riêng tư. Vui lòng tham gia nhóm để xem danh sách thành viên.',
+        );
+      }
+
       const viewerMembership = await this.groupMemberRepository.findOne({
         where: {
           groupId: group.id,
@@ -935,7 +961,7 @@ export class GroupsService {
       throw new NotFoundException('Không tìm thấy thành viên trong nhóm');
     }
 
-    const isSystemAdmin = currentUser.role === UserRole.ADMIN;
+    const isSystemAdmin = isAdminRole(currentUser.role);
     const actorMembership = await this.groupMemberRepository.findOne({
       where: {
         groupId: group.id,
@@ -1707,7 +1733,7 @@ export class GroupsService {
     group: Group,
     currentUser?: AuthenticatedUser,
   ): void {
-    if (currentUser?.role === UserRole.ADMIN) {
+    if (isAdminRole(currentUser?.role)) {
       return;
     }
     if (group.isLocked) {
@@ -1735,7 +1761,7 @@ export class GroupsService {
         status: GroupMemberStatus.APPROVED,
       },
     });
-    if (currentUser.role === UserRole.ADMIN) {
+    if (isAdminRole(currentUser.role)) {
       return {
         group,
         membership: membership ?? null,
@@ -1828,9 +1854,12 @@ export class GroupsService {
 
   private async hydrateGroupSummaries(
     groups: Group[],
-    viewerId: string,
+    viewerId?: string,
   ): Promise<GroupSummaryResponse[]> {
     if (groups.length === 0) return [];
+    if (!viewerId) {
+      return groups.map((group) => this.mapGroupSummary(group, null));
+    }
     const groupIds = groups.map((g) => g.id);
     const memberships = await this.groupMemberRepository.find({
       where: { groupId: In(groupIds), userId: viewerId },

@@ -17,6 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OptionalAuth } from '../../common/decorators/optional-auth.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
@@ -80,18 +81,20 @@ export class GroupsController {
   }
 
   @Get()
+  @OptionalAuth()
   @ResponseMessage('Lấy danh sách hội nhóm thành công')
   async findAll(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Query() query: GroupQueryDto,
   ) {
     return this.groupsService.findAll(currentUser, query);
   }
 
   @Get(':id')
+  @OptionalAuth()
   @ResponseMessage('Lấy thông tin chi tiết hội nhóm thành công')
   async findOne(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Param('id', VietnameseParseUUIDPipe) id: string,
   ) {
     return this.groupsService.findOne(currentUser, id);
@@ -150,9 +153,10 @@ export class GroupsController {
   }
 
   @Get(':id/members')
+  @OptionalAuth()
   @ResponseMessage('Lấy danh sách thành viên hội nhóm thành công')
   async getMembers(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Param('id', VietnameseParseUUIDPipe) id: string,
     @Query() query: GroupMemberQueryDto,
   ) {

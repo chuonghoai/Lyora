@@ -45,10 +45,10 @@ export const ChatPostEmbedCard: React.FC<ChatPostEmbedCardProps> = ({
         </span>
         <div className="min-w-0 space-y-0.5">
           <p className="font-semibold text-foreground">
-            Bài viết hiện không khả dụng
+            Bài viết không tồn tại hoặc đã bị xóa
           </p>
           <p className="leading-relaxed text-muted">
-            Nội dung này có thể đã bị xóa, ẩn hoặc giới hạn quyền xem.
+            Nội dung này có thể đã bị xóa vĩnh viễn, bị ẩn hoặc giới hạn quyền xem.
           </p>
         </div>
       </div>

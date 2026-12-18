@@ -35,6 +35,7 @@ describe('UsersController Profile Endpoints (Pipe, Route Order & RBAC)', () => {
       | 'getAdminUserProfile'
       | 'lockUser'
       | 'unlockUser'
+      | 'deleteUser'
     >
   >;
   let profileMediaServiceMock: jest.Mocked<
@@ -107,6 +108,7 @@ describe('UsersController Profile Endpoints (Pipe, Route Order & RBAC)', () => {
       getAdminUserProfile: jest.fn(),
       lockUser: jest.fn(),
       unlockUser: jest.fn(),
+      deleteUser: jest.fn(),
     };
 
     profileMediaServiceMock = {
@@ -241,6 +243,24 @@ describe('UsersController Profile Endpoints (Pipe, Route Order & RBAC)', () => {
     expect(rolesGuard.canActivate(createHttpContext('create', adminUser))).toBe(
       true,
     );
+    expect(rolesGuard.canActivate(createHttpContext('getPublicProfile'))).toBe(
+      true,
+    );
+    expect(() =>
+      rolesGuard.canActivate(createHttpContext('remove', adminUser)),
+    ).toThrow(ForbiddenException);
+
+    const superAdminUser: AuthenticatedUser = {
+      id: selfId,
+      email: 'superadmin@lyora.vn',
+      role: UserRole.SUPER_ADMIN,
+    };
+    expect(
+      rolesGuard.canActivate(createHttpContext('remove', superAdminUser)),
+    ).toBe(true);
+    expect(
+      rolesGuard.canActivate(createHttpContext('findAll', superAdminUser)),
+    ).toBe(true);
   });
 
   it('validates CreateUserDto inputs and delegates POST /users to UsersService.createUser', async () => {
@@ -286,12 +306,17 @@ describe('UsersController Profile Endpoints (Pipe, Route Order & RBAC)', () => {
           email: 'user@lyora.vn',
           password: 'password123',
           fullName: 'Người dùng mới',
-          role: 'SUPER_ADMIN',
+          role: 'UNKNOWN_ROLE',
         },
         { type: 'body', metatype: CreateUserDto },
       ),
     ).rejects.toThrow(BadRequestException);
 
+    const superAdminUser: AuthenticatedUser = {
+      id: selfId,
+      email: 'superadmin@lyora.vn',
+      role: UserRole.SUPER_ADMIN,
+    };
     const dto = (await validationPipe.transform(
       {
         email: 'admin.new@lyora.vn',
@@ -309,8 +334,11 @@ describe('UsersController Profile Endpoints (Pipe, Route Order & RBAC)', () => {
       isActive: true,
     } as never);
 
-    const created = await controller.create(dto);
-    expect(usersServiceMock.createUser).toHaveBeenCalledWith(dto);
+    const created = await controller.create(superAdminUser, dto);
+    expect(usersServiceMock.createUser).toHaveBeenCalledWith(
+      dto,
+      superAdminUser,
+    );
     expect(created.role).toBe(UserRole.ADMIN);
   });
 

@@ -15,7 +15,7 @@ import {
 } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
 import type { JwtPayload } from '../../common/interfaces/authenticated-user.interface';
-import { UserRole } from '../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../common/enums/role.enum';
 import { PlatformActivityService } from '../platform-activity/platform-activity.service';
 import {
   REALTIME_AI_CHAT_SERVICE,
@@ -134,7 +134,7 @@ export class RealtimeGateway
       });
       if (
         !payload.sub ||
-        (payload.role !== UserRole.CLIENT && payload.role !== UserRole.ADMIN)
+        (payload.role !== UserRole.CLIENT && !isAdminRole(payload.role))
       ) {
         throw new UnauthorizedException();
       }

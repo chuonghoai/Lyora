@@ -45,6 +45,7 @@ export interface AdminUsersSummaryCounts {
   all: number;
   client: number;
   admin: number;
+  superAdmin?: number;
   active: number;
   locked: number;
   online: number;
@@ -102,10 +103,16 @@ export interface LockUserPayload {
   reason: string;
 }
 
+export interface DeleteUserResponse {
+  deleted: boolean;
+  id: string;
+}
+
 export interface UserStatistics {
   totalUsers: number;
   clientCount: number;
   adminCount: number;
+  superAdminCount?: number;
   activeCount: number;
   inactiveCount: number;
   newUsersToday: number;

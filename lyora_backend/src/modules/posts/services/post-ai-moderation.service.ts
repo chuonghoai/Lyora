@@ -11,7 +11,7 @@ import {
   REDIS_KEYS,
   REDIS_TTL,
 } from '../../../common/constants/redis-keys.constant';
-import { UserRole } from '../../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../../common/enums/role.enum';
 import { RedisService } from '../../../redis/redis.service';
 import { AiService } from '../../ai/ai.service';
 import {
@@ -243,12 +243,11 @@ export class PostAiModerationService {
     }
 
     const startedAt = Date.now();
-    const actorRole =
-      input.actorRole === UserRole.ADMIN
-        ? AiActorRole.ADMIN
-        : input.actorRole === UserRole.CLIENT
-          ? AiActorRole.CLIENT
-          : null;
+    const actorRole = isAdminRole(input.actorRole)
+      ? AiActorRole.ADMIN
+      : input.actorRole === UserRole.CLIENT
+        ? AiActorRole.CLIENT
+        : null;
     const primaryModelName = this.aiService.modelName || null;
 
     const sanitizedContent = sanitizeUntrustedTagText(input.content, 4000);

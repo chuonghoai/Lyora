@@ -1,5 +1,5 @@
 export const CORE_CONSTANTS = {
-  APP_NAME: "Lyora Platform",
+  APP_NAME: "Lyora",
   DEFAULT_PAGE_SIZE: 10,
   MAX_PAGE_SIZE: 100,
   DATE_FORMAT: "DD/MM/YYYY",
@@ -19,6 +19,8 @@ export const CORE_CONSTANTS = {
     AUTH_REFRESH: "/auth/refresh",
     AUTH_LOGOUT: "/auth/logout",
     AUTH_ME: "/auth/me",
+    AUTH_CHANGE_PASSWORD: "/auth/change-password",
+    AUTH_SESSIONS: "/auth/sessions",
     USERS: "/users",
     USERS_STATISTICS: "/users/statistics",
     POSTS: "/posts",

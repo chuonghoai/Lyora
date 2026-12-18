@@ -33,7 +33,12 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('Không tìm thấy thông tin người dùng');
     }
 
-    if (!requiredRoles.includes(user.role)) {
+    const hasRequiredRole =
+      requiredRoles.includes(user.role) ||
+      (user.role === UserRole.SUPER_ADMIN &&
+        requiredRoles.includes(UserRole.ADMIN));
+
+    if (!hasRequiredRole) {
       throw new ForbiddenException(
         'Bạn không có quyền truy cập tài nguyên này',
       );

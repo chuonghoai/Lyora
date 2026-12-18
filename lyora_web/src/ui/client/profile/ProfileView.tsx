@@ -90,7 +90,7 @@ export const ProfileView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          {!controller.isOwnProfile && (
+          {!controller.isOwnProfile && !controller.isGuest && (
             <Button
               type="button"
               variant="ghost"
@@ -142,31 +142,35 @@ export const ProfileView: React.FC = () => {
           {controller.activeTab === "friends" && (
             <ProfileFriendsSection controller={controller} />
           )}
-          {controller.activeTab === "activity" && (
+          {controller.activeTab === "activity" && controller.isOwnProfile && (
             <ProfileActivitySection controller={controller} />
           )}
         </>
       )}
 
       {/* Modal Chỉnh sửa Hồ sơ cá nhân & Các Modal Tương tác Bài viết */}
-      <ProfileEditModal controller={controller} />
+      {!controller.isGuest && <ProfileEditModal controller={controller} />}
       <PostDetailModal controller={controller} />
-      <PostEditModal
-        post={controller.editingPost}
-        friends={controller.friends}
-        profileUser={controller.profileUser}
-        onClose={controller.handleCloseEditPost}
-        onOpenLightbox={controller.handleOpenLightbox}
-      />
+      {!controller.isGuest && (
+        <PostEditModal
+          post={controller.editingPost}
+          friends={controller.friends}
+          profileUser={controller.profileUser}
+          onClose={controller.handleCloseEditPost}
+          onOpenLightbox={controller.handleOpenLightbox}
+        />
+      )}
       <PostReactionsModal controller={controller} />
-      <SharePostModal
-        post={controller.shareTargetPost}
-        currentUser={controller.currentUser}
-        isSubmitting={controller.isSharingPost}
-        onClose={controller.handleCloseShareModal}
-        onShareToFeed={controller.handleShareToFeed}
-        onCopyLink={controller.handleCopyShareLink}
-      />
+      {!controller.isGuest && (
+        <SharePostModal
+          post={controller.shareTargetPost}
+          currentUser={controller.currentUser}
+          isSubmitting={controller.isSharingPost}
+          onClose={controller.handleCloseShareModal}
+          onShareToFeed={controller.handleShareToFeed}
+          onCopyLink={controller.handleCopyShareLink}
+        />
+      )}
       <PostSharesModal
         isOpen={Boolean(controller.sharesModalPostId)}
         shareCount={controller.sharesModalPost?.shareCount ?? 0}
@@ -180,12 +184,14 @@ export const ProfileView: React.FC = () => {
         onOpenUserProfile={controller.handleOpenUserProfile}
       />
       <MediaLightboxModal controller={controller} />
-      <PostAppealModal
-        post={controller.appealTargetPost}
-        isSubmitting={controller.isSubmittingAppeal}
-        onClose={controller.handleCloseAppealModal}
-        onSubmitAppeal={controller.handleSubmitPostAppeal}
-      />
+      {!controller.isGuest && (
+        <PostAppealModal
+          post={controller.appealTargetPost}
+          isSubmitting={controller.isSubmittingAppeal}
+          onClose={controller.handleCloseAppealModal}
+          onSubmitAppeal={controller.handleSubmitPostAppeal}
+        />
+      )}
 
       <ConfirmModal
         isOpen={Boolean(controller.unfriendTarget)}
@@ -227,7 +233,9 @@ export const ProfileView: React.FC = () => {
         }
       />
 
-      <BlockUserFlowModals controller={controller.blockFlow} />
+      {!controller.isGuest && (
+        <BlockUserFlowModals controller={controller.blockFlow} />
+      )}
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ApiError, ApiResponse, PaginationMeta } from '@/core';
+import { isAdminRole, type ApiError, type ApiResponse, type PaginationMeta } from '@/core';
 import {
   buildFinalLockReason,
   createAdminUserFormSchema,
@@ -152,6 +152,10 @@ describe('Admin Users Management - Model, Lock Notice & UserService', () => {
         success: true,
         data: { ...mockUserItem, isActive: true, lockReason: null },
       } satisfies ApiResponse<AdminUserSummaryItem>),
+      deleteUser: vi.fn().mockResolvedValue({
+        success: true,
+        data: { deleted: true, id: 'user-1' },
+      }),
       flagAvatarViolation: vi.fn(),
       clearAvatarViolation: vi.fn(),
       flagCoverViolation: vi.fn(),
@@ -199,6 +203,10 @@ describe('Admin Users Management - Model, Lock Notice & UserService', () => {
       role: 'ADMIN',
     });
     expect(createdUser.role).toBe('ADMIN');
+
+    const deletedUser = await service.deleteUser('  user-1  ');
+    expect(repoMock.deleteUser).toHaveBeenCalledWith('user-1');
+    expect(deletedUser).toEqual({ deleted: true, id: 'user-1' });
   });
 
   it('validates createAdminUserFormSchema for fullName, email, password, confirmPassword and role', () => {
@@ -231,5 +239,23 @@ describe('Admin Users Management - Model, Lock Notice & UserService', () => {
         role: 'ADMIN',
       }).success,
     ).toBe(true);
+
+    expect(
+      createAdminUserFormSchema.safeParse({
+        fullName: 'Super Admin',
+        email: 'super@lyora.vn',
+        password: 'password123',
+        confirmPassword: 'password123',
+        role: 'SUPER_ADMIN',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('isAdminRole recognizes ADMIN and SUPER_ADMIN only', () => {
+    expect(isAdminRole('ADMIN')).toBe(true);
+    expect(isAdminRole('SUPER_ADMIN')).toBe(true);
+    expect(isAdminRole('CLIENT')).toBe(false);
+    expect(isAdminRole(null)).toBe(false);
+    expect(isAdminRole(undefined)).toBe(false);
   });
 });

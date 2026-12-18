@@ -2,11 +2,15 @@ import { clearClientSessionArtifacts, isApiError, logger, TokenStorage } from '@
 import { authRepository, type IAuthRepository } from '../repositories/auth.repository';
 import type {
   AuthSession,
+  ChangePasswordPayload,
+  ChangePasswordResponse,
   LoginCredentials,
   OtpSentResponse,
   RegisterCredentials,
   ResetPasswordPayload,
+  RevokeOtherSessionsResponse,
   SendOtpPayload,
+  UserSessionItem,
   VerifyForgotOtpPayload,
   VerifyForgotOtpResponse,
 } from '../types/auth.types';
@@ -18,6 +22,10 @@ export interface IAuthService {
   sendForgotPasswordOtp(payload: SendOtpPayload): Promise<OtpSentResponse>;
   verifyForgotPasswordOtp(payload: VerifyForgotOtpPayload): Promise<VerifyForgotOtpResponse>;
   resetPassword(payload: ResetPasswordPayload): Promise<void>;
+  changePassword(payload: ChangePasswordPayload): Promise<ChangePasswordResponse>;
+  getSessions(): Promise<UserSessionItem[]>;
+  revokeSession(sessionId: string): Promise<void>;
+  revokeOtherSessions(): Promise<RevokeOtherSessionsResponse>;
   refreshSession(force?: boolean): Promise<AuthSession | null>;
   logout(): Promise<void>;
   getCurrentSession(): AuthSession | null;
@@ -80,6 +88,37 @@ export class AuthService implements IAuthService {
 
   async resetPassword(payload: ResetPasswordPayload): Promise<void> {
     await this.repository.resetPassword(payload);
+  }
+
+  async changePassword(payload: ChangePasswordPayload): Promise<ChangePasswordResponse> {
+    if (!this.repository.changePassword) {
+      throw new Error('Chức năng đổi mật khẩu hiện chưa khả dụng.');
+    }
+    const response = await this.repository.changePassword(payload);
+    return response.data;
+  }
+
+  async getSessions(): Promise<UserSessionItem[]> {
+    if (!this.repository.getSessions) {
+      return [];
+    }
+    const response = await this.repository.getSessions();
+    return Array.isArray(response.data) ? response.data : [];
+  }
+
+  async revokeSession(sessionId: string): Promise<void> {
+    if (!this.repository.revokeSession) {
+      throw new Error('Chức năng quản lý phiên đăng nhập hiện chưa khả dụng.');
+    }
+    await this.repository.revokeSession(sessionId);
+  }
+
+  async revokeOtherSessions(): Promise<RevokeOtherSessionsResponse> {
+    if (!this.repository.revokeOtherSessions) {
+      throw new Error('Chức năng quản lý phiên đăng nhập hiện chưa khả dụng.');
+    }
+    const response = await this.repository.revokeOtherSessions();
+    return response.data;
   }
 
   async refreshSession(force: boolean = false): Promise<AuthSession | null> {

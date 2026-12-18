@@ -219,6 +219,7 @@ export default function SearchResultsView(): React.ReactElement {
     !controller.isHashtagSearch &&
     (controller.activeTab === 'all' || controller.activeTab === 'people');
   const showGroups =
+    controller.isAuthenticated &&
     !controller.isHashtagSearch &&
     (controller.activeTab === 'all' || controller.activeTab === 'groups');
   const showHashtags =
@@ -270,7 +271,9 @@ export default function SearchResultsView(): React.ReactElement {
           )}
         </div>
         <nav aria-label="Loại kết quả" className="mt-5 flex gap-2 overflow-x-auto">
-          {tabs.map((tab) => (
+          {tabs
+            .filter((tab) => controller.isAuthenticated || tab.id !== 'groups')
+            .map((tab) => (
             <button
               key={tab.id}
               type="button"

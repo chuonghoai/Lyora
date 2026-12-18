@@ -66,6 +66,7 @@ export interface AdminPostItemResponse {
   groupApprovalStatus?: string | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreviewResponse | null;
+  isSharedPostUnavailable?: boolean;
   moderationStatus: PostModerationStatus;
   moderationReason: string | null;
   moderatedAt: string | null;

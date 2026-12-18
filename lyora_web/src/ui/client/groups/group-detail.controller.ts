@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useMemo, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
 import { useAcceptedFriendsQuery } from '@/features/friends';
 import { useApproveAllGroupJoinRequestsMutation, useApproveAllGroupPostsMutation, useApproveGroupJoinRequestMutation, useApproveGroupPostMutation, useCancelGroupJoinRequestMutation, useDeleteGroupMutation, useGroupDetailQuery, useGroupJoinRequestsQuery, useGroupMembersQuery, useGroupMyPostsQuery, useGroupPendingPostsQuery, useInviteGroupFriendsMutation, useJoinGroupMutation, useLeaveCommunityGroupMutation, usePinGroupPostMutation, useRejectAllGroupJoinRequestsMutation, useRejectAllGroupPostsMutation, useRejectGroupJoinRequestMutation, useRejectGroupPostMutation, useRemoveCommunityGroupMemberMutation, useRespondGroupInvitationMutation, useUpdateGroupMemberRoleMutation, useUpdateGroupMutation, type GroupMemberRole, type UpdateGroupPayload } from '@/features/groups';
@@ -29,9 +29,20 @@ function getErrorMessage(error: unknown): string {
 
 export function useGroupDetailController() {
   const { groupId } = useParams<{ groupId: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.user);
+
+  const requireAuthForAction = useCallback(
+    (message = 'Vui lòng đăng nhập để thực hiện thao tác này.'): boolean => {
+      if (currentUser) return true;
+      toast.info(message);
+      navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+      return false;
+    },
+    [currentUser, location, navigate],
+  );
 
   const [memberSearch, setMemberSearch] = useState('');
   const debouncedMemberSearch = useDebounce(memberSearch, 300);
@@ -235,6 +246,7 @@ export function useGroupDetailController() {
   };
 
   const handleJoinGroup = async () => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để tham gia hội nhóm.')) return;
     if (!group) return;
     if (group.joinPolicy === 'QUESTIONS_REQUIRED') {
       setIsQuestionsModalOpen(true);
@@ -269,6 +281,9 @@ export function useGroupDetailController() {
   };
 
   const handleCancelJoinRequest = async () => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để hủy yêu cầu gia nhập.')) {
+      return;
+    }
     if (!group) return;
     try {
       await cancelRequestMutation.mutateAsync(group.id);
@@ -279,6 +294,9 @@ export function useGroupDetailController() {
   };
 
   const handleRespondInvitation = async (action: 'ACCEPT' | 'DECLINE') => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để phản hồi lời mời tham gia nhóm.')) {
+      return;
+    }
     if (!group) return;
     try {
       const res = await respondInvitationMutation.mutateAsync({
@@ -298,6 +316,7 @@ export function useGroupDetailController() {
   };
 
   const handleClickLeave = () => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để rời khỏi hội nhóm.')) return;
     if (!group) return;
     if (isOwner && group.membersCount > 1) {
       setIsTransferOwnerModalOpen(true);
@@ -651,7 +670,10 @@ export function useGroupDetailController() {
     handleSubmitJoinQuestions,
     handleCancelJoinRequest,
     handleRespondInvitation,
-    handleOpenInviteModal: () => setIsInviteModalOpen(true),
+    handleOpenInviteModal: () => {
+      if (!requireAuthForAction('Vui lòng đăng nhập để mời bạn bè vào nhóm.')) return;
+      setIsInviteModalOpen(true);
+    },
     handleCloseInviteModal: () => setIsInviteModalOpen(false),
     handleInviteFriends,
     handleClickLeave,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   isApiError,
   localStorageService,
@@ -130,9 +130,20 @@ function resolveAudioExtension(mimeType: string): string {
 }
 
 export function usePostFeedController(options: UsePostFeedControllerOptions) {
+  const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
+
+  const requireAuthForAction = useCallback(
+    (message = 'Vui lòng đăng nhập để tương tác với bài viết.'): boolean => {
+      if (currentUser) return true;
+      toast.info(message);
+      navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+      return false;
+    },
+    [currentUser, location, navigate],
+  );
   const draftStorageKey =
     options.draftStorageKey ??
     (options.groupId
@@ -262,13 +273,14 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   const handleRequestBlockAuthor = useCallback(
     (authorId: string, authorName: string) => {
+      if (!requireAuthForAction()) return;
       if (!authorId || authorId === currentUser?.id) return;
       blockFlow.handleRequestBlockUser({
         id: authorId,
         fullName: authorName.trim() || 'Thành viên Lyora',
       });
     },
-    [blockFlow, currentUser?.id],
+    [blockFlow, currentUser?.id, requireAuthForAction],
   );
 
   const postReactionsQuery = usePostReactionsQuery(
@@ -451,8 +463,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   // Composer handlers
   const handleExpandComposer = useCallback(() => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để đăng bài viết.')) return;
     setIsComposerExpanded(true);
-  }, []);
+  }, [requireAuthForAction]);
 
   const handleCollapseComposer = () => {
     composerDragDepthRef.current = 0;
@@ -977,6 +990,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   // Post interactions
   const handleReactPost = (postId: string, reactionType: ReactionType) => {
+    if (!requireAuthForAction()) return;
     debouncedReaction.react(postId, reactionType);
   };
 
@@ -985,6 +999,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     commentId: string,
     reactionType: ReactionType,
   ) => {
+    if (!requireAuthForAction()) return;
     try {
       await reactCommentMutation.mutateAsync({ postId, commentId, reactionType });
     } catch (err) {
@@ -1031,6 +1046,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleToggleBookmark = async (postId: string) => {
+    if (!requireAuthForAction()) return;
     try {
       const updated = await bookmarkPostMutation.mutateAsync(postId);
       if (updated.isBookmarked) {
@@ -1047,6 +1063,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleSharePost = (postId: string) => {
+    if (!requireAuthForAction()) return;
     setShareTargetPostId(postId);
   };
 
@@ -1109,6 +1126,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleHidePost = async (postId: string) => {
+    if (!requireAuthForAction()) return;
     setTemporarilyHiddenIds((prev) => ({ ...prev, [postId]: true }));
     if (detailPostId === postId) {
       setDetailPostId(null);
@@ -1192,6 +1210,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleDeletePost = async (postId: string) => {
+    if (!requireAuthForAction()) return;
     try {
       await deletePostMutation.mutateAsync(postId);
       if (detailPostId === postId) {
@@ -1207,6 +1226,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleOpenChatWithFriend = (friendId: string) => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để nhắn tin.')) return;
     setReactionsPopover(null);
     if (options.onOpenChatWithFriend) {
       options.onOpenChatWithFriend(friendId);
@@ -1297,6 +1317,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleFocusCommentInput = (postId: string, suffix: 'feed' | 'modal' = 'feed') => {
+    if (!requireAuthForAction()) return;
     setExpandedCommentsMap((prev) => ({ ...prev, [postId]: true }));
     const inputEl = document.getElementById(`comment-input-${suffix}-${postId}`);
     inputEl?.focus();
@@ -1307,6 +1328,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     comment: PostComment,
     suffix: 'feed' | 'modal' = 'feed',
   ) => {
+    if (!requireAuthForAction()) return;
     setReplyingComments((prev) => ({
       ...prev,
       [postId]: {
@@ -1327,6 +1349,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   const handleSubmitComment = async (postId: string, e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAuthForAction()) return;
     const rawValue = commentDrafts[postId] ?? '';
     const mediaItem = commentMediaDrafts[postId] ?? null;
     const replyTarget = replyingComments[postId] ?? null;
@@ -1420,6 +1443,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   return {
     currentUser,
+    isAuthenticated: Boolean(currentUser),
     profileUser: resolvedProfileUser,
     friends: options.friends,
     posts,
