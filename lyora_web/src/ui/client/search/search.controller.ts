@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { isApiError, toast } from "@/core";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { isApiError, toast, useAuthStore } from "@/core";
 import {
   useAcceptFriendRequestMutation,
   useFriendSearchQuery,
@@ -21,8 +21,11 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function useSearchController() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const currentUser = useAuthStore((s) => s.user);
+  const isAuthenticated = Boolean(currentUser);
   const query = (searchParams.get("q") ?? "").trim();
   const isHashtagSearch = query.startsWith("#");
   const strippedHashtagQuery = isHashtagSearch
@@ -31,7 +34,7 @@ export function useSearchController() {
   const tabParam = searchParams.get("tab");
   const activeTab: SearchResultTab =
     tabParam === "people" ||
-    tabParam === "groups" ||
+    (tabParam === "groups" && isAuthenticated) ||
     tabParam === "posts" ||
     tabParam === "hashtags"
       ? tabParam
@@ -39,7 +42,7 @@ export function useSearchController() {
   const peopleQuery = useFriendSearchQuery(isHashtagSearch ? "" : query);
   const groupsQuery = useGroupsQuery(
     { scope: "discover", search: isHashtagSearch ? "" : query, limit: 8 },
-    { enabled: !isHashtagSearch && query.length >= 2 },
+    { enabled: isAuthenticated && !isHashtagSearch && query.length >= 2 },
   );
   const hashtagSuggestionsQuery = useHashtagSuggestionsQuery(
     strippedHashtagQuery,
@@ -74,7 +77,15 @@ export function useSearchController() {
     });
   };
 
+  const requireAuth = (): boolean => {
+    if (isAuthenticated) return true;
+    toast.info("Vui lòng đăng nhập để tiếp tục.");
+    navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+    return false;
+  };
+
   const handleSendRequest = async (userId: string, fullName: string) => {
+    if (!requireAuth()) return;
     try {
       await sendRequestMutation.mutateAsync(userId);
       toast.success(`Đã gửi lời mời kết bạn đến ${fullName}.`);
@@ -84,6 +95,7 @@ export function useSearchController() {
   };
 
   const handleAcceptRequest = async (userId: string, fullName: string) => {
+    if (!requireAuth()) return;
     try {
       await acceptRequestMutation.mutateAsync(userId);
       toast.success(`Bạn và ${fullName} hiện là bạn bè.`);
@@ -97,6 +109,7 @@ export function useSearchController() {
     fullName: string,
     isIncoming: boolean,
   ) => {
+    if (!requireAuth()) return;
     try {
       await removeRequestMutation.mutateAsync(userId);
       toast.info(
@@ -127,6 +140,7 @@ export function useSearchController() {
   const handleBackToFeed = () => navigate(ROUTES.CLIENT.ROOT);
 
   return {
+    isAuthenticated,
     query,
     isHashtagSearch,
     strippedHashtagQuery,

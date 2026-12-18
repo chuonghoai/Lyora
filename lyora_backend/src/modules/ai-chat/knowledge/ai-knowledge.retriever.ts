@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { UserRole } from '../../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../../common/enums/role.enum';
 import { ADMIN_LYORA_GUIDES } from './guides/admin.guides';
 import { CLIENT_LYORA_GUIDES } from './guides/client.guides';
 import { COMMON_LYORA_GUIDES } from './guides/common.guides';
@@ -253,7 +253,7 @@ export class AiKnowledgeRetriever {
     if (topScore < 4 || selected.length === 0) {
       pushIfAllowed(this.byId.get('common-unsupported-features'));
       pushIfAllowed(this.byId.get('common-about-lyora-and-policy'));
-      if (role === UserRole.ADMIN) {
+      if (isAdminRole(role)) {
         pushIfAllowed(this.byId.get('admin-navigation-and-dashboard'));
       } else {
         pushIfAllowed(this.byId.get('client-navigation-overview'));
@@ -269,7 +269,7 @@ export class AiKnowledgeRetriever {
   private isAudienceAllowed(entry: LyoraGuideEntry, role: UserRole): boolean {
     if (entry.audience === 'COMMON') return true;
     if (entry.audience === 'CLIENT') return true;
-    return role === UserRole.ADMIN;
+    return isAdminRole(role);
   }
 
   private scoreGuide(

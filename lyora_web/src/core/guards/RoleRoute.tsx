@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/core/store/authStore';
 import { toast } from '@/core/toast';
-import type { UserRole } from '@/core/types';
+import { isAdminRole, type UserRole } from '@/core/types';
 import { ROUTES } from '@/routes/paths';
 
 interface RoleRouteProps {
@@ -31,7 +31,7 @@ export function resolveRoleAccess(params: {
   }
 
   if (userRole && !allowedRoles.includes(userRole)) {
-    if (userRole === 'ADMIN') {
+    if (isAdminRole(userRole)) {
       return {
         allowed: false,
         redirectTo: ROUTES.ADMIN.DASHBOARD,

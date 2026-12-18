@@ -81,6 +81,17 @@ export function useUnlockUserMutation() {
   });
 }
 
+export function useDeleteUserMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: string) => userService.deleteUser(userId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
+    },
+  });
+}
+
 export function useCreateAdminUserMutation() {
   const queryClient = useQueryClient();
 

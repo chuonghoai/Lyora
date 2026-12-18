@@ -11,7 +11,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { Brackets, DataSource, In, IsNull, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
-import { UserRole } from '../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../common/enums/role.enum';
 import { UserBlocksService } from '../blocks/blocks.service';
 import { ConversationMember } from '../conversations/entities/conversation-member.entity';
 import { Conversation } from '../conversations/entities/conversation.entity';
@@ -718,7 +718,10 @@ export class MessagesService implements RealtimeMessagesService {
           duration: null,
           sharedPost: row.sharedPostId
             ? { id: row.sharedPostId, isUnavailable: true }
-            : null,
+            : {
+                id: extractPostIdFromLinkInput(row.sharedPostUrl) ?? '',
+                isUnavailable: true,
+              },
           createdAt,
           senderId: row.senderId,
           senderName,
@@ -1454,11 +1457,16 @@ export class MessagesService implements RealtimeMessagesService {
           : (msg.supportConversationId ?? '');
 
       const sharedPost =
-        msg.type === MessageType.POST && msg.sharedPostId
-          ? (postPreviewMap.get(msg.sharedPostId) ?? {
-              id: msg.sharedPostId,
-              isUnavailable: true,
-            })
+        msg.type === MessageType.POST
+          ? msg.sharedPostId
+            ? (postPreviewMap.get(msg.sharedPostId) ?? {
+                id: msg.sharedPostId,
+                isUnavailable: true,
+              })
+            : {
+                id: extractPostIdFromLinkInput(msg.sharedPostUrl) ?? '',
+                isUnavailable: true,
+              }
           : null;
 
       let replyTo: MessageReplyPreview | null = null;
@@ -1469,11 +1477,16 @@ export class MessagesService implements RealtimeMessagesService {
             ? target.attachments
             : [];
           const replySharedPost =
-            target.type === MessageType.POST && target.sharedPostId
-              ? (postPreviewMap.get(target.sharedPostId) ?? {
-                  id: target.sharedPostId,
-                  isUnavailable: true,
-                })
+            target.type === MessageType.POST
+              ? target.sharedPostId
+                ? (postPreviewMap.get(target.sharedPostId) ?? {
+                    id: target.sharedPostId,
+                    isUnavailable: true,
+                  })
+                : {
+                    id: extractPostIdFromLinkInput(target.sharedPostUrl) ?? '',
+                    isUnavailable: true,
+                  }
               : null;
           replyTo = {
             id: target.id,
@@ -1539,10 +1552,10 @@ export class MessagesService implements RealtimeMessagesService {
     });
 
     const [friendIds, blockedAuthorIds] = await Promise.all([
-      viewer.role === UserRole.ADMIN
+      isAdminRole(viewer.role)
         ? Promise.resolve(new Set<string>())
         : this.getAcceptedFriendIdSet(viewer.id),
-      viewer.role === UserRole.ADMIN || !this.userBlocksService
+      isAdminRole(viewer.role) || !this.userBlocksService
         ? Promise.resolve(new Set<string>())
         : this.userBlocksService
             .getAllBlockedRelationUserIds(viewer.id)
@@ -1596,7 +1609,7 @@ export class MessagesService implements RealtimeMessagesService {
     friendIds: Set<string>,
     blockedAuthorIds?: Set<string>,
   ): boolean {
-    if (viewer.role === UserRole.ADMIN) {
+    if (isAdminRole(viewer.role)) {
       return true;
     }
     if (post.authorId === viewer.id) {

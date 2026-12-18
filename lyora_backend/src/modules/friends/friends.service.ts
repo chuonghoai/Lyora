@@ -345,10 +345,31 @@ export class FriendsService {
   }
 
   async searchMembers(
-    currentUserId: string,
+    currentUserId: string | undefined,
     query: FriendSearchQueryDto,
   ): Promise<{ items: FriendDiscoveryResponseDto[]; totalItems: number }> {
     const keyword = query.q.trim();
+    if (!currentUserId) {
+      const [users, totalItems] = await this.userRepository
+        .createQueryBuilder('user')
+        .where('user.isActive = true')
+        .andWhere('user.role = :clientRole', { clientRole: UserRole.CLIENT })
+        .andWhere('user.fullName ILIKE :keyword', { keyword: `%${keyword}%` })
+        .orderBy('user.fullName', 'ASC')
+        .skip((query.page - 1) * query.limit)
+        .take(query.limit)
+        .getManyAndCount();
+
+      return {
+        totalItems,
+        items: users.map((user) =>
+          Object.assign(this.toDiscoveryResponse(user, 'NONE', 0), {
+            isOnline: false,
+          }),
+        ),
+      };
+    }
+
     const blockedIds = this.userBlocksService
       ? await this.userBlocksService.getAllBlockedRelationUserIds(currentUserId)
       : [];

@@ -111,6 +111,7 @@ export interface Post {
   authorGroupRole?: GroupMemberRole | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreview | null;
+  isSharedPostUnavailable?: boolean;
   moderationStatus?: PostModerationStatus;
   moderationReason?: string | null;
   moderatedAt?: string | null;
@@ -294,7 +295,7 @@ export type PostModerationStatus = 'ACTIVE' | 'HIDDEN';
 
 export type AdminPostStatusFilter = 'ALL' | PostModerationStatus;
 
-export type AdminPostAuthorRole = 'ADMIN' | 'CLIENT';
+export type AdminPostAuthorRole = 'SUPER_ADMIN' | 'ADMIN' | 'CLIENT';
 
 export type AdminPostAuthorRoleFilter = 'ALL' | AdminPostAuthorRole;
 
@@ -352,6 +353,7 @@ export interface AdminPostItem {
   groupApprovalStatus?: GroupPostApprovalStatus | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreview | null;
+  isSharedPostUnavailable?: boolean;
   moderationStatus: PostModerationStatus;
   moderationReason: string | null;
   moderatedAt: string | null;

@@ -72,6 +72,9 @@ const AdminAiView = lazy(() => import('@/ui/admin/ai/AdminAiView'));
 const AdminAnalyticsView = lazy(
   () => import('@/ui/admin/analytics/AdminAnalyticsView'),
 );
+const AdminProfileView = lazy(
+  () => import('@/ui/admin/profile/AdminProfileView'),
+);
 const LoginView = lazy(
   () => import('@/ui/auth/login/LoginView'),
 );
@@ -91,7 +94,11 @@ const PageLoader: React.FC = () => (
 const LegacyProfileRedirect: React.FC = () => {
   const { userId } = useParams<{ userId?: string }>();
   const currentUser = useAuthStore((s) => s.user);
-  return <Navigate to={getClientProfilePath(userId, currentUser?.id)} replace />;
+  const trimmedUserId = userId?.trim();
+  if ((!trimmedUserId || trimmedUserId === 'me') && !currentUser?.id) {
+    return <Navigate to={ROUTES.AUTH.LOGIN} replace />;
+  }
+  return <Navigate to={getClientProfilePath(trimmedUserId, currentUser?.id)} replace />;
 };
 
 const LegacyPostDetailRedirect: React.FC = () => {
@@ -145,7 +152,7 @@ export const router = createBrowserRouter([
   },
   {
     path: ROUTES.CLIENT.ROOT,
-    element: <RoleRoute allowedRoles={['CLIENT']} requireAuth={true} />,
+    element: <RoleRoute allowedRoles={['CLIENT']} requireAuth={false} />,
     children: [
       {
         element: <ClientLayout />,
@@ -163,30 +170,6 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <VideosView />
-              </Suspense>
-            ),
-          },
-          {
-            path: 'messages',
-            element: (
-              <Suspense fallback={<PageLoader />}>
-                <MessagesPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: 'friends',
-            element: (
-              <Suspense fallback={<PageLoader />}>
-                <FriendsView />
-              </Suspense>
-            ),
-          },
-          {
-            path: 'blocked-users',
-            element: (
-              <Suspense fallback={<PageLoader />}>
-                <BlockedUsersView />
               </Suspense>
             ),
           },
@@ -231,20 +214,53 @@ export const router = createBrowserRouter([
             element: <LegacyPostDetailRedirect />,
           },
           {
-            path: 'profile',
-            element: <LegacyProfileRedirect />,
-          },
-          {
             path: 'profile/:userId',
             element: <LegacyProfileRedirect />,
           },
           {
-            path: 'support',
-            element: (
-              <Suspense fallback={<PageLoader />}>
-                <ClientSupportView />
-              </Suspense>
-            ),
+            element: <RoleRoute allowedRoles={['CLIENT']} requireAuth={true} />,
+            children: [
+              {
+                path: 'messages',
+                element: (
+                  <Suspense fallback={<PageLoader />}>
+                    <MessagesPage />
+                  </Suspense>
+                ),
+              },
+              {
+                path: 'friends',
+                element: (
+                  <Suspense fallback={<PageLoader />}>
+                    <FriendsView />
+                  </Suspense>
+                ),
+              },
+              {
+                path: 'blocked-users',
+                element: (
+                  <Suspense fallback={<PageLoader />}>
+                    <BlockedUsersView />
+                  </Suspense>
+                ),
+              },
+              {
+                path: 'support',
+                element: (
+                  <Suspense fallback={<PageLoader />}>
+                    <ClientSupportView />
+                  </Suspense>
+                ),
+              },
+              {
+                path: 'me',
+                element: <LegacyProfileRedirect />,
+              },
+              {
+                path: 'profile',
+                element: <LegacyProfileRedirect />,
+              },
+            ],
           },
           {
             path: ':userId',
@@ -260,7 +276,7 @@ export const router = createBrowserRouter([
   },
   {
     path: ROUTES.ADMIN.ROOT,
-    element: <RoleRoute allowedRoles={['ADMIN']} requireAuth={true} />,
+    element: <RoleRoute allowedRoles={['ADMIN', 'SUPER_ADMIN']} requireAuth={true} />,
     children: [
       {
         element: <AdminLayout />,
@@ -350,6 +366,14 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <AdminAnalyticsView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'profile',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminProfileView />
               </Suspense>
             ),
           },

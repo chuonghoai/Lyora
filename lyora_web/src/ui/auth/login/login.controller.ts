@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useLoginMutation, loginSchema, mapZodFieldErrors } from '@/features/auth';
-import { isApiError, useAuthStore, toast, type ApiError } from '@/core';
+import { isAdminRole, isApiError, useAuthStore, toast, type ApiError } from '@/core';
 import { ROUTES } from '@/routes/paths';
 
 export interface LockedAccountNotice {
@@ -52,7 +52,7 @@ export function useLoginController() {
       const locationState = location.state as { from?: { pathname?: string } } | null;
       const targetFrom = locationState?.from?.pathname;
 
-      if (user.role === 'ADMIN') {
+      if (isAdminRole(user.role)) {
         const adminTarget =
           targetFrom && targetFrom.startsWith(ROUTES.ADMIN.ROOT)
             ? targetFrom

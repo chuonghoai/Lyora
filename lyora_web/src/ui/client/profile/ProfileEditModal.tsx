@@ -77,7 +77,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
                   )}
                   <div>
                     <p className="text-sm font-semibold text-foreground">Ảnh đại diện</p>
-                    <p className="text-xs text-muted">Định dạng JPG, PNG, WEBP (tối đa 5MB).</p>
+                    <p className="text-xs text-muted">Định dạng JPG, PNG, WEBP, GIF (tối đa 5MB).</p>
                   </div>
                 </div>
 

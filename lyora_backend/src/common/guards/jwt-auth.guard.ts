@@ -7,6 +7,7 @@ import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { Request } from 'express';
 import { RedisService } from '../../redis/redis.service';
+import { IS_OPTIONAL_AUTH_KEY } from '../decorators/optional-auth.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 @Injectable()
@@ -28,8 +29,38 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest<Request>();
+    const isOptionalAuth = this.reflector.getAllAndOverride<boolean>(
+      IS_OPTIONAL_AUTH_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { user?: unknown }>();
     const token = this.extractTokenFromHeader(request);
+
+    if (isOptionalAuth) {
+      if (!token) {
+        request.user = undefined;
+        return true;
+      }
+
+      const isBlacklisted = await this.redisService.isTokenBlacklisted(token);
+      if (isBlacklisted) {
+        request.user = undefined;
+        return true;
+      }
+
+      try {
+        const result = await super.canActivate(context);
+        if (!result) {
+          request.user = undefined;
+        }
+      } catch {
+        request.user = undefined;
+      }
+      return true;
+    }
 
     if (!token) {
       throw new UnauthorizedException('Vui lòng đăng nhập để tiếp tục');

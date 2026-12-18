@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   isApiError,
@@ -14,10 +14,10 @@ import { useHashtagSuggestionsQuery } from "@/features/hashtags";
 import { invalidateQueriesOnBlockChange } from "@/features/blocks";
 import { useLogoutMutation, useRefreshSessionMutation } from "@/features/auth";
 import {
+  friendsService,
   useAcceptedFriendsQuery,
   useAcceptFriendRequestMutation,
   useFriendSearchQuery,
-  useReceivedFriendRequestsQuery,
   updateFriendSearchStatus,
   updateFriendSuggestionStatus,
 } from "@/features/friends";
@@ -183,6 +183,9 @@ export function useClientLayoutController() {
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [accountMenuPanel, setAccountMenuPanel] =
     useState<AccountMenuPanel>("main");
+  const [securityModalTab, setSecurityModalTab] = useState<
+    "password" | "sessions" | null
+  >(null);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [acceptingRequesterId, setAcceptingRequesterId] = useState<
     string | null
@@ -207,8 +210,10 @@ export function useClientLayoutController() {
   useClickOutside(notificationRef, () => setIsNotificationOpen(false));
   useClickOutside(searchRef, () => setIsSearchOpen(false));
 
-  const acceptedFriendsQuery = useAcceptedFriendsQuery();
-  const discoveryQuery = useFriendSearchQuery(searchQuery);
+  const acceptedFriendsQuery = useAcceptedFriendsQuery({
+    enabled: isAuthenticated,
+  });
+  const discoveryQuery = useFriendSearchQuery(isSearchOpen ? searchQuery : "");
   const debouncedHeaderHashtagQuery = useDebounce(
     searchQuery.trim().replace(/^#+/, ""),
     220,
@@ -224,9 +229,16 @@ export function useClientLayoutController() {
     },
   );
   const { unreadSummary } = useGlobalMessageUnreadRealtime();
-  const receivedRequestsQuery = useReceivedFriendRequestsQuery();
+  const receivedRequestsQuery = useQuery({
+    queryKey: friendsKeys.receivedRequests(),
+    queryFn: () => friendsService.getReceivedRequests(),
+    enabled: isAuthenticated,
+    staleTime: 30_000,
+  });
   const acceptFriendRequestMutation = useAcceptFriendRequestMutation();
-  const notificationsQuery = useNotificationsQuery();
+  const notificationsQuery = useNotificationsQuery({
+    enabled: isAuthenticated,
+  });
   const markNotificationReadMutation = useMarkNotificationReadMutation();
   const markAllNotificationsReadMutation =
     useMarkAllNotificationsReadMutation();
@@ -619,8 +631,34 @@ export function useClientLayoutController() {
     `${ROUTES.CLIENT.GROUPS}/`,
   );
   const isVideosRoute = location.pathname === ROUTES.CLIENT.VIDEOS;
+  const isSearchRoute = location.pathname === ROUTES.CLIENT.SEARCH;
   const isHomeRoute = location.pathname === ROUTES.CLIENT.ROOT;
   const isProfileRoute = isClientProfilePathname(location.pathname);
+
+  const handleOpenSecurityModal = (tab: "password" | "sessions") => {
+    setIsAccountMenuOpen(false);
+    setAccountMenuPanel("main");
+    setSecurityModalTab(tab);
+  };
+
+  const handleCloseSecurityModal = () => {
+    setSecurityModalTab(null);
+  };
+
+  const handleNavigateLogin = () => {
+    navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+  };
+
+  const handleNavigateRegister = () => {
+    navigate(ROUTES.AUTH.REGISTER, { state: { from: location } });
+  };
+
+  const handleNavigateSearch = () => {
+    if (location.pathname !== ROUTES.CLIENT.SEARCH) {
+      navigate(ROUTES.CLIENT.SEARCH);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   useEffect(() => {
     return subscribeVideoPipReturn(({ postId }) => {
@@ -909,10 +947,12 @@ export function useClientLayoutController() {
     isGroupsRoute,
     isGroupDetailRoute,
     isVideosRoute,
+    isSearchRoute,
     isHomeRoute,
     isProfileRoute,
     isAccountMenuOpen,
     accountMenuPanel,
+    securityModalTab,
     fontScale,
     reduceMotion,
     isNotificationOpen,
@@ -942,6 +982,11 @@ export function useClientLayoutController() {
     handleOpenComposer,
     handleToggleAccountMenu,
     handleNavigateAccountPanel,
+    handleOpenSecurityModal,
+    handleCloseSecurityModal,
+    handleNavigateLogin,
+    handleNavigateRegister,
+    handleNavigateSearch,
     handleNavigateMessages,
     handleNavigateSupport,
     handleNavigateFriends,

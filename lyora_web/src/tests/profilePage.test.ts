@@ -339,4 +339,53 @@ describe('Profile Page Feature (Own Profile Composer & Posts, /{userId} URL & Cl
       }),
     ).rejects.toMatchObject({ statusCode: 404 });
   });
+
+  it('fetches paginated personal interaction history via getMyActivity and supports TransformInterceptor envelope', async () => {
+    const sampleItem = {
+      id: 'act-1',
+      type: 'COMMENTED' as const,
+      commentId: 'c-1',
+      commentContent: 'Bài viết rất hay!',
+      createdAt: '2026-12-17T08:00:00.000Z',
+      post: {
+        id: 'p-1',
+        content: 'Nội dung bài viết',
+        author: { id: 'u-2', fullName: 'Minh Anh', avatarUrl: null },
+        visibility: 'PUBLIC' as const,
+        reactionsCount: 4,
+        commentsCount: 2,
+        sharesCount: 1,
+        createdAt: '2026-12-17T07:00:00.000Z',
+      },
+    };
+    const meta = {
+      page: 1,
+      limit: 15,
+      totalItems: 1,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPrevPage: false,
+    };
+
+    const mockRepo: IProfileRepository = {
+      getMyProfile: vi.fn(),
+      updateMyProfile: vi.fn(),
+      getAcceptedFriends: vi.fn(),
+      getMyActivity: vi.fn().mockResolvedValueOnce({
+        success: true,
+        data: [sampleItem],
+        meta,
+      }),
+    };
+
+    const service = new ProfileService(mockRepo);
+    const result = await service.getMyActivity({ type: 'commented', page: 1, limit: 15 });
+    expect(mockRepo.getMyActivity).toHaveBeenCalledWith({
+      type: 'commented',
+      page: 1,
+      limit: 15,
+    });
+    expect(result.items).toEqual([sampleItem]);
+    expect(result.meta).toEqual(meta);
+  });
 });

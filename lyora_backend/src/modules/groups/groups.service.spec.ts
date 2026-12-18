@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
@@ -896,5 +900,117 @@ describe('GroupsService', () => {
     expect(res2.avatarViolation).toBeNull();
     expect(grp.avatarViolationReason).toBeNull();
     expect(grp.avatarViolationEvidenceUrl).toBeNull();
+  });
+
+  it('findAll rejects guest when scope requires authentication', async () => {
+    const qb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    groupRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+
+    await expect(
+      service.findAll(undefined, { scope: 'joined' }),
+    ).rejects.toThrow(UnauthorizedException);
+    await expect(
+      service.findAll(undefined, { scope: 'managed' }),
+    ).rejects.toThrow(UnauthorizedException);
+    await expect(
+      service.findAll(undefined, { scope: 'invited' }),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('findAll allows guest on discover scope with myMembership null', async () => {
+    const grp = makeGroup();
+    const qb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[grp], 1]),
+    };
+    groupRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+
+    const res = await service.findAll(undefined, { scope: 'discover' });
+
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].myMembership).toBeNull();
+    expect(memberRepo.find).not.toHaveBeenCalled();
+  });
+
+  it('findOne allows guest on unlocked PUBLIC group and blocks locked group', async () => {
+    groupRepo.findOne = jest.fn().mockResolvedValue(makeGroup());
+
+    const detail = await service.findOne(undefined, groupId);
+    expect(detail.id).toBe(groupId);
+    expect(detail.myMembership).toBeNull();
+    expect(detail.pendingRequestsCount).toBeUndefined();
+    expect(memberRepo.findOne).not.toHaveBeenCalled();
+
+    groupRepo.findOne = jest
+      .fn()
+      .mockResolvedValue(makeGroup({ isLocked: true }));
+    await expect(service.findOne(undefined, groupId)).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('getMembers allows guest on unlocked PUBLIC group and blocks PRIVATE or locked group', async () => {
+    groupRepo.findOne = jest
+      .fn()
+      .mockResolvedValue(makeGroup({ privacy: GroupPrivacy.PRIVATE }));
+    await expect(service.getMembers(undefined, groupId, {})).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    groupRepo.findOne = jest
+      .fn()
+      .mockResolvedValue(makeGroup({ isLocked: true }));
+    await expect(service.getMembers(undefined, groupId, {})).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    groupRepo.findOne = jest.fn().mockResolvedValue(makeGroup());
+    const memberQb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([
+        [
+          {
+            id: requestId,
+            userId: ownerUser.id,
+            role: GroupMemberRole.OWNER,
+            status: GroupMemberStatus.APPROVED,
+            joinedAt: new Date('2026-12-01T10:00:00Z'),
+            user: {
+              id: ownerUser.id,
+              fullName: 'Chủ Nhóm',
+              avatarUrl: null,
+            },
+          },
+        ],
+        1,
+      ]),
+    };
+    memberRepo.createQueryBuilder = jest.fn().mockReturnValue(memberQb);
+
+    const res = await service.getMembers(undefined, groupId, {});
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].userId).toBe(ownerUser.id);
+    expect(memberRepo.findOne).not.toHaveBeenCalled();
   });
 });

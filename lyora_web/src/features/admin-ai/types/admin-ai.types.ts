@@ -1,4 +1,4 @@
-import type { PaginationMeta } from '@/core';
+import type { PaginationMeta, UserRole } from '@/core';
 
 export type AdminAiRange = '7d' | '30d' | '90d';
 
@@ -144,7 +144,7 @@ export interface AdminAiChatAnalytics {
   totalConversations: number;
   userMessagesCount: number;
   assistantMessagesCount: number;
-  byRole: Array<{ role: 'CLIENT' | 'ADMIN'; count: number; sharePct: number }>;
+  byRole: Array<{ role: UserRole; count: number; sharePct: number }>;
   byMessageType: Array<{
     type: 'TEXT' | 'IMAGE' | 'AUDIO' | 'POST';
     count: number;
@@ -235,7 +235,7 @@ export interface AdminAiUsageLogItem {
     id: string;
     fullName: string;
     email: string;
-    role: 'ADMIN' | 'CLIENT';
+    role: UserRole;
   } | null;
   metadata: Record<string, unknown>;
 }

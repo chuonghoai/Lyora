@@ -20,7 +20,11 @@ import {
   SelectQueryBuilder,
 } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
-import { UserRole } from '../../common/enums/role.enum';
+import {
+  ADMIN_ROLES,
+  isAdminRole,
+  UserRole,
+} from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { UserBlocksService } from '../blocks/blocks.service';
 import { Friendship } from '../friends/entities/friendship.entity';
@@ -33,6 +37,9 @@ import {
   GroupPostApprovalStatus,
   GroupPrivacy,
 } from '../groups/enums/group.enums';
+import { CommentMention } from '../hashtags/entities/comment-mention.entity';
+import { PostHashtag } from '../hashtags/entities/post-hashtag.entity';
+import { PostMention } from '../hashtags/entities/post-mention.entity';
 import { HashtagsService } from '../hashtags/hashtags.service';
 import type {
   MentionInputItem,
@@ -45,6 +52,7 @@ import { buildAvatarViolation } from '../users/dto/flag-profile-media-violation.
 import { User } from '../users/entities/user.entity';
 import { CreatePostCommentDto } from './dto/create-post-comment.dto';
 import { CreatePostDto } from './dto/create-post.dto';
+import { MyActivityQueryDto } from './dto/my-activity-query.dto';
 import { CreatePostAppealDto } from './dto/post-appeal.dto';
 import {
   PostCommentsQueryDto,
@@ -58,6 +66,7 @@ import { UpdatePostDto } from './dto/update-post.dto';
 import { PostAppeal } from './entities/post-appeal.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
+import { PostFeedback } from './entities/post-feedback.entity';
 import { PostModerationReview } from './entities/post-moderation-review.entity';
 import { PostReaction } from './entities/post-reaction.entity';
 import { PostShare } from './entities/post-share.entity';
@@ -89,6 +98,8 @@ import {
 } from './interfaces/post-moderation-review.interface';
 import type { PostMediaItem } from './interfaces/post-media.interface';
 import {
+  ActivityPostSummaryResponse,
+  MyActivityItemResponse,
   PostAppealSummaryResponse,
   PostCommentResponse,
   PostGroupSummaryResponse,
@@ -117,6 +128,117 @@ export interface PaginatedPostShares {
 export interface PaginatedPostComments {
   items: PostCommentResponse[];
   meta: PaginationMetaDto;
+}
+
+export interface PaginatedMyActivity {
+  items: MyActivityItemResponse[];
+  meta: PaginationMetaDto;
+}
+
+export function resolveSharedPostPreview(
+  post: Pick<Post, 'sharedPostId' | 'content' | 'media'>,
+  sharedPostMap: Map<string, SharedPostPreviewResponse>,
+): SharedPostPreviewResponse | null {
+  if (post.sharedPostId) {
+    return (
+      sharedPostMap.get(post.sharedPostId) ?? {
+        id: post.sharedPostId,
+        isUnavailable: true,
+      }
+    );
+  }
+  const hasContent = (post.content?.trim() ?? '').length > 0;
+  const hasMedia = Array.isArray(post.media) && post.media.length > 0;
+  if (!hasContent && !hasMedia) {
+    return { id: '', isUnavailable: true };
+  }
+  return null;
+}
+
+export async function hardDeletePostInTransaction(
+  manager: EntityManager,
+  post: Pick<Post, 'id' | 'groupId' | 'groupApprovalStatus'>,
+): Promise<void> {
+  // 1. Gỡ liên kết sharedPostId trên các bài chia sẻ lại (giữ lại bài chia sẻ)
+  await manager
+    .createQueryBuilder()
+    .update(Post)
+    .set({ sharedPostId: null })
+    .where('"sharedPostId" = :postId', { postId: post.id })
+    .execute();
+
+  // 2. Gỡ liên kết targetPostId / publishedPostId trên post_moderation_reviews
+  await manager
+    .createQueryBuilder()
+    .update(PostModerationReview)
+    .set({ targetPostId: null })
+    .where('"targetPostId" = :postId', { postId: post.id })
+    .execute();
+  await manager
+    .createQueryBuilder()
+    .update(PostModerationReview)
+    .set({ publishedPostId: null })
+    .where('"publishedPostId" = :postId', { postId: post.id })
+    .execute();
+
+  // 3. Gỡ liên kết sharedPostCopyId nếu bài bị xóa là bản sao chia sẻ lại
+  await manager
+    .createQueryBuilder()
+    .update(PostShare)
+    .set({ sharedPostCopyId: null })
+    .where('"sharedPostCopyId" = :postId', { postId: post.id })
+    .execute();
+
+  // 4. Gỡ liên kết shared_post_id trên messages & ai_messages (giữ shared_post_url để UI hiển thị trạng thái đã xóa)
+  await manager.query(
+    'UPDATE "messages" SET "shared_post_id" = NULL WHERE "shared_post_id" = $1',
+    [post.id],
+  );
+  await manager.query(
+    'UPDATE "ai_messages" SET "shared_post_id" = NULL WHERE "shared_post_id" = $1',
+    [post.id],
+  );
+
+  // 5. Xóa vĩnh viễn bình luận và các bản ghi con (comment_mentions, post_comment_reactions)
+  const commentRows =
+    (await manager.query<Array<{ id: string }>>(
+      'SELECT "id" FROM "post_comments" WHERE "postId" = $1',
+      [post.id],
+    )) ?? [];
+  const commentIds = commentRows.map((row) => row.id).filter(Boolean);
+  if (commentIds.length > 0) {
+    await manager.delete(CommentMention, { commentId: In(commentIds) });
+    await manager.delete(PostCommentReaction, { commentId: In(commentIds) });
+    await manager.query(
+      'UPDATE "post_comments" SET "parentId" = NULL WHERE "postId" = $1',
+      [post.id],
+    );
+    await manager.delete(PostComment, { postId: post.id });
+  }
+
+  // 6. Xóa vĩnh viễn toàn bộ bảng tương tác, hashtag, mention, feedback, khiếu nại
+  await manager.delete(PostReaction, { postId: post.id });
+  await manager.delete(PostShare, { postId: post.id });
+  await manager.delete(PostHashtag, { postId: post.id });
+  await manager.delete(PostMention, { postId: post.id });
+  await manager.delete(PostFeedback, { postId: post.id });
+  await manager.delete(PostAppeal, { postId: post.id });
+
+  // 7. Giảm bộ đếm bài viết của hội nhóm (nếu bài đã được duyệt)
+  if (
+    post.groupId &&
+    post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED
+  ) {
+    await manager
+      .createQueryBuilder()
+      .update(Group)
+      .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
+      .where('id = :groupId', { groupId: post.groupId })
+      .execute();
+  }
+
+  // 8. Xóa vĩnh viễn bản ghi bài viết khỏi bảng posts
+  await manager.delete(Post, { id: post.id });
 }
 
 const MAX_PREVIEW_COMMENTS_PER_POST = 20;
@@ -212,7 +334,7 @@ export class PostsService {
 
   async hydratePostsForViewer(
     posts: Post[],
-    currentUser: AuthenticatedUser,
+    currentUser?: AuthenticatedUser,
   ): Promise<PostResponse[]> {
     return this.toResponses(posts, currentUser);
   }
@@ -291,7 +413,7 @@ export class PostsService {
       ? targetGroup.privacy === GroupPrivacy.PRIVATE
         ? PostVisibility.PRIVATE
         : PostVisibility.PUBLIC
-      : currentUser.role === UserRole.ADMIN
+      : isAdminRole(currentUser.role)
         ? PostVisibility.PUBLIC
         : (dto.visibility ?? PostVisibility.PUBLIC);
 
@@ -511,7 +633,7 @@ export class PostsService {
     const nextVisibility = post.groupId
       ? post.visibility
       : dto.visibility !== undefined
-        ? currentUser.role === UserRole.ADMIN
+        ? isAdminRole(currentUser.role)
           ? PostVisibility.PUBLIC
           : dto.visibility
         : post.visibility;
@@ -671,12 +793,21 @@ export class PostsService {
   }
 
   async findAllPaginated(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     query: PostQueryDto,
   ): Promise<PaginatedPosts> {
-    const { page, limit, filter } = query;
+    const { page, limit } = query;
+    const isGuest = !currentUser;
+    const filter = isGuest ? 'all' : query.filter;
+    const effectiveQuery: PostQueryDto = isGuest
+      ? {
+          ...query,
+          filter: 'all',
+          sort: query.sort === 'recommended' ? 'latest' : query.sort,
+        }
+      : query;
 
-    if (filter === 'saved') {
+    if (!isGuest && filter === 'saved') {
       throw new NotImplementedException(
         'Tính năng bài viết đã lưu hiện chưa được hỗ trợ trên hệ thống',
       );
@@ -686,17 +817,23 @@ export class PostsService {
       await this.assertCanBrowseGroupPosts(currentUser, query.groupId);
     }
 
-    const [friendIds, joinedGroupIds, blockedUserIds] = await Promise.all([
-      this.getAcceptedFriendIds(currentUser.id),
-      this.getApprovedGroupIds(currentUser.id),
-      currentUser.role !== UserRole.ADMIN && this.userBlocksService
-        ? this.userBlocksService.getAllBlockedRelationUserIds(currentUser.id)
-        : Promise.resolve<string[]>([]),
-    ]);
+    const isAdmin = isAdminRole(currentUser?.role);
+    const [friendIds, joinedGroupIds, blockedUserIds] = currentUser
+      ? await Promise.all([
+          this.getAcceptedFriendIds(currentUser.id),
+          this.getApprovedGroupIds(currentUser.id),
+          !isAdmin && this.userBlocksService
+            ? this.userBlocksService.getAllBlockedRelationUserIds(
+                currentUser.id,
+              )
+            : Promise.resolve<string[]>([]),
+        ])
+      : [[], [], []];
 
     if (
+      currentUser &&
       query.authorId &&
-      currentUser.role !== UserRole.ADMIN &&
+      !isAdmin &&
       blockedUserIds.includes(query.authorId)
     ) {
       return {
@@ -734,10 +871,10 @@ export class PostsService {
       };
     }
 
-    if (await this.shouldUseRecommendedFeed(query)) {
+    if (currentUser && (await this.shouldUseRecommendedFeed(effectiveQuery))) {
       return this.findRecommendedPaginated(
         currentUser,
-        query,
+        effectiveQuery,
         friendIds,
         joinedGroupIds,
         blockedUserIds,
@@ -746,13 +883,13 @@ export class PostsService {
 
     const qb = this.buildVisiblePostsQuery(
       currentUser,
-      query,
+      effectiveQuery,
       friendIds,
       joinedGroupIds,
       blockedUserIds,
     );
 
-    if (query.sort === 'popular') {
+    if (effectiveQuery.sort === 'popular') {
       qb.addSelect(
         '(post."reactionsCount" + post."commentsCount" * 2 + post."sharesCount" * 3)',
         'popularity_score',
@@ -958,19 +1095,55 @@ export class PostsService {
 
   /** Điều kiện quyền xem + bộ lọc dùng chung cho bảng tin mới nhất và đề xuất. */
   private buildVisiblePostsQuery(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     query: PostQueryDto,
     friendIds: string[],
     joinedGroupIds: string[] = [],
     blockedUserIds: string[] = [],
   ): SelectQueryBuilder<Post> {
     const { search, visibility, authorId, filter, mediaType, groupId } = query;
+    const isAdmin = isAdminRole(currentUser?.role);
 
     const qb = this.postRepository
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.author', 'author');
 
-    if (groupId) {
+    if (!currentUser) {
+      if (groupId) {
+        qb.where('post.groupId = :targetGroupId', {
+          targetGroupId: groupId,
+        }).andWhere('post.groupApprovalStatus = :approvedGroupPostStatus', {
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
+        });
+      } else if (this.groupRepository) {
+        qb.where(
+          new Brackets((guestScope) => {
+            guestScope
+              .where(
+                '(post.groupId IS NULL AND post.visibility = :publicVisibility)',
+                { publicVisibility: PostVisibility.PUBLIC },
+              )
+              .orWhere(
+                `(post.groupId IS NOT NULL AND post.groupApprovalStatus = :approvedGroupPostStatus AND EXISTS (
+                  SELECT 1 FROM "groups" gp
+                  WHERE gp."id" = post."groupId"
+                    AND gp."deletedAt" IS NULL
+                    AND gp."privacy" = :publicGroupPrivacy
+                    AND gp."isLocked" = false
+                ))`,
+                {
+                  approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
+                  publicGroupPrivacy: GroupPrivacy.PUBLIC,
+                },
+              );
+          }),
+        );
+      } else {
+        qb.where('post.visibility = :publicVisibility', {
+          publicVisibility: PostVisibility.PUBLIC,
+        });
+      }
+    } else if (groupId) {
       qb.where('post.groupId = :targetGroupId', {
         targetGroupId: groupId,
       }).andWhere(
@@ -1016,7 +1189,7 @@ export class PostsService {
       if (this.groupRepository) {
         qb.andWhere('post.groupId IS NULL');
       }
-    } else if (currentUser.role === UserRole.ADMIN && authorId) {
+    } else if (isAdmin && authorId) {
       // Quản trị viên xem toàn bộ bài viết của một người dùng cụ thể phục vụ kiểm duyệt
       qb.where('post.authorId = :authorId', { authorId });
     } else if (this.groupRepository) {
@@ -1098,7 +1271,10 @@ export class PostsService {
 
     if (this.groupRepository) {
       qb.andWhere(
-        '(post.groupId IS NULL OR EXISTS (SELECT 1 FROM "groups" grp WHERE grp."id" = post."groupId" AND grp."deletedAt" IS NULL))',
+        currentUser
+          ? '(post.groupId IS NULL OR EXISTS (SELECT 1 FROM "groups" grp WHERE grp."id" = post."groupId" AND grp."deletedAt" IS NULL))'
+          : '(post.groupId IS NULL OR EXISTS (SELECT 1 FROM "groups" grp WHERE grp."id" = post."groupId" AND grp."deletedAt" IS NULL AND grp."privacy" = :guestPublicGroupPrivacy AND grp."isLocked" = false))',
+        currentUser ? {} : { guestPublicGroupPrivacy: GroupPrivacy.PUBLIC },
       );
     }
 
@@ -1107,11 +1283,10 @@ export class PostsService {
       { rejectedGroupPostStatus: GroupPostApprovalStatus.REJECTED },
     );
 
-    const isAdminProfileView =
-      currentUser.role === UserRole.ADMIN && Boolean(authorId);
+    const isAdminProfileView = isAdmin && Boolean(authorId);
 
     // Ẩn toàn bộ bài viết của người có quan hệ chặn 2 chiều (ngoại trừ Admin kiểm duyệt)
-    if (currentUser.role !== UserRole.ADMIN && blockedUserIds.length > 0) {
+    if (currentUser && !isAdmin && blockedUserIds.length > 0) {
       qb.andWhere('post.authorId NOT IN (:...blockedAuthorIds)', {
         blockedAuthorIds: blockedUserIds,
       });
@@ -1119,7 +1294,11 @@ export class PostsService {
 
     // Bài người xem đã bấm "Ẩn bài viết này" không hiện lại trên bảng tin/tìm kiếm/video.
     // Trang cá nhân (có authorId) và bài của chính mình vẫn hiện đầy đủ.
-    if ((filter === 'all' || filter === 'friends' || !filter) && !authorId) {
+    if (
+      currentUser &&
+      (filter === 'all' || filter === 'friends' || !filter) &&
+      !authorId
+    ) {
       qb.andWhere(
         `post.id NOT IN (SELECT feedback."postId" FROM "post_feedback" feedback WHERE feedback."userId" = :feedbackViewerId AND feedback."type" = :feedbackHideType AND feedback."deletedAt" IS NULL)`,
         {
@@ -1130,17 +1309,23 @@ export class PostsService {
     }
 
     if (!isAdminProfileView) {
-      qb.andWhere(
-        new Brackets((moderationScope) => {
-          moderationScope
-            .where('post.moderationStatus = :activeModerationStatus', {
-              activeModerationStatus: PostModerationStatus.ACTIVE,
-            })
-            .orWhere('post.authorId = :moderationOwnerId', {
-              moderationOwnerId: currentUser.id,
-            });
-        }),
-      );
+      if (currentUser) {
+        qb.andWhere(
+          new Brackets((moderationScope) => {
+            moderationScope
+              .where('post.moderationStatus = :activeModerationStatus', {
+                activeModerationStatus: PostModerationStatus.ACTIVE,
+              })
+              .orWhere('post.authorId = :moderationOwnerId', {
+                moderationOwnerId: currentUser.id,
+              });
+          }),
+        );
+      } else {
+        qb.andWhere('post.moderationStatus = :activeModerationStatus', {
+          activeModerationStatus: PostModerationStatus.ACTIVE,
+        });
+      }
     }
 
     if (visibility) {
@@ -1182,8 +1367,195 @@ export class PostsService {
     return qb;
   }
 
-  async findOne(
+  async getMyActivity(
     currentUser: AuthenticatedUser,
+    query: MyActivityQueryDto,
+  ): Promise<PaginatedMyActivity> {
+    const page = query.page ?? 1;
+    const limit = Math.min(Math.max(query.limit ?? 15, 1), 50);
+    const isAdmin = isAdminRole(currentUser.role);
+
+    const [friendIds, joinedGroupIds, blockedUserIds] = await Promise.all([
+      this.getAcceptedFriendIds(currentUser.id),
+      this.getApprovedGroupIds(currentUser.id),
+      !isAdmin && this.userBlocksService
+        ? this.userBlocksService.getAllBlockedRelationUserIds(currentUser.id)
+        : Promise.resolve<string[]>([]),
+    ]);
+
+    const applyVisibility = <T extends object>(qb: SelectQueryBuilder<T>) => {
+      if (isAdmin) return qb;
+
+      qb.andWhere(
+        new Brackets((modScope) => {
+          modScope
+            .where('post.moderationStatus = :activityActiveStatus', {
+              activityActiveStatus: PostModerationStatus.ACTIVE,
+            })
+            .orWhere('post.authorId = :activityViewerId', {
+              activityViewerId: currentUser.id,
+            });
+        }),
+      );
+
+      if (blockedUserIds.length > 0) {
+        qb.andWhere('post.authorId NOT IN (:...activityBlockedUserIds)', {
+          activityBlockedUserIds: blockedUserIds,
+        });
+      }
+
+      qb.andWhere(
+        new Brackets((visScope) => {
+          visScope.where(
+            '(post.groupId IS NULL AND (post.visibility = :activityPublicVis OR post.authorId = :activityViewerId))',
+            {
+              activityPublicVis: PostVisibility.PUBLIC,
+              activityViewerId: currentUser.id,
+            },
+          );
+
+          if (friendIds.length > 0) {
+            visScope.orWhere(
+              '(post.groupId IS NULL AND post.visibility = :activityFriendsVis AND post.authorId IN (:...activityFriendIds))',
+              {
+                activityFriendsVis: PostVisibility.FRIENDS,
+                activityFriendIds: friendIds,
+              },
+            );
+          }
+
+          if (this.groupRepository) {
+            visScope.orWhere(
+              `(post.groupId IS NOT NULL
+                AND (post.groupApprovalStatus = :activityApprovedGroupStatus OR post.authorId = :activityViewerId)
+                AND EXISTS (
+                  SELECT 1 FROM "groups" gp
+                  WHERE gp."id" = post."groupId"
+                    AND gp."deletedAt" IS NULL
+                    AND (gp."privacy" = :activityPublicGroupPrivacy${
+                      joinedGroupIds.length > 0
+                        ? ' OR gp."id" IN (:...activityJoinedGroupIds)'
+                        : ''
+                    })
+                ))`,
+              {
+                activityApprovedGroupStatus: GroupPostApprovalStatus.APPROVED,
+                activityViewerId: currentUser.id,
+                activityPublicGroupPrivacy: GroupPrivacy.PUBLIC,
+                ...(joinedGroupIds.length > 0
+                  ? { activityJoinedGroupIds: joinedGroupIds }
+                  : {}),
+              },
+            );
+          }
+        }),
+      );
+
+      return qb;
+    };
+
+    const toPostSummary = (post: Post): ActivityPostSummaryResponse => {
+      const firstMedia =
+        Array.isArray(post.media) && post.media.length > 0
+          ? post.media[0]
+          : null;
+      return {
+        id: post.id,
+        content: post.content,
+        author: {
+          id: post.author?.id ?? post.authorId,
+          fullName: post.author?.fullName ?? 'Người dùng Lyora',
+          avatarUrl: post.author?.avatarUrl ?? null,
+        },
+        visibility: post.visibility,
+        mediaPreviewUrl: firstMedia?.url ?? null,
+        mediaType: firstMedia?.type ?? null,
+        reactionsCount: post.reactionsCount ?? 0,
+        commentsCount: post.commentsCount ?? 0,
+        sharesCount: post.sharesCount ?? 0,
+        createdAt: post.createdAt.toISOString(),
+      };
+    };
+
+    if (query.type === 'reacted') {
+      const qb = this.postReactionRepository
+        .createQueryBuilder('reaction')
+        .innerJoinAndSelect('reaction.post', 'post')
+        .leftJoinAndSelect('post.author', 'author')
+        .where('reaction.userId = :viewerId', { viewerId: currentUser.id });
+      applyVisibility(qb);
+      const [rows, totalItems] = await qb
+        .orderBy('reaction.createdAt', 'DESC')
+        .addOrderBy('reaction.id', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount();
+
+      const items: MyActivityItemResponse[] = rows.map((row) => ({
+        id: row.id,
+        type: 'REACTED',
+        reactionType: row.type,
+        createdAt: row.createdAt.toISOString(),
+        post: toPostSummary(row.post),
+      }));
+      return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
+    }
+
+    if (query.type === 'commented') {
+      const qb = this.postCommentRepository
+        .createQueryBuilder('comment')
+        .innerJoinAndSelect('comment.post', 'post')
+        .leftJoinAndSelect('post.author', 'author')
+        .where('comment.authorId = :viewerId', { viewerId: currentUser.id });
+      applyVisibility(qb);
+      const [rows, totalItems] = await qb
+        .orderBy('comment.createdAt', 'DESC')
+        .addOrderBy('comment.id', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount();
+
+      const items: MyActivityItemResponse[] = rows.map((row) => ({
+        id: row.id,
+        type: 'COMMENTED',
+        commentId: row.id,
+        commentContent: row.content,
+        createdAt: row.createdAt.toISOString(),
+        post: toPostSummary(row.post),
+      }));
+      return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
+    }
+
+    if (!this.postShareRepository) {
+      return { items: [], meta: new PaginationMetaDto(page, limit, 0) };
+    }
+
+    const qb = this.postShareRepository
+      .createQueryBuilder('share')
+      .innerJoinAndSelect('share.post', 'post')
+      .leftJoinAndSelect('post.author', 'author')
+      .where('share.userId = :viewerId', { viewerId: currentUser.id });
+    applyVisibility(qb);
+    const [rows, totalItems] = await qb
+      .orderBy('share.createdAt', 'DESC')
+      .addOrderBy('share.id', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const items: MyActivityItemResponse[] = rows.map((row) => ({
+      id: row.id,
+      type: 'SHARED',
+      shareMode: row.shareMode ?? PostShareMode.LINK,
+      sharedPostCopyId: row.sharedPostCopyId ?? null,
+      createdAt: row.createdAt.toISOString(),
+      post: toPostSummary(row.post),
+    }));
+    return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
+  }
+
+  async findOne(
+    currentUser: AuthenticatedUser | undefined,
     id: string,
   ): Promise<PostResponse> {
     const post = await this.assertCanViewPost(currentUser, id);
@@ -1192,7 +1564,7 @@ export class PostsService {
   }
 
   async getPostComments(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     postId: string,
     query: PostCommentsQueryDto,
   ): Promise<PaginatedPostComments> {
@@ -1220,7 +1592,7 @@ export class PostsService {
     const combined = [...rootComments, ...replies];
     const commentIds = combined.map((comment) => comment.id);
     const [commentReactionsSummary, commentMentionsMap] = await Promise.all([
-      this.getCommentReactionsSummary(commentIds, currentUser.id),
+      this.getCommentReactionsSummary(commentIds, currentUser?.id),
       this.hashtagsService
         ? this.hashtagsService.loadMentionsByCommentIds(commentIds)
         : Promise.resolve(new Map<string, MentionResponseItem[]>()),
@@ -1300,7 +1672,7 @@ export class PostsService {
     if (this.notificationsService) {
       const admins = await this.userRepository.find({
         select: { id: true },
-        where: { role: UserRole.ADMIN, isActive: true },
+        where: { role: In([...ADMIN_ROLES]), isActive: true },
       });
       const appellantName = post.author?.fullName?.trim() || currentUser.email;
       const excerpt = summarizeAppealPostExcerpt(post.content);
@@ -1814,7 +2186,7 @@ export class PostsService {
   }
 
   async getCommentReactions(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     postId: string,
     commentId: string,
     query: PostReactionsQueryDto,
@@ -1853,13 +2225,13 @@ export class PostsService {
         take: limit,
       });
 
-    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostReactionUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
         id: row.user?.id ?? row.userId,
         fullName: row.user?.fullName ?? 'Người dùng Lyora',
-        ...(isAdmin || row.userId === currentUser.id
+        ...(isAdmin || (currentUser && row.userId === currentUser.id)
           ? { email: row.user?.email }
           : {}),
         avatarUrl: row.user?.avatarUrl ?? null,
@@ -1938,10 +2310,9 @@ export class PostsService {
       if (repostContent.length > 0 && this.hashtagsService) {
         await this.hashtagsService.assertNoBlockedHashtags(repostContent);
       }
-      const repostVisibility =
-        currentUser.role === UserRole.ADMIN
-          ? PostVisibility.PUBLIC
-          : (dto?.visibility ?? PostVisibility.PUBLIC);
+      const repostVisibility = isAdminRole(currentUser.role)
+        ? PostVisibility.PUBLIC
+        : (dto?.visibility ?? PostVisibility.PUBLIC);
 
       if (repostContent.length > 0) {
         await this.enforceAiPostModeration({
@@ -2073,7 +2444,7 @@ export class PostsService {
   }
 
   async getPostReactions(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     postId: string,
     query: PostReactionsQueryDto,
   ): Promise<PaginatedPostReactions> {
@@ -2092,13 +2463,13 @@ export class PostsService {
       take: limit,
     });
 
-    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostReactionUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
         id: row.user?.id ?? row.userId,
         fullName: row.user?.fullName ?? 'Người dùng Lyora',
-        ...(isAdmin || row.userId === currentUser.id
+        ...(isAdmin || (currentUser && row.userId === currentUser.id)
           ? { email: row.user?.email }
           : {}),
         avatarUrl: row.user?.avatarUrl ?? null,
@@ -2114,7 +2485,7 @@ export class PostsService {
   }
 
   async getPostShares(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     postId: string,
     query: PostSharesQueryDto,
   ): Promise<PaginatedPostShares> {
@@ -2137,13 +2508,13 @@ export class PostsService {
       take: limit,
     });
 
-    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostShareUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
         id: row.user?.id ?? row.userId,
         fullName: row.user?.fullName ?? 'Người dùng Lyora',
-        ...(isAdmin || row.userId === currentUser.id
+        ...(isAdmin || (currentUser && row.userId === currentUser.id)
           ? { email: row.user?.email }
           : {}),
         avatarUrl: row.user?.avatarUrl ?? null,
@@ -2159,21 +2530,54 @@ export class PostsService {
   }
 
   private async assertCanViewPost(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     id: string,
   ): Promise<Post> {
     const post = await this.getPostOrThrow(id);
     const isHidden = post.moderationStatus === PostModerationStatus.HIDDEN;
-    if (
-      isHidden &&
-      post.authorId !== currentUser.id &&
-      currentUser.role !== UserRole.ADMIN
-    ) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+
+    if (!currentUser) {
+      if (isHidden) {
+        throw new NotFoundException(
+          'Bài viết không tồn tại hoặc bạn không có quyền xem',
+        );
+      }
+      if (post.groupId) {
+        if (!this.groupRepository) {
+          throw new NotFoundException(
+            'Bài viết không tồn tại hoặc bạn không có quyền xem',
+          );
+        }
+        const group = await this.groupRepository.findOne({
+          where: { id: post.groupId },
+        });
+        if (
+          !group ||
+          group.privacy !== GroupPrivacy.PUBLIC ||
+          group.isLocked ||
+          post.groupApprovalStatus !== GroupPostApprovalStatus.APPROVED
+        ) {
+          throw new NotFoundException(
+            'Bài viết không tồn tại hoặc bạn không có quyền xem',
+          );
+        }
+        return post;
+      }
+      if (post.visibility !== PostVisibility.PUBLIC) {
+        throw new NotFoundException(
+          'Bài viết không tồn tại hoặc bạn không có quyền xem',
+        );
+      }
+      return post;
+    }
+
+    const isAdmin = isAdminRole(currentUser.role);
+    if (isHidden && post.authorId !== currentUser.id && !isAdmin) {
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
 
     if (
-      currentUser.role !== UserRole.ADMIN &&
+      !isAdmin &&
       post.authorId !== currentUser.id &&
       this.userBlocksService &&
       (await this.userBlocksService.isAnyBlockedBetween(
@@ -2181,28 +2585,28 @@ export class PostsService {
         post.authorId,
       ))
     ) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
 
     if (post.groupId) {
       if (!this.groupRepository || !this.groupMemberRepository) {
-        throw new NotFoundException('Không tìm thấy bài viết');
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
       }
       const group = await this.groupRepository.findOne({
         where: { id: post.groupId },
       });
       if (!group) {
-        throw new NotFoundException('Không tìm thấy bài viết');
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
       }
 
       if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
         if (post.authorId !== currentUser.id) {
-          throw new NotFoundException('Không tìm thấy bài viết');
+          throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
         }
         return post;
       }
 
-      if (currentUser.role === UserRole.ADMIN) {
+      if (isAdmin) {
         return post;
       }
 
@@ -2218,7 +2622,7 @@ export class PostsService {
         membership?.role === GroupMemberRole.ADMIN;
 
       if (group.privacy === GroupPrivacy.PRIVATE && !membership) {
-        throw new NotFoundException('Không tìm thấy bài viết');
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
       }
 
       if (
@@ -2226,7 +2630,7 @@ export class PostsService {
         post.authorId !== currentUser.id &&
         !isGroupAdmin
       ) {
-        throw new NotFoundException('Không tìm thấy bài viết');
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
       }
 
       return post;
@@ -2239,23 +2643,53 @@ export class PostsService {
     const canView =
       post.visibility === PostVisibility.PUBLIC ||
       post.authorId === currentUser.id ||
-      currentUser.role === UserRole.ADMIN ||
+      isAdmin ||
       isFriendVisible;
 
     if (!canView) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
     return post;
   }
 
+  async hardDeletePost(
+    post: Pick<Post, 'id' | 'authorId' | 'groupId' | 'groupApprovalStatus'>,
+  ): Promise<void> {
+    if (this.dataSource && typeof this.dataSource.transaction === 'function') {
+      await this.dataSource.transaction(async (manager) => {
+        await hardDeletePostInTransaction(manager, post);
+      });
+    } else {
+      await this.postRepository.delete({ id: post.id });
+      if (
+        post.groupId &&
+        post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED &&
+        this.groupRepository
+      ) {
+        await this.groupRepository
+          .createQueryBuilder()
+          .update(Group)
+          .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
+          .where('id = :groupId', { groupId: post.groupId })
+          .execute();
+      }
+    }
+
+    if (this.hashtagsService) {
+      await this.hashtagsService.invalidateTrendingCache();
+    }
+    await this.invalidateFeedSnapshot(post.authorId);
+  }
+
   async remove(currentUser: AuthenticatedUser, id: string): Promise<void> {
     const post = await this.getPostOrThrow(id);
+    const isAdmin = isAdminRole(currentUser.role);
 
     let canRemoveAsGroupAdmin = false;
     if (
       post.groupId &&
       post.authorId !== currentUser.id &&
-      currentUser.role !== UserRole.ADMIN &&
+      !isAdmin &&
       this.groupMemberRepository
     ) {
       const membership = await this.groupMemberRepository.findOne({
@@ -2272,36 +2706,25 @@ export class PostsService {
 
     if (
       post.authorId !== currentUser.id &&
-      currentUser.role !== UserRole.ADMIN &&
+      !isAdmin &&
       !canRemoveAsGroupAdmin
     ) {
       throw new ForbiddenException('Bạn không có quyền xóa bài viết này');
     }
-    await this.postRepository.softDelete(post.id);
-    if (
-      post.groupId &&
-      post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED &&
-      this.groupRepository
-    ) {
-      await this.groupRepository
-        .createQueryBuilder()
-        .update(Group)
-        .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
-        .where('id = :groupId', { groupId: post.groupId })
-        .execute();
-    }
-    if (this.hashtagsService) {
-      await this.hashtagsService.invalidateTrendingCache();
+
+    await this.hardDeletePost(post);
+    if (currentUser.id !== post.authorId) {
+      await this.invalidateFeedSnapshot(currentUser.id);
     }
   }
 
   private async getPostOrThrow(id: string): Promise<Post> {
     if (!isUUID(id, '4')) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
     const post = await this.postRepository.findOne({ where: { id } });
     if (!post) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
     return post;
   }
@@ -2415,7 +2838,7 @@ export class PostsService {
         }),
         this.userRepository.find({
           select: { id: true },
-          where: { role: UserRole.ADMIN, isActive: true },
+          where: { role: In([...ADMIN_ROLES]), isActive: true },
         }),
       ]);
       const authorName =
@@ -2694,18 +3117,20 @@ export class PostsService {
 
   private async toResponses(
     posts: Post[],
-    currentUser: AuthenticatedUser,
+    currentUser?: AuthenticatedUser,
   ): Promise<PostResponse[]> {
     if (posts.length === 0) {
       return [];
     }
 
-    const currentUserId = currentUser.id;
-    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const currentUserId = currentUser?.id ?? null;
+    const isAdmin = isAdminRole(currentUser?.role);
     const postIds = posts.map((post) => post.id);
     const moderationPostIds = isAdmin
       ? postIds
-      : posts.filter((p) => p.authorId === currentUserId).map((p) => p.id);
+      : currentUserId
+        ? posts.filter((p) => p.authorId === currentUserId).map((p) => p.id)
+        : [];
     const allTaggedUserIds = [
       ...new Set(posts.flatMap((post) => post.taggedUserIds ?? [])),
     ];
@@ -2758,7 +3183,7 @@ export class PostsService {
               count: string;
             }>()
         : Promise.resolve(null),
-      useAggregateReactionQuery
+      useAggregateReactionQuery && currentUserId
         ? this.postReactionRepository.find({
             select: { postId: true, type: true },
             where: { postId: In(postIds), userId: currentUserId },
@@ -2837,6 +3262,7 @@ export class PostsService {
     const comments = [...rawComments].reverse();
 
     const needFriendLookup =
+      Boolean(currentUserId) &&
       !isAdmin &&
       loadedSharedPosts.some(
         (orig) =>
@@ -2844,10 +3270,13 @@ export class PostsService {
           orig.authorId !== currentUserId,
       );
     const [acceptedFriendIdSet, blockedAuthorIdSet] = await Promise.all([
-      needFriendLookup
+      needFriendLookup && currentUserId
         ? this.getAcceptedFriendIds(currentUserId).then((ids) => new Set(ids))
         : Promise.resolve(new Set<string>()),
-      !isAdmin && loadedSharedPosts.length > 0 && this.userBlocksService
+      currentUserId &&
+      !isAdmin &&
+      loadedSharedPosts.length > 0 &&
+      this.userBlocksService
         ? this.userBlocksService
             .getAllBlockedRelationUserIds(currentUserId)
             .then((ids) => new Set(ids))
@@ -2990,7 +3419,7 @@ export class PostsService {
     const [commentReactionsSummary, commentMentionsMap] = await Promise.all([
       this.getCommentReactionsSummary(
         comments.map((comment) => comment.id),
-        currentUserId,
+        currentUserId ?? undefined,
       ),
       this.hashtagsService && comments.length > 0
         ? this.hashtagsService.loadMentionsByCommentIds(
@@ -3040,9 +3469,7 @@ export class PostsService {
       const commentCount = Math.max(postComments.length, post.commentsCount);
 
       const canViewModeration = isAdmin || post.authorId === currentUserId;
-      const moderationStatus =
-        post.moderationStatus ?? PostModerationStatus.ACTIVE;
-
+      const resolvedSharedPost = resolveSharedPostPreview(post, sharedPostMap);
       return {
         id: post.id,
         author: {
@@ -3085,13 +3512,9 @@ export class PostsService {
           ? (authorGroupRoleMap.get(`${post.groupId}:${post.authorId}`) ?? null)
           : null,
         sharedPostId: post.sharedPostId ?? null,
-        sharedPost: post.sharedPostId
-          ? (sharedPostMap.get(post.sharedPostId) ?? {
-              id: post.sharedPostId,
-              isUnavailable: true,
-            })
-          : null,
-        moderationStatus,
+        sharedPost: resolvedSharedPost,
+        isSharedPostUnavailable: Boolean(resolvedSharedPost?.isUnavailable),
+        moderationStatus: post.moderationStatus ?? PostModerationStatus.ACTIVE,
         violationFlag:
           post.isViolationFlagged && post.violationReason
             ? {
@@ -3127,7 +3550,7 @@ export class PostsService {
 
   private async getCommentReactionsSummary(
     commentIds: string[],
-    currentUserId: string,
+    currentUserId?: string,
   ): Promise<{
     breakdownByComment: Map<string, Record<PostReactionType, number>>;
     totalByComment: Map<string, number>;
@@ -3158,10 +3581,12 @@ export class PostsService {
           type: PostReactionType;
           count: string;
         }>(),
-      this.postCommentReactionRepository.find({
-        select: { commentId: true, type: true },
-        where: { commentId: In(commentIds), userId: currentUserId },
-      }),
+      currentUserId
+        ? this.postCommentReactionRepository.find({
+            select: { commentId: true, type: true },
+            where: { commentId: In(commentIds), userId: currentUserId },
+          })
+        : Promise.resolve([]),
     ]);
 
     for (const row of groupedRows) {
@@ -3255,7 +3680,7 @@ export class PostsService {
   }
 
   private async assertCanBrowseGroupPosts(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     groupId: string,
   ): Promise<void> {
     if (!this.groupRepository || !this.groupMemberRepository) {
@@ -3269,9 +3694,20 @@ export class PostsService {
     if (!group) {
       throw new NotFoundException('Không tìm thấy hội nhóm');
     }
+    if (!currentUser) {
+      if (group.privacy === GroupPrivacy.PRIVATE) {
+        throw new ForbiddenException(
+          'Đây là nhóm riêng tư. Vui lòng tham gia nhóm để xem bài viết.',
+        );
+      }
+      if (group.isLocked) {
+        throw new ForbiddenException('Hội nhóm này hiện đang bị tạm khóa.');
+      }
+      return;
+    }
     if (
       group.privacy === GroupPrivacy.PRIVATE &&
-      currentUser.role !== UserRole.ADMIN
+      !isAdminRole(currentUser.role)
     ) {
       const membership = await this.groupMemberRepository.findOne({
         where: {

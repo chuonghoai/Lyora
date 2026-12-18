@@ -80,6 +80,32 @@ export const resetPasswordSchema = z
 
 export type ResetPasswordFormData = z.infer<typeof resetPasswordSchema>;
 
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z
+      .string()
+      .min(1, 'Mật khẩu hiện tại không được để trống'),
+    newPassword: z
+      .string()
+      .min(1, 'Mật khẩu mới không được để trống')
+      .min(6, 'Mật khẩu mới phải có ít nhất 6 ký tự')
+      .max(128, 'Mật khẩu mới tối đa 128 ký tự'),
+    confirmPassword: z
+      .string()
+      .min(1, 'Xác nhận mật khẩu mới không được để trống'),
+    revokeOtherSessions: z.boolean().optional(),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'Mật khẩu xác nhận không khớp',
+    path: ['confirmPassword'],
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    message: 'Mật khẩu mới phải khác mật khẩu hiện tại',
+    path: ['newPassword'],
+  });
+
+export type ChangePasswordFormData = z.infer<typeof changePasswordSchema>;
+
 export function mapZodFieldErrors(error: z.ZodError): Record<string, string> {
   const fieldErrors: Record<string, string> = {};
   for (const issue of error.issues) {

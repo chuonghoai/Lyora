@@ -5,7 +5,7 @@ import {
   NotImplementedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Brackets, Repository } from 'typeorm';
+import { Brackets, DataSource, EntityManager, Repository } from 'typeorm';
 import { UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { Friendship } from '../friends/entities/friendship.entity';
@@ -33,8 +33,21 @@ import {
   PostVisibility,
 } from './enums/post.enums';
 import { PostAiModerationService } from './services/post-ai-moderation.service';
+import {
+  GroupPostApprovalStatus,
+  GroupPrivacy,
+} from '../groups/enums/group.enums';
+import { Group } from '../groups/entities/group.entity';
+import { CommentMention } from '../hashtags/entities/comment-mention.entity';
+import { PostHashtag } from '../hashtags/entities/post-hashtag.entity';
+import { PostMention } from '../hashtags/entities/post-mention.entity';
 import { HashtagsService } from '../hashtags/hashtags.service';
-import { PostsService } from './posts.service';
+import { PostFeedback } from './entities/post-feedback.entity';
+import {
+  hardDeletePostInTransaction,
+  PostsService,
+  resolveSharedPostPreview,
+} from './posts.service';
 
 describe('PostsService (Real DB Data & Empty State)', () => {
   let service: PostsService;
@@ -3300,5 +3313,388 @@ describe('PostsService (Hashtags & Mentions)', () => {
     await expect(svc.findOne(clientUser, postId)).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  it('hardDeletePostInTransaction xóa vĩnh viễn bài viết và toàn bộ dữ liệu liên quan trong transaction', async () => {
+    const postId = '11111111-2222-4333-8444-555555555555';
+    const groupId = '66666666-7777-4888-8999-000000000000';
+    const commentId = 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb';
+
+    const qbExecute = jest.fn().mockResolvedValue(undefined);
+    const qbMock = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      execute: qbExecute,
+    };
+    const deleteFn = jest.fn().mockResolvedValue({ affected: 1 });
+    const queryFn = jest.fn().mockImplementation((sql: string) => {
+      if (sql.includes('SELECT "id" FROM "post_comments"')) {
+        return Promise.resolve([{ id: commentId }]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const manager = {
+      createQueryBuilder: jest.fn().mockReturnValue(qbMock),
+      delete: deleteFn,
+      query: queryFn,
+    } as unknown as EntityManager;
+
+    await hardDeletePostInTransaction(manager, {
+      id: postId,
+      groupId,
+      groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+    });
+
+    expect(queryFn).toHaveBeenCalledWith(
+      'UPDATE "messages" SET "shared_post_id" = NULL WHERE "shared_post_id" = $1',
+      [postId],
+    );
+    expect(queryFn).toHaveBeenCalledWith(
+      'UPDATE "ai_messages" SET "shared_post_id" = NULL WHERE "shared_post_id" = $1',
+      [postId],
+    );
+    expect(deleteFn).toHaveBeenCalledWith(CommentMention, expect.anything());
+    expect(deleteFn).toHaveBeenCalledWith(
+      PostCommentReaction,
+      expect.anything(),
+    );
+    expect(deleteFn).toHaveBeenCalledWith(PostComment, { postId });
+    expect(deleteFn).toHaveBeenCalledWith(PostReaction, { postId });
+    expect(deleteFn).toHaveBeenCalledWith(PostShare, { postId });
+    expect(deleteFn).toHaveBeenCalledWith(PostHashtag, { postId });
+    expect(deleteFn).toHaveBeenCalledWith(PostMention, { postId });
+    expect(deleteFn).toHaveBeenCalledWith(PostFeedback, { postId });
+    expect(deleteFn).toHaveBeenCalledWith(PostAppeal, { postId });
+    expect(deleteFn).toHaveBeenCalledWith(Post, { id: postId });
+    // 1 repost + 2 reviews + 1 share copy + 1 group postsCount decrement
+    expect(qbExecute).toHaveBeenCalledTimes(5);
+  });
+
+  it('remove cho phép SUPER_ADMIN xóa vĩnh viễn và chặn người dùng khác', async () => {
+    const postId = '12121212-3434-4565-8787-909090909090';
+    const ownerId = '13131313-3434-4565-8787-909090909090';
+    const stranger: AuthenticatedUser = {
+      id: '14141414-3434-4565-8787-909090909090',
+      email: 'stranger@example.com',
+      role: UserRole.CLIENT,
+      sessionId: 'sess-stranger',
+    };
+    const superAdmin: AuthenticatedUser = {
+      id: '15151515-3434-4565-8787-909090909090',
+      email: 'superadmin@example.com',
+      role: UserRole.SUPER_ADMIN,
+      sessionId: 'sess-sa',
+    };
+
+    const deleteFn = jest.fn().mockResolvedValue({ affected: 1 });
+    const txManager = {
+      createQueryBuilder: jest.fn().mockReturnValue({
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue(undefined),
+      }),
+      delete: deleteFn,
+      query: jest.fn().mockResolvedValue([]),
+    };
+    const dataSource = {
+      transaction: jest.fn((cb: (m: typeof txManager) => unknown) =>
+        cb(txManager),
+      ),
+    } as unknown as DataSource;
+
+    const svc = new PostsService(
+      {
+        findOne: jest.fn().mockResolvedValue({
+          id: postId,
+          authorId: ownerId,
+          groupId: null,
+          groupApprovalStatus: null,
+        }),
+      } as unknown as Repository<Post>,
+      {} as Repository<PostReaction>,
+      {} as Repository<PostComment>,
+      {} as Repository<User>,
+      {} as Repository<Friendship>,
+      undefined,
+      undefined,
+      undefined,
+      dataSource,
+    );
+
+    await expect(svc.remove(stranger, postId)).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    await svc.remove(superAdmin, postId);
+    expect(deleteFn).toHaveBeenCalledWith(Post, { id: postId });
+  });
+
+  it('findOne ở chế độ khách chỉ cho xem bài công khai ACTIVE và ẩn email tác giả', async () => {
+    const publicId = '21212121-2121-4121-8121-212121212121';
+    const privateId = '22222222-2222-4222-8222-222222222222';
+    const hiddenId = '23232323-2323-4323-8323-232323232323';
+    const lockedGroupPostId = '24242424-2424-4424-8424-242424242424';
+    const groupId = '25252525-2525-4525-8525-252525252525';
+    const now = new Date('2026-12-17T00:00:00.000Z');
+
+    const makePost = (overrides: Partial<Post>): Post =>
+      ({
+        id: publicId,
+        authorId: 'author-1',
+        author: {
+          id: 'author-1',
+          fullName: 'Nguyễn An',
+          email: 'secret@example.com',
+          avatarUrl: null,
+        } as User,
+        content: 'Xin chào Lyora',
+        visibility: PostVisibility.PUBLIC,
+        moderationStatus: PostModerationStatus.ACTIVE,
+        media: [],
+        taggedUserIds: [],
+        sharedPostId: null,
+        reactionsCount: 0,
+        commentsCount: 0,
+        sharesCount: 0,
+        groupId: null,
+        groupApprovalStatus: null,
+        createdAt: now,
+        updatedAt: now,
+        ...overrides,
+      }) as Post;
+
+    const findOnePost = jest
+      .fn()
+      .mockResolvedValueOnce(makePost({ id: publicId }))
+      .mockResolvedValueOnce(
+        makePost({ id: privateId, visibility: PostVisibility.PRIVATE }),
+      )
+      .mockResolvedValueOnce(
+        makePost({
+          id: hiddenId,
+          moderationStatus: PostModerationStatus.HIDDEN,
+        }),
+      )
+      .mockResolvedValueOnce(
+        makePost({
+          id: lockedGroupPostId,
+          groupId,
+          groupApprovalStatus: GroupPostApprovalStatus.APPROVED,
+        }),
+      );
+
+    const svc = new PostsService(
+      { findOne: findOnePost } as unknown as Repository<Post>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<PostReaction>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<PostComment>,
+      { find: jest.fn().mockResolvedValue([]) } as unknown as Repository<User>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<Friendship>,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        findOne: jest.fn().mockResolvedValue({
+          id: groupId,
+          privacy: GroupPrivacy.PUBLIC,
+          isLocked: true,
+        }),
+      } as unknown as Repository<Group>,
+    );
+
+    const publicRes = await svc.findOne(undefined, publicId);
+    expect(publicRes.id).toBe(publicId);
+    expect(publicRes.author.email).toBeUndefined();
+    expect(publicRes.userReaction).toBeNull();
+    expect(publicRes.isBookmarked).toBe(false);
+
+    await expect(svc.findOne(undefined, privateId)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(svc.findOne(undefined, hiddenId)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(svc.findOne(undefined, lockedGroupPostId)).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+
+  it('findAllPaginated ở chế độ khách bỏ qua filter=saved và fallback sort=recommended', async () => {
+    const qbMock = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    const svc = new PostsService(
+      {
+        createQueryBuilder: jest.fn().mockReturnValue(qbMock),
+      } as unknown as Repository<Post>,
+      {} as Repository<PostReaction>,
+      {} as Repository<PostComment>,
+      {} as Repository<User>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<Friendship>,
+    );
+
+    const res = await svc.findAllPaginated(undefined, {
+      page: 1,
+      limit: 10,
+      filter: 'saved',
+      sort: 'recommended',
+    });
+
+    expect(res.items).toEqual([]);
+    expect(res.meta.totalItems).toBe(0);
+    expect(qbMock.orderBy).toHaveBeenCalledWith('post.createdAt', 'DESC');
+  });
+
+  it('getMyActivity trả về đúng cấu trúc cho reacted, commented và shared', async () => {
+    const now = new Date('2026-12-17T00:00:00.000Z');
+    const samplePost = {
+      id: '31313131-3131-4131-8131-313131313131',
+      authorId: 'author-1',
+      author: { id: 'author-1', fullName: 'Minh Khôi', avatarUrl: null },
+      content: 'Bài viết mẫu',
+      visibility: PostVisibility.PUBLIC,
+      media: [
+        { id: 'm1', type: PostMediaType.IMAGE, url: 'https://cdn/img.jpg' },
+      ],
+      reactionsCount: 4,
+      commentsCount: 2,
+      sharesCount: 1,
+      createdAt: now,
+    } as Post;
+
+    const makeQb = <T>(rows: T[]) => ({
+      innerJoinAndSelect: jest.fn().mockReturnThis(),
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([rows, rows.length]),
+    });
+
+    const svc = new PostsService(
+      {} as Repository<Post>,
+      {
+        createQueryBuilder: jest.fn().mockReturnValue(
+          makeQb([
+            {
+              id: 'r1',
+              type: PostReactionType.LOVE,
+              createdAt: now,
+              post: samplePost,
+            },
+          ]),
+        ),
+      } as unknown as Repository<PostReaction>,
+      {
+        createQueryBuilder: jest.fn().mockReturnValue(
+          makeQb([
+            {
+              id: 'c1',
+              content: 'Hay quá!',
+              createdAt: now,
+              post: samplePost,
+            },
+          ]),
+        ),
+      } as unknown as Repository<PostComment>,
+      {} as Repository<User>,
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as unknown as Repository<Friendship>,
+      {
+        createQueryBuilder: jest.fn().mockReturnValue(
+          makeQb([
+            {
+              id: 's1',
+              shareMode: PostShareMode.FEED,
+              sharedPostCopyId: 'copy-1',
+              createdAt: now,
+              post: samplePost,
+            },
+          ]),
+        ),
+      } as unknown as Repository<PostShare>,
+    );
+
+    const reacted = await svc.getMyActivity(clientUser, {
+      type: 'reacted',
+      page: 1,
+      limit: 15,
+    });
+    expect(reacted.items[0]).toMatchObject({
+      id: 'r1',
+      type: 'REACTED',
+      reactionType: PostReactionType.LOVE,
+      post: {
+        id: samplePost.id,
+        mediaPreviewUrl: 'https://cdn/img.jpg',
+        mediaType: PostMediaType.IMAGE,
+      },
+    });
+
+    const commented = await svc.getMyActivity(clientUser, {
+      type: 'commented',
+      page: 1,
+      limit: 15,
+    });
+    expect(commented.items[0]).toMatchObject({
+      id: 'c1',
+      type: 'COMMENTED',
+      commentId: 'c1',
+      commentContent: 'Hay quá!',
+    });
+
+    const shared = await svc.getMyActivity(clientUser, {
+      type: 'shared',
+      page: 1,
+      limit: 15,
+    });
+    expect(shared.items[0]).toMatchObject({
+      id: 's1',
+      type: 'SHARED',
+      shareMode: PostShareMode.FEED,
+      sharedPostCopyId: 'copy-1',
+    });
+  });
+
+  it('resolveSharedPostPreview đánh dấu bài repost không còn bài gốc khi sharedPostId bị null', () => {
+    expect(
+      resolveSharedPostPreview(
+        { sharedPostId: null, content: '', media: [] },
+        new Map(),
+      ),
+    ).toEqual({ id: '', isUnavailable: true });
+    expect(
+      resolveSharedPostPreview(
+        { sharedPostId: null, content: 'Bài thường', media: [] },
+        new Map(),
+      ),
+    ).toBeNull();
   });
 });

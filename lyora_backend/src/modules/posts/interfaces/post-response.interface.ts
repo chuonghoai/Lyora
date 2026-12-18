@@ -8,6 +8,7 @@ import {
 } from '../../groups/enums/group.enums';
 import {
   PostAppealStatus,
+  PostMediaType,
   PostModerationStatus,
   PostReactionType,
   PostShareMode,
@@ -110,6 +111,7 @@ export interface PostResponse {
   authorGroupRole?: GroupMemberRole | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreviewResponse | null;
+  isSharedPostUnavailable?: boolean;
   moderationStatus: PostModerationStatus;
   moderationReason?: string | null;
   moderatedAt?: string | null;
@@ -126,4 +128,33 @@ export interface PostResponse {
   isBookmarked: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ActivityPostSummaryResponse {
+  id: string;
+  content: string;
+  author: {
+    id: string;
+    fullName: string;
+    avatarUrl: string | null;
+  };
+  visibility: PostVisibility;
+  mediaPreviewUrl: string | null;
+  mediaType: PostMediaType | null;
+  reactionsCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  createdAt: string;
+}
+
+export interface MyActivityItemResponse {
+  id: string;
+  type: 'REACTED' | 'COMMENTED' | 'SHARED';
+  reactionType?: PostReactionType;
+  commentId?: string;
+  commentContent?: string;
+  shareMode?: PostShareMode;
+  sharedPostCopyId?: string | null;
+  createdAt: string;
+  post: ActivityPostSummaryResponse;
 }

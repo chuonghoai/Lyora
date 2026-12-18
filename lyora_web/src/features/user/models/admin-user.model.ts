@@ -84,8 +84,8 @@ export const ADMIN_USER_ROLE_OPTIONS = [
   },
   {
     value: 'ADMIN',
-    label: 'Quản trị',
-    description: 'Tài khoản quản trị viên có toàn quyền truy cập Trung Tâm Quản Trị.',
+    label: 'Quản trị viên',
+    description: 'Tài khoản quản trị viên có quyền truy cập Trung Tâm Quản Trị (chỉ Quản trị cấp cao mới được tạo).',
   },
 ] as const;
 

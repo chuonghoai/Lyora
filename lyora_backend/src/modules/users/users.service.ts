@@ -1,16 +1,18 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { isUUID } from 'class-validator';
 import { Brackets, In, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
-import { UserRole } from '../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { RedisService } from '../../redis/redis.service';
 import { UserBlocksService } from '../blocks/blocks.service';
@@ -93,15 +95,39 @@ export class UsersService {
     });
   }
 
-  async findById(id: string): Promise<User> {
-    const user = await this.userRepository.findOne({ where: { id } });
+  async findById(id: string, includePassword: boolean = false): Promise<User> {
+    const user = includePassword
+      ? await this.userRepository
+          .createQueryBuilder('user')
+          .addSelect('user.passwordHash')
+          .where('user.id = :id', { id })
+          .getOne()
+      : await this.userRepository.findOne({ where: { id } });
     if (!user) {
       throw new NotFoundException('Không tìm thấy thông tin người dùng');
     }
     return user;
   }
 
-  async createUser(dto: CreateUserDto): Promise<User> {
+  async createUser(
+    dto: CreateUserDto,
+    currentUser?: AuthenticatedUser,
+  ): Promise<User> {
+    const targetRole = dto.role ?? UserRole.CLIENT;
+    if (targetRole === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        'Không thể tạo tài khoản Quản trị viên tối cao qua API',
+      );
+    }
+    if (
+      targetRole === UserRole.ADMIN &&
+      currentUser?.role !== UserRole.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên tối cao mới có quyền tạo tài khoản Quản trị viên',
+      );
+    }
+
     const normalizedEmail = dto.email.trim().toLowerCase();
     const existing = await this.findByEmail(normalizedEmail);
     if (existing) {
@@ -113,7 +139,7 @@ export class UsersService {
       email: normalizedEmail,
       passwordHash,
       fullName: dto.fullName.trim(),
-      role: dto.role ?? UserRole.CLIENT,
+      role: targetRole,
       isActive: true,
     });
 
@@ -190,11 +216,19 @@ export class UsersService {
   }
 
   async getPublicProfile(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     targetIdOrMe: string,
   ): Promise<PublicProfileResponseDto> {
+    if (targetIdOrMe === 'me' && !currentUser) {
+      throw new UnauthorizedException(
+        'Vui lòng đăng nhập để xem hồ sơ cá nhân',
+      );
+    }
+
     const resolvedId =
-      targetIdOrMe === 'me' ? currentUser.id : targetIdOrMe.trim();
+      targetIdOrMe === 'me' && currentUser
+        ? currentUser.id
+        : targetIdOrMe.trim();
 
     if (!isUUID(resolvedId)) {
       throw new NotFoundException('Không tìm thấy thông tin người dùng');
@@ -208,12 +242,48 @@ export class UsersService {
       throw new NotFoundException('Không tìm thấy thông tin người dùng');
     }
 
+    if (!currentUser) {
+      if (!targetUser.isActive) {
+        throw new NotFoundException('Không tìm thấy thông tin người dùng');
+      }
+
+      const guestFriends = await this.buildGuestProfileFriendsSummary(
+        targetUser.id,
+      );
+
+      return {
+        id: targetUser.id,
+        email: null,
+        fullName: targetUser.fullName,
+        role: targetUser.role,
+        phoneNumber: null,
+        bio: targetUser.bio ?? null,
+        location: targetUser.location ?? null,
+        hometown: targetUser.hometown ?? null,
+        workplace: targetUser.workplace ?? null,
+        education: targetUser.education ?? null,
+        website: targetUser.website ?? null,
+        avatarUrl: targetUser.avatarUrl ?? null,
+        coverUrl: targetUser.coverUrl ?? null,
+        avatarViolation: buildAvatarViolation(targetUser),
+        coverViolation: buildCoverViolation(targetUser),
+        isActive: targetUser.isActive,
+        isOnline: false,
+        createdAt: targetUser.createdAt,
+        friendshipStatus: 'NONE',
+        blockStatus: {
+          isBlockedByMe: false,
+          isBlockedByTarget: false,
+        },
+        friendsCount: guestFriends.friendsCount,
+        mutualFriendsCount: 0,
+        friendsPreview: guestFriends.friendsPreview,
+      };
+    }
+
     const isSelf = targetUser.id === currentUser.id;
-    if (
-      !isSelf &&
-      !targetUser.isActive &&
-      currentUser.role !== UserRole.ADMIN
-    ) {
+    const viewerIsAdmin = isAdminRole(currentUser.role);
+    if (!isSelf && !targetUser.isActive && !viewerIsAdmin) {
       throw new NotFoundException('Không tìm thấy thông tin người dùng');
     }
 
@@ -222,11 +292,7 @@ export class UsersService {
       isBlockedByTarget: false,
     };
 
-    if (
-      !isSelf &&
-      currentUser.role !== UserRole.ADMIN &&
-      this.userBlocksService
-    ) {
+    if (!isSelf && !viewerIsAdmin && this.userBlocksService) {
       const resolvedBlock = await this.userBlocksService.getBlockStatus(
         currentUser.id,
         targetUser.id,
@@ -288,6 +354,64 @@ export class UsersService {
       friendsCount: relationship.friendsCount,
       mutualFriendsCount: relationship.mutualFriendsCount,
       friendsPreview: relationship.friendsPreview,
+    };
+  }
+
+  private async buildGuestProfileFriendsSummary(targetUserId: string): Promise<{
+    friendsCount: number;
+    friendsPreview: ProfileFriendPreviewDto[];
+  }> {
+    if (!this.friendshipRepository) {
+      return { friendsCount: 0, friendsPreview: [] };
+    }
+
+    const acceptedRelations = await this.friendshipRepository
+      .createQueryBuilder('f')
+      .where('f.status = :status', { status: FriendshipStatus.ACCEPTED })
+      .andWhere('(f.userId = :target OR f.friendId = :target)', {
+        target: targetUserId,
+      })
+      .getMany();
+
+    const targetFriendIds = this.extractPartnerIds(
+      acceptedRelations,
+      targetUserId,
+    );
+    if (targetFriendIds.length === 0) {
+      return { friendsCount: 0, friendsPreview: [] };
+    }
+
+    const activeFriends = await this.userRepository.find({
+      where: { id: In(targetFriendIds), isActive: true },
+      select: [
+        'id',
+        'fullName',
+        'avatarUrl',
+        'avatarViolationReason',
+        'avatarViolationFlaggedAt',
+        'avatarViolationEvidenceUrl',
+        'workplace',
+        'bio',
+        'location',
+      ],
+    });
+
+    const previewUsers = activeFriends.slice(0, FRIENDS_PREVIEW_LIMIT);
+    const friendsPreview: ProfileFriendPreviewDto[] = previewUsers.map((u) => ({
+      id: u.id,
+      fullName: u.fullName,
+      avatarUrl: u.avatarUrl ?? null,
+      avatarViolation: buildAvatarViolation(u),
+      headline: u.workplace || u.bio || null,
+      location: u.location ?? null,
+      mutualFriendsCount: 0,
+      friendshipStatus: 'NONE',
+      isOnline: false,
+    }));
+
+    return {
+      friendsCount: activeFriends.length,
+      friendsPreview,
     };
   }
 
@@ -572,6 +696,23 @@ export class UsersService {
     };
   }
 
+  private assertCanManageTargetUser(
+    actor: AuthenticatedUser,
+    target: User,
+    actionLabel: string,
+  ): void {
+    if (target.role === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        `Không thể ${actionLabel} tài khoản Quản trị viên tối cao`,
+      );
+    }
+    if (target.role === UserRole.ADMIN && actor.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        `Chỉ Quản trị viên tối cao mới có quyền ${actionLabel} tài khoản Quản trị viên`,
+      );
+    }
+  }
+
   async lockUser(
     adminUser: AuthenticatedUser,
     targetId: string,
@@ -584,9 +725,7 @@ export class UsersService {
     }
 
     const target = await this.findById(targetId);
-    if (target.role === UserRole.ADMIN) {
-      throw new BadRequestException('Không thể khóa tài khoản quản trị viên');
-    }
+    this.assertCanManageTargetUser(adminUser, target, 'khóa');
 
     target.isActive = false;
     target.isOnline = false;
@@ -598,12 +737,44 @@ export class UsersService {
     return saved;
   }
 
-  async unlockUser(targetId: string): Promise<User> {
+  async unlockUser(
+    adminUser: AuthenticatedUser,
+    targetId: string,
+  ): Promise<User> {
+    if (targetId === adminUser.id) {
+      throw new BadRequestException(
+        'Bạn không thể tự mở khóa tài khoản của chính mình',
+      );
+    }
+
     const target = await this.findById(targetId);
+    this.assertCanManageTargetUser(adminUser, target, 'mở khóa');
+
     target.isActive = true;
     target.lockReason = null;
     target.lockedAt = null;
     return this.userRepository.save(target);
+  }
+
+  async deleteUser(
+    adminUser: AuthenticatedUser,
+    targetId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    if (targetId === adminUser.id) {
+      throw new BadRequestException(
+        'Bạn không thể tự xóa tài khoản của chính mình',
+      );
+    }
+
+    const target = await this.findById(targetId);
+    this.assertCanManageTargetUser(adminUser, target, 'xóa');
+
+    target.isActive = false;
+    target.isOnline = false;
+    await this.userRepository.save(target);
+    await this.userRepository.softDelete(target.id);
+    await this.redisService?.revokeAllUserSessions(target.id);
+    return { deleted: true, id: target.id };
   }
 
   async flagAvatarViolation(
@@ -611,7 +782,18 @@ export class UsersService {
     targetId: string,
     dto: FlagProfileMediaViolationDto,
   ): Promise<AdminUserDetailResponseDto> {
+    if (targetId === adminUser.id) {
+      throw new BadRequestException(
+        'Bạn không thể tự đánh dấu vi phạm ảnh đại diện của chính mình',
+      );
+    }
+
     const target = await this.findById(targetId);
+    this.assertCanManageTargetUser(
+      adminUser,
+      target,
+      'đánh dấu vi phạm ảnh đại diện của',
+    );
     if (!target.avatarUrl?.trim()) {
       throw new BadRequestException(
         'Người dùng hiện chưa có ảnh đại diện để đánh dấu vi phạm',
@@ -644,7 +826,18 @@ export class UsersService {
     adminUser: AuthenticatedUser,
     targetId: string,
   ): Promise<AdminUserDetailResponseDto> {
+    if (targetId === adminUser.id) {
+      throw new BadRequestException(
+        'Bạn không thể tự gỡ đánh dấu vi phạm ảnh đại diện của chính mình',
+      );
+    }
+
     const target = await this.findById(targetId);
+    this.assertCanManageTargetUser(
+      adminUser,
+      target,
+      'gỡ đánh dấu vi phạm ảnh đại diện của',
+    );
     target.avatarViolationReason = null;
     target.avatarViolationFlaggedAt = null;
     target.avatarViolationFlaggedById = null;
@@ -658,7 +851,18 @@ export class UsersService {
     targetId: string,
     dto: FlagProfileMediaViolationDto,
   ): Promise<AdminUserDetailResponseDto> {
+    if (targetId === adminUser.id) {
+      throw new BadRequestException(
+        'Bạn không thể tự đánh dấu vi phạm ảnh bìa của chính mình',
+      );
+    }
+
     const target = await this.findById(targetId);
+    this.assertCanManageTargetUser(
+      adminUser,
+      target,
+      'đánh dấu vi phạm ảnh bìa của',
+    );
     if (!target.coverUrl?.trim()) {
       throw new BadRequestException(
         'Người dùng hiện chưa có ảnh bìa để đánh dấu vi phạm',
@@ -691,7 +895,18 @@ export class UsersService {
     adminUser: AuthenticatedUser,
     targetId: string,
   ): Promise<AdminUserDetailResponseDto> {
+    if (targetId === adminUser.id) {
+      throw new BadRequestException(
+        'Bạn không thể tự gỡ đánh dấu vi phạm ảnh bìa của chính mình',
+      );
+    }
+
     const target = await this.findById(targetId);
+    this.assertCanManageTargetUser(
+      adminUser,
+      target,
+      'gỡ đánh dấu vi phạm ảnh bìa của',
+    );
     target.coverViolationReason = null;
     target.coverViolationFlaggedAt = null;
     target.coverViolationFlaggedById = null;
@@ -718,7 +933,11 @@ export class UsersService {
 
     const qb = this.userRepository.createQueryBuilder('user');
 
-    if (role === UserRole.CLIENT || role === UserRole.ADMIN) {
+    if (
+      role === UserRole.CLIENT ||
+      role === UserRole.ADMIN ||
+      role === UserRole.SUPER_ADMIN
+    ) {
       qb.andWhere('user.role = :roleFilter', { roleFilter: role });
     }
 
@@ -771,12 +990,17 @@ export class UsersService {
         'clientCount',
       )
       .addSelect('COUNT(*) FILTER (WHERE user.role = :adminRole)', 'adminCount')
+      .addSelect(
+        'COUNT(*) FILTER (WHERE user.role = :superAdminRole)',
+        'superAdminCount',
+      )
       .addSelect('COUNT(*) FILTER (WHERE user.isActive = true)', 'activeCount')
       .addSelect('COUNT(*) FILTER (WHERE user.isActive = false)', 'lockedCount')
       .addSelect('COUNT(*) FILTER (WHERE user.isOnline = true)', 'onlineCount')
       .setParameters({
         clientRole: UserRole.CLIENT,
         adminRole: UserRole.ADMIN,
+        superAdminRole: UserRole.SUPER_ADMIN,
       });
 
     const [[items, totalItems], rawSummary] = await Promise.all([
@@ -789,6 +1013,7 @@ export class UsersService {
       all: Number(rawSummary?.allCount ?? 0),
       client: Number(rawSummary?.clientCount ?? 0),
       admin: Number(rawSummary?.adminCount ?? 0),
+      superAdmin: Number(rawSummary?.superAdminCount ?? 0),
       active: Number(rawSummary?.activeCount ?? 0),
       locked: Number(rawSummary?.lockedCount ?? 0),
       online: Number(rawSummary?.onlineCount ?? 0),
@@ -814,6 +1039,10 @@ export class UsersService {
         'clientCount',
       )
       .addSelect('COUNT(*) FILTER (WHERE user.role = :adminRole)', 'adminCount')
+      .addSelect(
+        'COUNT(*) FILTER (WHERE user.role = :superAdminRole)',
+        'superAdminCount',
+      )
       .addSelect('COUNT(*) FILTER (WHERE user.isActive = true)', 'activeCount')
       .addSelect(
         'COUNT(*) FILTER (WHERE user.isActive = false)',
@@ -830,6 +1059,7 @@ export class UsersService {
       .setParameters({
         clientRole: UserRole.CLIENT,
         adminRole: UserRole.ADMIN,
+        superAdminRole: UserRole.SUPER_ADMIN,
         todayStart,
         monthStart,
       })
@@ -845,6 +1075,7 @@ export class UsersService {
       totalUsers: Number(rawCounts?.totalUsers ?? 0),
       clientCount: Number(rawCounts?.clientCount ?? 0),
       adminCount: Number(rawCounts?.adminCount ?? 0),
+      superAdminCount: Number(rawCounts?.superAdminCount ?? 0),
       activeCount: Number(rawCounts?.activeCount ?? 0),
       inactiveCount: Number(rawCounts?.inactiveCount ?? 0),
       newUsersToday: Number(rawCounts?.newUsersToday ?? 0),

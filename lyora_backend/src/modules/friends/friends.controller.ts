@@ -10,6 +10,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OptionalAuth } from '../../common/decorators/optional-auth.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiResponseDto } from '../../common/dto/api-response.dto';
@@ -68,13 +69,13 @@ export class FriendsController {
   }
 
   @Get('search')
-  @Roles(UserRole.CLIENT)
+  @OptionalAuth()
   @ResponseMessage('Tìm kiếm thành viên thành công')
   async searchMembers(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Query() query: FriendSearchQueryDto,
   ): Promise<{ items: FriendDiscoveryResponseDto[]; totalItems: number }> {
-    return this.friendsService.searchMembers(currentUser.id, query);
+    return this.friendsService.searchMembers(currentUser?.id, query);
   }
 
   @Get('mention-suggestions')

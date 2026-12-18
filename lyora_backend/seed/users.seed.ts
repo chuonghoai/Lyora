@@ -22,6 +22,16 @@ export interface SeedUserItem {
 
 export const SEED_USERS_DATA: SeedUserItem[] = [
   {
+    email: 'superadmin@gmail.com',
+    rawPassword: '123456',
+    fullName: 'Quản Trị Viên Tối Cao',
+    role: UserRole.SUPER_ADMIN,
+    isActive: true,
+    phoneNumber: '0901000000',
+    bio: 'Quản trị viên tối cao nền tảng cộng đồng Lyora.',
+    location: 'TP. Hồ Chí Minh',
+  },
+  {
     email: 'admin@gmail.com',
     rawPassword: '123456',
     fullName: 'Quản Trị Viên Hệ Thống',

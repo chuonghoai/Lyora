@@ -6,10 +6,12 @@ import {
   Button,
   EmptyState,
   ErrorState,
+  isAdminRole,
   LoadingState,
 } from "@/core";
 import webIconSymbol from "@/core/assets/web_icon_symbol.svg";
 import { ROUTES } from "@/routes/paths";
+import { AccountSecurityModal } from "@/ui/shared/account";
 import {
   AvatarViolationButton,
   ViolationDetailModal,
@@ -30,11 +32,13 @@ import {
   HelpCircleIcon,
   HomeFeedIcon,
   ICON_SCALE_ANIMATION,
+  LockIcon,
   LogoutIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   UserCircleIcon,
   UsersIcon,
 } from "./home/ClientIcons";
@@ -44,7 +48,7 @@ export const ClientLayout: React.FC = () => {
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
 
-  if (controller.user?.role === "ADMIN") {
+  if (isAdminRole(controller.user?.role)) {
     return <Navigate to={ROUTES.ADMIN.DASHBOARD} replace />;
   }
 
@@ -221,7 +225,7 @@ export const ClientLayout: React.FC = () => {
                       {controller.otherSuggestions.length > 0 && (
                         <div className="border-t border-border pt-2">
                           <p className="px-2 py-2 text-xs font-semibold text-muted">
-                            Gợi ý khác
+                            {controller.isAuthenticated ? "Gợi ý khác" : "Mọi người"}
                           </p>
                           {controller.otherSuggestions.map((person) => (
                             <button
@@ -330,19 +334,6 @@ export const ClientLayout: React.FC = () => {
 
             <button
               type="button"
-              onClick={controller.handleNavigateFriends}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                controller.isFriendsRoute
-                  ? "bg-secondary text-primary"
-                  : "text-muted hover:bg-background hover:text-foreground"
-              }`}
-            >
-              <UsersIcon className="w-4 h-4" />
-              <span>Bạn bè</span>
-            </button>
-
-            <button
-              type="button"
               onClick={controller.handleNavigateGroups}
               aria-current={controller.isGroupsRoute ? "page" : undefined}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
@@ -355,22 +346,60 @@ export const ClientLayout: React.FC = () => {
               <span>Hội nhóm</span>
             </button>
 
-            <button
-              type="button"
-              onClick={controller.handleOpenProfile}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                controller.isProfileRoute
-                  ? "bg-secondary text-primary"
-                  : "text-muted hover:bg-background hover:text-foreground"
-              }`}
-            >
-              <UserCircleIcon className="w-4 h-4" />
-              <span>Hồ sơ</span>
-            </button>
+            {controller.isAuthenticated && (
+              <>
+                <button
+                  type="button"
+                  onClick={controller.handleNavigateFriends}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                    controller.isFriendsRoute
+                      ? "bg-secondary text-primary"
+                      : "text-muted hover:bg-background hover:text-foreground"
+                  }`}
+                >
+                  <UsersIcon className="w-4 h-4" />
+                  <span>Bạn bè</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={controller.handleOpenProfile}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                    controller.isProfileRoute
+                      ? "bg-secondary text-primary"
+                      : "text-muted hover:bg-background hover:text-foreground"
+                  }`}
+                >
+                  <UserCircleIcon className="w-4 h-4" />
+                  <span>Hồ sơ</span>
+                </button>
+              </>
+            )}
           </nav>
 
-          {/* Far Right: Mobile Groups + Mobile Create Post + Notifications & User Account Dropdown */}
+          {/* Far Right: Guest Auth Buttons OR Authenticated Controls */}
           <div className="justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {!controller.isAuthenticated ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={controller.handleNavigateLogin}
+                  className="h-9 px-3 sm:px-4 text-xs sm:text-sm"
+                >
+                  Đăng nhập
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={controller.handleNavigateRegister}
+                  className="h-9 px-3 sm:px-4 text-xs sm:text-sm"
+                >
+                  Đăng ký
+                </Button>
+              </>
+            ) : (
+              <>
             <button
               type="button"
               onClick={controller.handleNavigateGroups}
@@ -1000,6 +1029,48 @@ export const ClientLayout: React.FC = () => {
 
                       <button
                         type="button"
+                        onClick={() =>
+                          controller.handleOpenSecurityModal("password")
+                        }
+                        className="group w-full flex items-center justify-between gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left text-xs font-medium text-foreground hover:bg-background transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <LockIcon className="w-4 h-4 shrink-0 text-primary" />
+                          <span className="min-w-0">
+                            <span className="block font-semibold">
+                              Đổi mật khẩu
+                            </span>
+                            <span className="block text-[11px] font-normal text-muted">
+                              Cập nhật mật khẩu bảo vệ tài khoản
+                            </span>
+                          </span>
+                        </span>
+                        <ChevronRightIcon className="w-4 h-4 shrink-0 text-muted" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          controller.handleOpenSecurityModal("sessions")
+                        }
+                        className="group w-full flex items-center justify-between gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left text-xs font-medium text-foreground hover:bg-background transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <ShieldCheckIcon className="w-4 h-4 shrink-0 text-primary" />
+                          <span className="min-w-0">
+                            <span className="block font-semibold">
+                              Quản lý phiên đăng nhập
+                            </span>
+                            <span className="block text-[11px] font-normal text-muted">
+                              Xem &amp; đăng xuất các thiết bị khác
+                            </span>
+                          </span>
+                        </span>
+                        <ChevronRightIcon className="w-4 h-4 shrink-0 text-muted" />
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={controller.handleNavigateBlockedUsers}
                         className={`group w-full flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-colors cursor-pointer ${
                           controller.isBlockedUsersRoute
@@ -1093,6 +1164,8 @@ export const ClientLayout: React.FC = () => {
                 </div>
               )}
             </div>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -1117,6 +1190,73 @@ export const ClientLayout: React.FC = () => {
         aria-label="Thanh điều hướng nhanh"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card px-2 py-1.5 md:hidden"
       >
+        {!controller.isAuthenticated ? (
+          <div className="grid grid-cols-5 gap-1">
+            <button
+              type="button"
+              onClick={() => controller.handleSelectTab("all")}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
+                controller.isHomeRoute && controller.activeTab === "all"
+                  ? "text-primary bg-secondary/70 font-semibold"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <HomeFeedIcon className="w-5 h-5" />
+              <span>Bảng tin</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={controller.handleNavigateVideos}
+              aria-current={controller.isVideosRoute ? "page" : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
+                controller.isVideosRoute
+                  ? "text-primary bg-secondary/70 font-semibold"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <FilmPlayIcon className="w-5 h-5" />
+              <span>Video</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={controller.handleNavigateGroups}
+              aria-current={controller.isGroupsRoute ? "page" : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
+                controller.isGroupsRoute
+                  ? "text-primary bg-secondary/70 font-semibold"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <GroupsCommunityIcon className="w-5 h-5" />
+              <span>Hội nhóm</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={controller.handleNavigateSearch}
+              aria-current={controller.isSearchRoute ? "page" : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
+                controller.isSearchRoute
+                  ? "text-primary bg-secondary/70 font-semibold"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <SearchIcon className="w-5 h-5" />
+              <span>Tìm kiếm</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={controller.handleNavigateLogin}
+              className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-medium text-primary hover:bg-secondary/50 transition-colors cursor-pointer"
+            >
+              <UserCircleIcon className="w-5 h-5" />
+              <span>Đăng nhập</span>
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-5 gap-1">
           <button
             type="button"
@@ -1191,7 +1331,15 @@ export const ClientLayout: React.FC = () => {
             <span>Hồ sơ</span>
           </button>
         </div>
+        )}
       </nav>
+      {controller.isAuthenticated && (
+        <AccountSecurityModal
+          isOpen={Boolean(controller.securityModalTab)}
+          initialTab={controller.securityModalTab ?? "password"}
+          onClose={controller.handleCloseSecurityModal}
+        />
+      )}
       <ViolationDetailModal
         target={violationModalTarget}
         onClose={() => setViolationModalTarget(null)}

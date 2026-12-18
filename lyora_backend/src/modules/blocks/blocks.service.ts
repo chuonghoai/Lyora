@@ -10,7 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Repository } from 'typeorm';
 import { REDIS_KEYS } from '../../common/constants/redis-keys.constant';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
-import { UserRole } from '../../common/enums/role.enum';
+import { isAdminRole } from '../../common/enums/role.enum';
 import { RedisService } from '../../redis/redis.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
@@ -67,7 +67,7 @@ export class UserBlocksService {
       throw new NotFoundException('Không tìm thấy người dùng để chặn');
     }
 
-    if (targetUser.role === UserRole.ADMIN) {
+    if (isAdminRole(targetUser.role)) {
       throw new ForbiddenException('Không thể chặn tài khoản quản trị viên');
     }
 

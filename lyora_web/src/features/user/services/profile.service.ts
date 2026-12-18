@@ -1,10 +1,16 @@
-import { useAuthStore, type UserProfile } from '@/core';
+import { useAuthStore, type PaginationMeta, type UserProfile } from '@/core';
 import {
   friendsRepository,
   type IFriendsRepository,
 } from '@/features/friends/repositories/friends.repository';
 import { updateExtendedProfileSchema } from '../models/profile.model';
-import { profileRepository, type IProfileRepository } from '../repositories/profile.repository';
+import {
+  profileRepository,
+  type IProfileRepository,
+  type MyActivityItem,
+  type MyActivityPage,
+  type MyActivityQueryParams,
+} from '../repositories/profile.repository';
 import type {
   ProfileActivityFeed,
   ProfileFriendsDirectory,
@@ -63,6 +69,7 @@ export interface IProfileService {
   getProfileById(userId?: string): Promise<PublicUserProfile>;
   getFriendsDirectory(): Promise<ProfileFriendsDirectory>;
   getProfileActivity(userId?: string): Promise<ProfileActivityFeed>;
+  getMyActivity(params: MyActivityQueryParams): Promise<MyActivityPage>;
   updateMyProfile(payload: UpdateExtendedProfilePayload): Promise<PublicUserProfile>;
   uploadProfileImage(file: File): Promise<string>;
   sendFriendRequest(userId: string): Promise<PublicUserProfile>;
@@ -137,13 +144,58 @@ export class ProfileService implements IProfileService {
 
   async getProfileActivity(_userId?: string): Promise<ProfileActivityFeed> {
     void _userId;
-    // Backend hiện chưa cung cấp API cho danh sách bài gắn thẻ / đã bày tỏ cảm xúc / đã lưu.
     return {
       tagged: [],
       reacted: [],
       saved: [],
       authored: [],
     };
+  }
+
+  async getMyActivity(params: MyActivityQueryParams): Promise<MyActivityPage> {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 15;
+    if (!this.repository.getMyActivity) {
+      return {
+        items: [],
+        meta: {
+          page,
+          limit,
+          totalItems: 0,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      };
+    }
+
+    const response = await this.repository.getMyActivity({
+      type: params.type,
+      page,
+      limit,
+    });
+
+    const rawData = response.data;
+    let items: MyActivityItem[] = [];
+    let resolvedMeta: PaginationMeta | null | undefined = response.meta;
+
+    if (Array.isArray(rawData)) {
+      items = rawData;
+    } else if (rawData && typeof rawData === 'object' && Array.isArray(rawData.items)) {
+      items = rawData.items;
+      resolvedMeta = rawData.meta ?? response.meta;
+    }
+
+    const meta: PaginationMeta = resolvedMeta ?? {
+      page,
+      limit,
+      totalItems: items.length,
+      totalPages: items.length > 0 ? 1 : 0,
+      hasNextPage: false,
+      hasPrevPage: page > 1,
+    };
+
+    return { items, meta };
   }
 
   async uploadProfileImage(file: File): Promise<string> {

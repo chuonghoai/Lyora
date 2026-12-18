@@ -9,7 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
-import { UserRole } from '../../common/enums/role.enum';
+import { ADMIN_ROLES, isAdminRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -197,7 +197,7 @@ export class SupportService {
     });
 
     const activeAdmins = await this.userRepository.find({
-      where: { role: UserRole.ADMIN, isActive: true },
+      where: { role: In([...ADMIN_ROLES]), isActive: true },
       select: ['id', 'fullName', 'email', 'avatarUrl', 'role', 'isOnline'],
     });
 
@@ -681,7 +681,9 @@ export class SupportService {
     const limit = Math.min(50, Math.max(1, query.limit ?? 20));
     const qb = this.userRepository
       .createQueryBuilder('admin_user')
-      .where('admin_user.role = :adminRole', { adminRole: UserRole.ADMIN })
+      .where('admin_user.role IN (:...adminRoles)', {
+        adminRoles: [...ADMIN_ROLES],
+      })
       .andWhere('admin_user.isActive = true');
 
     const keyword = query.search?.trim();
@@ -767,7 +769,7 @@ export class SupportService {
     if (!targetAdmin) {
       throw new NotFoundException('Không tìm thấy quản trị viên đích');
     }
-    if (targetAdmin.role !== UserRole.ADMIN || !targetAdmin.isActive) {
+    if (!isAdminRole(targetAdmin.role) || !targetAdmin.isActive) {
       throw new BadRequestException(
         'Chỉ có thể tạo hội thoại trực tiếp với quản trị viên đang hoạt động',
       );
@@ -960,7 +962,7 @@ export class SupportService {
     if (!targetAdmin) {
       throw new NotFoundException('Không tìm thấy quản trị viên cần thêm');
     }
-    if (targetAdmin.role !== UserRole.ADMIN || !targetAdmin.isActive) {
+    if (!isAdminRole(targetAdmin.role) || !targetAdmin.isActive) {
       throw new BadRequestException(
         'Chỉ có thể thêm quản trị viên đang hoạt động vào hội thoại hỗ trợ',
       );
@@ -1192,7 +1194,7 @@ export class SupportService {
       },
     );
 
-    if (targetAdmin && targetAdmin.role === UserRole.ADMIN) {
+    if (targetAdmin && isAdminRole(targetAdmin.role)) {
       await this.notificationsService.createSupportNotice({
         recipientId: targetAdmin.id,
         actorId: adminUser.id,
@@ -1231,7 +1233,7 @@ export class SupportService {
     }
 
     const hasNonAdminOrInactive = targetUsers.some(
-      (user) => user.role !== UserRole.ADMIN || !user.isActive,
+      (user) => !isAdminRole(user.role) || !user.isActive,
     );
     if (hasNonAdminOrInactive) {
       throw new BadRequestException(
@@ -1428,7 +1430,7 @@ export class SupportService {
     });
     if (
       !targetAdmin ||
-      targetAdmin.role !== UserRole.ADMIN ||
+      !isAdminRole(targetAdmin.role) ||
       !targetAdmin.isActive
     ) {
       throw new BadRequestException(
@@ -1900,7 +1902,7 @@ export class SupportService {
     const admin = await this.userRepository.findOne({
       where: { id: adminId },
     });
-    if (!admin || admin.role !== UserRole.ADMIN || !admin.isActive) {
+    if (!admin || !isAdminRole(admin.role) || !admin.isActive) {
       throw new ForbiddenException(
         'Tài khoản quản trị viên không hợp lệ hoặc đã bị vô hiệu hóa',
       );

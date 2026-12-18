@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useClickOutside } from '@/core';
+import { AppImage, useClickOutside, type UserRole } from '@/core';
 import { ROUTES } from '@/routes/paths';
 import webIconSymbol from '@/core/assets/web_icon_symbol.svg';
 import webIconLockup from '@/core/assets/web_icon_lockup.svg';
@@ -10,12 +10,15 @@ import {
   ChevronUpIcon,
   CloseIcon,
   LogoutIcon,
+  UserIcon,
 } from './AdminIcons';
 
-interface AdminSidebarProps {
+export interface AdminSidebarProps {
   pathname: string;
   userEmail?: string;
   userName?: string;
+  userAvatarUrl?: string | null;
+  userRole?: UserRole;
   pendingSupportCount?: number;
   unreadMessagesCount?: number;
   isCollapsed: boolean;
@@ -78,6 +81,10 @@ const SidebarNavContent: React.FC<{
                       ? `${item.label} (${badgeCount} tin nhắn chưa đọc)`
                       : `${item.label} (${badgeCount} chờ tiếp nhận)`
                     : item.label;
+                const badgeAriaLabel =
+                  item.id === 'messages'
+                    ? `${badgeCount} tin nhắn chưa đọc`
+                    : `${badgeCount} yêu cầu hỗ trợ đang chờ tiếp nhận`;
 
                 return (
                   <li key={item.id}>
@@ -97,7 +104,7 @@ const SidebarNavContent: React.FC<{
                       </span>
                       {!collapsed && badgeCount > 0 && (
                         <span
-                          aria-label={`${badgeCount} yêu cầu hỗ trợ đang chờ tiếp nhận`}
+                          aria-label={badgeAriaLabel}
                           className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-accent text-on-primary text-[11px] font-bold leading-none inline-flex items-center justify-center tabular-nums"
                         >
                           {badgeLabel}
@@ -105,7 +112,7 @@ const SidebarNavContent: React.FC<{
                       )}
                       {collapsed && badgeCount > 0 && (
                         <span
-                          aria-label={`${badgeCount} yêu cầu hỗ trợ đang chờ tiếp nhận`}
+                          aria-label={badgeAriaLabel}
                           className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-accent text-on-primary text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums ring-2 ring-card"
                         >
                           {badgeLabel}
@@ -149,10 +156,23 @@ const SidebarAccountFooter: React.FC<{
   pathname: string;
   displayName: string;
   userEmail?: string;
+  userAvatarUrl?: string | null;
+  userRole?: UserRole;
   collapsed: boolean;
   isLoggingOut: boolean;
+  onNavigate?: () => void;
   onLogout: () => void;
-}> = ({ pathname, displayName, userEmail, collapsed, isLoggingOut, onLogout }) => {
+}> = ({
+  pathname,
+  displayName,
+  userEmail,
+  userAvatarUrl,
+  userRole,
+  collapsed,
+  isLoggingOut,
+  onNavigate,
+  onLogout,
+}) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -173,6 +193,12 @@ const SidebarAccountFooter: React.FC<{
   }, []);
 
   const initial = displayName.charAt(0).toUpperCase() || 'Q';
+  const roleSubtitle =
+    userRole === 'SUPER_ADMIN'
+      ? 'Quản trị cấp cao'
+      : userRole === 'ADMIN'
+        ? 'Quản trị viên'
+        : undefined;
 
   return (
     <div ref={containerRef} className="relative shrink-0 mt-auto border-t border-border p-3 bg-card">
@@ -185,12 +211,27 @@ const SidebarAccountFooter: React.FC<{
             collapsed ? 'left-3 w-60' : 'left-3 right-3',
           ].join(' ')}
         >
-          <div className="px-3.5 py-2.5 border-b border-border bg-background/60">
+          <div className="px-3.5 py-2.5 border-b border-border bg-background/60 space-y-0.5">
             <p className="text-xs font-semibold text-foreground truncate">{displayName}</p>
+            {roleSubtitle && (
+              <p className="text-[11px] font-medium text-primary truncate">{roleSubtitle}</p>
+            )}
             {userEmail && <p className="text-xs text-muted truncate">{userEmail}</p>}
           </div>
 
           <div className="p-1.5 space-y-1">
+            <Link
+              to="/admin/profile"
+              role="menuitem"
+              onClick={() => {
+                setIsOpen(false);
+                onNavigate?.();
+              }}
+              className="w-full flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-foreground hover:bg-background hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <span>Hồ sơ cá nhân</span>
+              <UserIcon className="w-3.5 h-3.5 text-muted" />
+            </Link>
             <button
               type="button"
               role="menuitem"
@@ -221,7 +262,15 @@ const SidebarAccountFooter: React.FC<{
       >
         <span className="flex items-center gap-2.5 min-w-0">
           <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-secondary text-xs font-bold text-primary">
-            {initial}
+            {userAvatarUrl ? (
+              <AppImage
+                src={userAvatarUrl}
+                alt={displayName}
+                className="h-7 w-7 rounded-md object-cover border border-border"
+              />
+            ) : (
+              initial
+            )}
             <span
               aria-hidden="true"
               className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-card bg-success"
@@ -232,8 +281,10 @@ const SidebarAccountFooter: React.FC<{
               <span className="block text-xs font-semibold text-foreground truncate">
                 {displayName}
               </span>
-              {userEmail && (
-                <span className="block text-xs text-foreground/75 truncate">{userEmail}</span>
+              {(roleSubtitle || userEmail) && (
+                <span className="block text-xs text-foreground/75 truncate">
+                  {roleSubtitle ?? userEmail}
+                </span>
               )}
             </span>
           )}
@@ -255,6 +306,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   pathname,
   userEmail,
   userName,
+  userAvatarUrl,
+  userRole,
   pendingSupportCount = 0,
   unreadMessagesCount = 0,
   isCollapsed,
@@ -299,6 +352,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           pathname={pathname}
           displayName={displayName}
           userEmail={userEmail}
+          userAvatarUrl={userAvatarUrl}
+          userRole={userRole}
           collapsed={isCollapsed}
           isLoggingOut={isLoggingOut}
           onLogout={onLogout}
@@ -353,8 +408,11 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               pathname={pathname}
               displayName={displayName}
               userEmail={userEmail}
+              userAvatarUrl={userAvatarUrl}
+              userRole={userRole}
               collapsed={false}
               isLoggingOut={isLoggingOut}
+              onNavigate={onCloseMobile}
               onLogout={onLogout}
             />
           </div>

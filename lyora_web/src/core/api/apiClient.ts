@@ -120,6 +120,11 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
         !url.includes('/auth/login') &&
         !url.includes('/auth/refresh')
       ) {
+        // Khách chưa đăng nhập (không có token nào): không thử refresh hay kích hoạt logout/toast
+        if (!TokenStorage.getAccessToken() && !TokenStorage.getRefreshToken()) {
+          return Promise.reject(buildApiError(error));
+        }
+
         const now = Date.now();
         if (now - lastRefreshTime <= 3000) {
           refreshCount++;

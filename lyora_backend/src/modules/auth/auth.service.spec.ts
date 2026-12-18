@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -32,6 +36,10 @@ describe('AuthService Security & OTP Guards', () => {
       | 'delResetToken'
       | 'setResetToken'
       | 'revokeAllUserSessions'
+      | 'revokeOtherUserSessions'
+      | 'revokeSession'
+      | 'getSessionRecord'
+      | 'listUserSessions'
       | 'saveSession'
     >
   >;
@@ -62,6 +70,10 @@ describe('AuthService Security & OTP Guards', () => {
       delResetToken: jest.fn().mockResolvedValue(undefined),
       setResetToken: jest.fn().mockResolvedValue(undefined),
       revokeAllUserSessions: jest.fn().mockResolvedValue(undefined),
+      revokeOtherUserSessions: jest.fn().mockResolvedValue(0),
+      revokeSession: jest.fn().mockResolvedValue(undefined),
+      getSessionRecord: jest.fn().mockResolvedValue(null),
+      listUserSessions: jest.fn().mockResolvedValue([]),
       saveSession: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -244,5 +256,116 @@ describe('AuthService Security & OTP Guards', () => {
       false,
     );
     expect(logoutRes).toEqual({ loggedOut: true });
+  });
+
+  it('changes password after verifying current password and optionally revokes other sessions', async () => {
+    const passwordHash = await bcrypt.hash('oldPass123', 4);
+    const currentUser = {
+      id: 'user-1',
+      email: 'user@lyora.com',
+      role: UserRole.CLIENT,
+      sessionId: 'sess-current',
+    };
+    usersService.findById.mockResolvedValue({
+      id: 'user-1',
+      email: 'user@lyora.com',
+      fullName: 'Test',
+      role: UserRole.CLIENT,
+      isActive: true,
+      passwordHash,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as never);
+
+    await expect(
+      authService.changePassword(currentUser, {
+        currentPassword: 'wrongPassword',
+        newPassword: 'newPass456',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      authService.changePassword(currentUser, {
+        currentPassword: 'oldPass123',
+        newPassword: 'oldPass123',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    redisService.revokeOtherUserSessions.mockResolvedValueOnce(2);
+    const result = await authService.changePassword(currentUser, {
+      currentPassword: 'oldPass123',
+      newPassword: 'newPass456',
+      revokeOtherSessions: true,
+    });
+
+    expect(usersService.updatePassword).toHaveBeenCalledWith(
+      'user-1',
+      'newPass456',
+    );
+    expect(redisService.revokeOtherUserSessions).toHaveBeenCalledWith(
+      'user-1',
+      'sess-current',
+    );
+    expect(result).toEqual({ changed: true, revokedOtherSessionsCount: 2 });
+  });
+
+  it('lists sorted masked sessions and revokes non-current sessions safely', async () => {
+    redisService.listUserSessions.mockResolvedValueOnce([
+      {
+        sessionId: 'sess-older',
+        refreshToken: 'r1',
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/604.1',
+        ip: '192.168.1.45',
+        createdAt: '2026-12-01T10:00:00.000Z',
+        lastActiveAt: '2026-12-01T12:00:00.000Z',
+      },
+      {
+        sessionId: 'sess-current',
+        refreshToken: 'r2',
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36',
+        ip: '::ffff:10.0.0.12',
+        createdAt: '2026-12-01T08:00:00.000Z',
+        lastActiveAt: '2026-12-01T09:00:00.000Z',
+      },
+    ]);
+
+    const sessions = await authService.getSessions('user-1', 'sess-current');
+    expect(sessions[0].sessionId).toBe('sess-current');
+    expect(sessions[0].isCurrent).toBe(true);
+    expect(sessions[0].ipMasked).toBe('10.0.0.***');
+    expect(sessions[0].browser).toBe('Google Chrome');
+    expect(sessions[0].os).toBe('Windows');
+    expect(sessions[1].ipMasked).toBe('192.168.1.***');
+
+    const currentUser = {
+      id: 'user-1',
+      email: 'user@lyora.com',
+      role: UserRole.CLIENT,
+      sessionId: 'sess-current',
+    };
+    await expect(
+      authService.revokeSession(currentUser, 'sess-current'),
+    ).rejects.toThrow(BadRequestException);
+
+    redisService.getSessionRecord.mockResolvedValueOnce(null);
+    await expect(
+      authService.revokeSession(currentUser, 'sess-missing'),
+    ).rejects.toThrow(NotFoundException);
+
+    redisService.getSessionRecord.mockResolvedValueOnce({
+      sessionId: 'sess-older',
+      refreshToken: 'r1',
+      userAgent: null,
+      ip: null,
+      createdAt: '2026-12-01T10:00:00.000Z',
+      lastActiveAt: '2026-12-01T12:00:00.000Z',
+    } as never);
+    const revoked = await authService.revokeSession(currentUser, 'sess-older');
+    expect(revoked).toEqual({ revoked: true, sessionId: 'sess-older' });
+    expect(redisService.revokeSession).toHaveBeenCalledWith(
+      'user-1',
+      'sess-older',
+    );
   });
 });

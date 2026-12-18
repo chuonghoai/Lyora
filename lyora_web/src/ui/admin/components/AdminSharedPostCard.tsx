@@ -68,7 +68,7 @@ export function formatAdminPostSummary(source: AdminPostSummarySource): string {
 }
 
 export interface AdminSharedPostCardProps {
-  sharedPost: SharedPostPreview;
+  sharedPost: SharedPostPreview | null;
   onOpenOriginalPost?: (postId: string) => void;
   onOpenLightbox?: (items: PostMediaItem[], index: number) => void;
   onHashtagClick?: (tag: string) => void;
@@ -82,11 +82,11 @@ export const AdminSharedPostCard: React.FC<AdminSharedPostCardProps> = ({
   onHashtagClick,
   compact = false,
 }) => {
-  if (sharedPost.isUnavailable) {
+  if (!sharedPost || sharedPost.isUnavailable) {
     return (
       <div
         role="note"
-        aria-label="Bài viết gốc hiện không khả dụng"
+        aria-label="Bài viết không tồn tại hoặc đã bị xóa"
         className="rounded-xl border border-dashed border-border bg-card p-3.5 flex items-start gap-3 text-xs text-muted"
       >
         <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted">
@@ -95,14 +95,16 @@ export const AdminSharedPostCard: React.FC<AdminSharedPostCardProps> = ({
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-semibold text-foreground">
-              Bài viết gốc hiện không khả dụng
+              Bài viết không tồn tại hoặc đã bị xóa
             </p>
-            <span className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] border border-border/80">
-              #{sharedPost.id.slice(0, 8)}
-            </span>
+            {sharedPost?.id && (
+              <span className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] border border-border/80">
+                #{sharedPost.id.slice(0, 8)}
+              </span>
+            )}
           </div>
           <p className="leading-relaxed">
-            Bài viết được chia sẻ có thể đã bị gỡ bỏ khỏi hệ thống hoặc không còn tồn tại trong cơ sở dữ liệu.
+            Bài viết gốc được chia sẻ đã bị xóa vĩnh viễn khỏi hệ thống hoặc không còn tồn tại trong cơ sở dữ liệu.
           </p>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AppImage,
   Button,
+  ConfirmModal,
   formatDateTime,
   formatRelativeTime,
   useClickOutside,
@@ -655,6 +656,18 @@ export const PostCommentForm: React.FC<{
   const commentError = controller.commentErrors[postId];
   const replyingTarget = controller.replyingComments[postId] ?? null;
 
+  if (!controller.currentUser) {
+    return (
+      <button
+        type="button"
+        onClick={() => controller.handleFocusCommentInput(postId, inputSuffix)}
+        className="w-full rounded-full border border-border bg-card px-4 py-2 text-left text-xs sm:text-sm text-muted hover:border-secondary-strong hover:text-foreground transition-colors cursor-pointer"
+      >
+        Đăng nhập để viết bình luận...
+      </button>
+    );
+  }
+
   return (
     <form
       onSubmit={(e) => void controller.handleSubmitComment(postId, e)}
@@ -991,6 +1004,7 @@ export const PostCard: React.FC<PostCardProps> = ({
 }) => {
   const [isContentExpanded, setIsContentExpanded] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
 
@@ -1029,6 +1043,7 @@ export const PostCard: React.FC<PostCardProps> = ({
     );
   }
 
+  const isAuthenticated = Boolean(controller.currentUser);
   const isOwnPost = Boolean(
     controller.currentUser?.id && controller.currentUser.id === post.author.id,
   );
@@ -1224,7 +1239,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                     Quản trị viên
                   </span>
                 )}
-                {post.sharedPost && (
+                {(post.sharedPost || post.sharedPostId || post.isSharedPostUnavailable) && (
                   <span className="text-xs text-muted font-normal">
                     đã chia sẻ một bài viết
                   </span>
@@ -1326,13 +1341,13 @@ export const PostCard: React.FC<PostCardProps> = ({
                   </button>
                 )}
 
-                {isOwnPost && post.group && !canManageGroupPost && (
+                {isOwnPost && !(canManageGroupPost && !isPendingGroupApproval && onRemoveGroupPost) && (
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setIsMenuOpen(false);
-                      void controller.handleDeletePost(post.id);
+                      setIsDeleteConfirmOpen(true);
                     }}
                     className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-error hover:bg-error/10 transition-colors cursor-pointer"
                   >
@@ -1367,18 +1382,20 @@ export const PostCard: React.FC<PostCardProps> = ({
                   <span>Mở trang riêng bài viết</span>
                 </button>
 
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    void controller.handleToggleBookmark(post.id);
-                  }}
-                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-foreground hover:bg-background transition-colors cursor-pointer"
-                >
-                  <BookmarkIcon className="w-4 h-4 text-primary" filled={post.isBookmarked} />
-                  <span>{post.isBookmarked ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}</span>
-                </button>
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      void controller.handleToggleBookmark(post.id);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-foreground hover:bg-background transition-colors cursor-pointer"
+                  >
+                    <BookmarkIcon className="w-4 h-4 text-primary" filled={post.isBookmarked} />
+                    <span>{post.isBookmarked ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1393,20 +1410,22 @@ export const PostCard: React.FC<PostCardProps> = ({
                   <span>Sao chép liên kết</span>
                 </button>
 
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    void controller.handleHidePost(post.id);
-                  }}
-                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-foreground hover:bg-background transition-colors cursor-pointer"
-                >
-                  <CloseIcon className="w-4 h-4 text-muted" />
-                  <span>Ẩn bài viết này</span>
-                </button>
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      void controller.handleHidePost(post.id);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-foreground hover:bg-background transition-colors cursor-pointer"
+                  >
+                    <CloseIcon className="w-4 h-4 text-muted" />
+                    <span>Ẩn bài viết này</span>
+                  </button>
+                )}
 
-                {!isOwnPost && (
+                {isAuthenticated && !isOwnPost && (
                   <button
                     type="button"
                     role="menuitem"
@@ -1427,15 +1446,17 @@ export const PostCard: React.FC<PostCardProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => void controller.handleHidePost(post.id)}
-            aria-label="Ẩn bài viết"
-            title="Ẩn bài viết"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-background hover:text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            <CloseIcon className="w-4 h-4" />
-          </button>
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={() => void controller.handleHidePost(post.id)}
+              aria-label="Ẩn bài viết"
+              title="Ẩn bài viết"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-background hover:text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -1598,7 +1619,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               type="button"
               variant="outline"
               isLoading={controller.isDeletingPost}
-              onClick={() => void controller.handleDeletePost(post.id)}
+              onClick={() => setIsDeleteConfirmOpen(true)}
               className="h-8 px-3 py-1 text-xs border-warning/40 bg-card text-foreground hover:bg-background shrink-0"
             >
               Thu hồi bài viết
@@ -1668,7 +1689,7 @@ export const PostCard: React.FC<PostCardProps> = ({
           )}
 
           {/* Bài viết được chia sẻ lại */}
-          {post.sharedPost && (
+          {(post.sharedPost || post.sharedPostId || post.isSharedPostUnavailable) && (
             <div className={`${post.content || post.media?.length ? 'pb-2' : 'pt-3 pb-2'} px-4 sm:px-5`}>
               <SharedPostEmbedCard
                 sharedPost={post.sharedPost}
@@ -1730,6 +1751,25 @@ export const PostCard: React.FC<PostCardProps> = ({
       <ViolationDetailModal
         target={violationModalTarget}
         onClose={() => setViolationModalTarget(null)}
+      />
+      <ConfirmModal
+        isOpen={isDeleteConfirmOpen}
+        title="Xóa bài viết vĩnh viễn?"
+        description="Bài viết sẽ bị xóa vĩnh viễn khỏi hệ thống và không thể khôi phục."
+        confirmLabel="Xóa vĩnh viễn"
+        cancelLabel="Hủy"
+        variant="danger"
+        isLoading={controller.isDeletingPost}
+        onConfirm={() => {
+          void controller.handleDeletePost(post.id).then(() => {
+            setIsDeleteConfirmOpen(false);
+          });
+        }}
+        onCancel={() => {
+          if (!controller.isDeletingPost) {
+            setIsDeleteConfirmOpen(false);
+          }
+        }}
       />
     </article>
   );

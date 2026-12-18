@@ -46,6 +46,8 @@ export const AdminLayout: React.FC = () => {
           pathname={ctrl.location.pathname}
           userName={ctrl.user?.fullName}
           userEmail={ctrl.user?.email}
+          userAvatarUrl={ctrl.user?.avatarUrl}
+          userRole={ctrl.user?.role}
           pendingSupportCount={ctrl.pendingSupportCount}
           unreadMessagesCount={ctrl.unreadMessagesCount}
           isCollapsed={ctrl.isSidebarCollapsed}

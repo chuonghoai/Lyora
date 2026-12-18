@@ -704,9 +704,12 @@ describe('SupportService', () => {
         where: { conversationId: 'conv-1', isActive: true },
         select: ['userId'],
       });
-      expect(qb.where).toHaveBeenCalledWith('admin_user.role = :adminRole', {
-        adminRole: UserRole.ADMIN,
-      });
+      expect(qb.where).toHaveBeenCalledWith(
+        'admin_user.role IN (:...adminRoles)',
+        {
+          adminRoles: [UserRole.ADMIN, UserRole.SUPER_ADMIN],
+        },
+      );
       expect(qb.andWhere).toHaveBeenCalledWith('admin_user.isActive = true');
       expect(qb.andWhere).toHaveBeenCalledWith(
         '(admin_user.fullName ILIKE :kw OR admin_user.email ILIKE :kw)',

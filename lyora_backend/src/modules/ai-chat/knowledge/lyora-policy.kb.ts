@@ -1,4 +1,4 @@
-import { UserRole } from '../../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../../common/enums/role.enum';
 
 export const AI_CHAT_SAFETY_REFUSAL_MESSAGE =
   'Xin lỗi, mình không thể hỗ trợ nội dung này vì không phù hợp với tiêu chuẩn cộng đồng và chính sách an toàn của Lyora. Bạn có thể đặt câu hỏi về cách sử dụng hoặc các tính năng trên nền tảng Lyora nhé.';
@@ -51,7 +51,5 @@ export const LYORA_ADMIN_ROLE_SCOPE = [
 ].join('\n');
 
 export function getRoleScopeInstruction(role: UserRole): string {
-  return role === UserRole.ADMIN
-    ? LYORA_ADMIN_ROLE_SCOPE
-    : LYORA_CLIENT_ROLE_SCOPE;
+  return isAdminRole(role) ? LYORA_ADMIN_ROLE_SCOPE : LYORA_CLIENT_ROLE_SCOPE;
 }

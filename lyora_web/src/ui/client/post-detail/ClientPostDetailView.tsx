@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AppImage,
   Button,
+  ConfirmModal,
   ErrorState,
   formatDateTime,
   formatRelativeTime,
@@ -32,6 +33,7 @@ import {
   SendIcon,
   ShareIcon,
   ThumbUpIcon,
+  TrashIcon,
   VideoIcon,
 } from '../home/ClientIcons';
 import { MediaLightboxModal } from '../home/MediaLightboxModal';
@@ -350,7 +352,7 @@ export const ClientPostDetailView: React.FC = () => {
     return (
       <div className="mx-auto w-full max-w-2xl py-8">
         <section
-          aria-label="Không tìm thấy bài viết"
+          aria-label="Bài viết không tồn tại hoặc đã bị xóa"
           className="rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4 shadow-sm"
         >
           <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-warning/30 bg-warning/10 text-warning">
@@ -358,10 +360,10 @@ export const ClientPostDetailView: React.FC = () => {
           </div>
           <div className="space-y-1.5 max-w-md mx-auto">
             <h1 className="text-lg font-bold text-foreground">
-              Không tìm thấy bài viết
+              Bài viết không tồn tại hoặc đã bị xóa
             </h1>
             <p className="text-xs sm:text-sm text-muted leading-relaxed">
-              Bài viết này không tồn tại, đã bị gỡ bỏ hoặc bạn không có quyền xem nội dung này.
+              Nội dung này có thể đã bị tác giả xóa vĩnh viễn hoặc bạn không có quyền truy cập.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -370,14 +372,14 @@ export const ClientPostDetailView: React.FC = () => {
               variant="primary"
               onClick={controller.handleNavigateToFeed}
             >
-              Về bảng tin
+              Về trang chủ
             </Button>
             <Button
               type="button"
               variant="outline"
-              onClick={controller.handleNavigateToMyProfile}
+              onClick={controller.handleGoBack}
             >
-              Về hồ sơ của tôi
+              Quay lại
             </Button>
           </div>
         </section>
@@ -445,6 +447,18 @@ export const ClientPostDetailView: React.FC = () => {
             >
               <EditIcon className="w-3.5 h-3.5" />
               <span>Chỉnh sửa bài viết</span>
+            </Button>
+          )}
+          {controller.isOwnPost && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={controller.handleOpenDeleteConfirm}
+              disabled={controller.isDeletingPost}
+              className="h-8 px-3 py-1 text-xs gap-1.5 border-error/40 text-error hover:bg-error/10"
+            >
+              <TrashIcon className="w-3.5 h-3.5" />
+              <span>Xóa bài viết</span>
             </Button>
           )}
           {!controller.isGroupRejected && !controller.isGroupPending && (
@@ -609,7 +623,7 @@ export const ClientPostDetailView: React.FC = () => {
                       Bạn
                     </span>
                   )}
-                  {post.sharedPost && (
+                  {(post.sharedPost || post.sharedPostId || post.isSharedPostUnavailable) && (
                     <span className="text-xs text-muted font-normal">
                       đã chia sẻ một bài viết
                     </span>
@@ -846,7 +860,7 @@ export const ClientPostDetailView: React.FC = () => {
         )}
 
         {/* Shared Post Embed */}
-        {post.sharedPost && (
+        {(post.sharedPost || post.sharedPostId || post.isSharedPostUnavailable) && (
           <div className={`${post.content || post.media?.length ? 'pb-3' : 'pt-4 pb-3'} px-4 sm:px-6`}>
             <SharedPostEmbedCard
               sharedPost={post.sharedPost}
@@ -991,6 +1005,15 @@ export const ClientPostDetailView: React.FC = () => {
           </div>
 
           {/* Comment Composer */}
+          {!controller.isAuthenticated ? (
+            <button
+              type="button"
+              onClick={controller.handleFocusCommentInput}
+              className="w-full rounded-full border border-border bg-card px-4 py-2.5 text-left text-xs sm:text-sm text-muted hover:border-secondary-strong hover:text-foreground transition-colors cursor-pointer"
+            >
+              Đăng nhập để viết bình luận...
+            </button>
+          ) : (
           <form
             onSubmit={(e) => void controller.handleSubmitComment(e)}
             className="flex items-start gap-2.5"
@@ -1124,6 +1147,7 @@ export const ClientPostDetailView: React.FC = () => {
               )}
             </div>
           </form>
+          )}
 
           {controller.isCommentsLoading ? (
             <div className="py-6 flex items-center justify-center gap-2 text-xs text-muted">
@@ -1275,6 +1299,17 @@ export const ClientPostDetailView: React.FC = () => {
       <ViolationDetailModal
         target={violationModalTarget}
         onClose={() => setViolationModalTarget(null)}
+      />
+      <ConfirmModal
+        isOpen={controller.isDeleteConfirmOpen}
+        title="Xóa bài viết vĩnh viễn?"
+        description="Bài viết sẽ bị xóa vĩnh viễn khỏi hệ thống và không thể khôi phục."
+        confirmLabel="Xóa vĩnh viễn"
+        cancelLabel="Hủy"
+        variant="danger"
+        isLoading={controller.isDeletingPost}
+        onConfirm={() => void controller.handleConfirmDeletePost()}
+        onCancel={controller.handleCloseDeleteConfirm}
       />
       {isReactionDockOpen &&
         dockPos &&

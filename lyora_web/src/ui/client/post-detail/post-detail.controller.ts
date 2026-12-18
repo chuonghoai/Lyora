@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore } from '@/core';
 import { useAcceptedFriendsQuery } from '@/features/friends';
 import type { TextMentionInput } from '@/features/hashtags';
@@ -11,6 +11,7 @@ import {
   useCreateCommentMutation,
   useCreatePostAppealMutation,
   useDebouncedPostReaction,
+  useDeletePostMutation,
   useInfinitePostCommentsQuery,
   usePostDetailQuery,
   usePostReactionsQuery,
@@ -41,8 +42,20 @@ import type { ReactionsModalTarget } from '../home/PostReactionsModal';
 
 export function useClientPostDetailController() {
   const { postId } = useParams<{ postId: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.user);
+  const isAuthenticated = Boolean(currentUser);
+
+  const requireAuthForAction = useCallback(
+    (message = 'Vui lòng đăng nhập để tương tác với bài viết.'): boolean => {
+      if (currentUser) return true;
+      toast.info(message);
+      navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+      return false;
+    },
+    [currentUser, location, navigate],
+  );
 
   const normalizedPostId = postId?.trim() || null;
   const [isAppealsExpanded, setIsAppealsExpanded] = useState(true);
@@ -58,11 +71,12 @@ export function useClientPostDetailController() {
         postDataForComments.groupApprovalStatus === 'REJECTED'),
   );
   const commentsQuery = useInfinitePostCommentsQuery(
-    isCommentsBlockedByGroupStatus ? null : normalizedPostId,
+    !postDataForComments || isCommentsBlockedByGroupStatus ? null : normalizedPostId,
     10,
   );
-  const friendsQuery = useAcceptedFriendsQuery();
+  const friendsQuery = useAcceptedFriendsQuery({ enabled: isAuthenticated });
 
+  const deletePostMutation = useDeletePostMutation();
   const reactCommentMutation = useReactCommentMutation();
   const debouncedReaction = useDebouncedPostReaction();
   const bookmarkPostMutation = useBookmarkPostMutation();
@@ -85,6 +99,7 @@ export function useClientPostDetailController() {
     useState<ReactionsPopoverState | null>(null);
   const [appealTargetPost, setAppealTargetPost] = useState<Post | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [shareTargetPost, setShareTargetPost] = useState<Post | null>(null);
   const [sharesModalState, setSharesModalState] = useState<{
     page: number;
@@ -163,7 +178,7 @@ export function useClientPostDetailController() {
     !normalizedPostId ||
       (postQuery.isError &&
         isApiError(postQuery.error) &&
-        postQuery.error.statusCode === 404),
+        (postQuery.error.statusCode === 404 || postQuery.error.statusCode === 403)),
   );
 
   const prevModerationStatusRef = useRef(post?.moderationStatus);
@@ -283,6 +298,7 @@ export function useClientPostDetailController() {
   };
 
   const handleOpenChatWithFriend = () => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để nhắn tin.')) return;
     setReactionsPopover(null);
     navigate(ROUTES.CLIENT.MESSAGES);
   };
@@ -305,6 +321,7 @@ export function useClientPostDetailController() {
   };
 
   const handleReactPost = (reactionType: ReactionType) => {
+    if (!requireAuthForAction()) return;
     if (!post) return;
     debouncedReaction.react(post.id, reactionType, post);
   };
@@ -313,6 +330,7 @@ export function useClientPostDetailController() {
     commentId: string,
     reactionType: ReactionType,
   ) => {
+    if (!requireAuthForAction()) return;
     if (!post) return;
     try {
       await reactCommentMutation.mutateAsync({
@@ -330,6 +348,7 @@ export function useClientPostDetailController() {
   };
 
   const handleToggleBookmark = async () => {
+    if (!requireAuthForAction()) return;
     if (!post) return;
     try {
       const updated = await bookmarkPostMutation.mutateAsync(post.id);
@@ -346,6 +365,7 @@ export function useClientPostDetailController() {
   };
 
   const handleSharePost = () => {
+    if (!requireAuthForAction()) return;
     if (!post) return;
     setShareTargetPost(post);
   };
@@ -474,6 +494,7 @@ export function useClientPostDetailController() {
 
   const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAuthForAction()) return;
     if (!post) return;
     const parsed = createCommentSchema.safeParse({
       content: commentDraft,
@@ -521,11 +542,13 @@ export function useClientPostDetailController() {
   };
 
   const handleFocusCommentInput = () => {
+    if (!requireAuthForAction()) return;
     const el = document.getElementById('client-post-detail-comment-input');
     el?.focus();
   };
 
   const handleStartReplyComment = (comment: PostComment) => {
+    if (!requireAuthForAction()) return;
     setReplyingComment({
       commentId: comment.id,
       rootCommentId: comment.parentId ?? comment.id,
@@ -613,12 +636,39 @@ export function useClientPostDetailController() {
   };
 
   const handleOpenEditPost = () => {
+    if (!requireAuthForAction()) return;
     if (!post) return;
     setEditingPost(post);
   };
 
   const handleCloseEditPost = () => {
     setEditingPost(null);
+  };
+
+  const handleOpenDeleteConfirm = () => {
+    if (!requireAuthForAction()) return;
+    if (!post || !isOwnPost) return;
+    setIsDeleteConfirmOpen(true);
+  };
+
+  const handleCloseDeleteConfirm = () => {
+    if (!deletePostMutation.isPending) {
+      setIsDeleteConfirmOpen(false);
+    }
+  };
+
+  const handleConfirmDeletePost = async () => {
+    if (!post || !isOwnPost || deletePostMutation.isPending) return;
+    try {
+      await deletePostMutation.mutateAsync(post.id);
+      setIsDeleteConfirmOpen(false);
+      toast.success('Đã xóa bài viết vĩnh viễn.');
+      navigate(ROUTES.CLIENT.ROOT, { replace: true });
+    } catch (err) {
+      toast.error(
+        isApiError(err) ? err.message : 'Không thể xóa bài viết lúc này.',
+      );
+    }
   };
 
   const handleOpenLightbox = (items: PostMediaItem[], index: number) => {
@@ -646,6 +696,7 @@ export function useClientPostDetailController() {
   return {
     postId: normalizedPostId,
     currentUser,
+    isAuthenticated,
     profileUser: currentUser,
     post,
     isOwnPost,
@@ -680,6 +731,8 @@ export function useClientPostDetailController() {
     isReactionsError: activeReactionsQuery.isError,
     lightbox,
     editingPost,
+    isDeleteConfirmOpen,
+    isDeletingPost: deletePostMutation.isPending,
     shareTargetPost,
     isSharingPost: sharePostMutation.isPending,
     isSharesModalOpen: Boolean(sharesModalState),
@@ -730,6 +783,9 @@ export function useClientPostDetailController() {
     handleRetryReactions,
     handleOpenEditPost,
     handleCloseEditPost,
+    handleOpenDeleteConfirm,
+    handleCloseDeleteConfirm,
+    handleConfirmDeletePost,
     handleOpenLightbox,
     handleCloseLightbox,
     handlePrevLightbox,

@@ -61,10 +61,65 @@ const PostSkeletonCard: React.FC = () => (
   </div>
 );
 
+const TrendingRankBadge: React.FC<{ index: number }> = ({ index }) => {
+  if (index === 0) {
+    return (
+      <span
+        aria-label="Hạng 1"
+        title="Hạng 1"
+        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-warning/40 bg-warning/15"
+      >
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" aria-hidden="true">
+          <path d="M5 17L3.5 8.5L8.5 11.5L12 5.5L15.5 11.5L20.5 8.5L19 17H5Z" fill="#EAB308" stroke="#CA8A04" strokeWidth="1.4" strokeLinejoin="round" />
+          <rect x="5" y="18.5" width="14" height="2" rx="1" fill="#CA8A04" />
+        </svg>
+      </span>
+    );
+  }
+  if (index === 1) {
+    return (
+      <span
+        aria-label="Hạng 2"
+        title="Hạng 2"
+        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border bg-card"
+      >
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" aria-hidden="true">
+          <circle cx="12" cy="14" r="6" fill="#CBD5E1" stroke="#64748B" strokeWidth="1.5" />
+          <path d="M9 3H15L13.5 8.5H10.5L9 3Z" fill="#94A3B8" />
+          <text x="12" y="16.8" textAnchor="middle" fontSize="8" fontWeight="700" fill="#334155">2</text>
+        </svg>
+      </span>
+    );
+  }
+  if (index === 2) {
+    return (
+      <span
+        aria-label="Hạng 3"
+        title="Hạng 3"
+        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-warning/30 bg-warning/10"
+      >
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" aria-hidden="true">
+          <circle cx="12" cy="14" r="6" fill="#F59E0B" stroke="#B45309" strokeWidth="1.5" />
+          <path d="M9 3H15L13.5 8.5H10.5L9 3Z" fill="#D97706" />
+          <text x="12" y="16.8" textAnchor="middle" fontSize="8" fontWeight="700" fill="#78350F">3</text>
+        </svg>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-xs font-bold text-muted tabular-nums">
+      #{index + 1}
+    </span>
+  );
+};
+
 export default function HomeView(): React.ReactElement {
   const controller = useHomeController();
   const trendingHashtagsQuery = useTrendingHashtagsQuery(6);
-  const joinedGroupsQuery = useGroupsQuery({ scope: 'joined', limit: 4 });
+  const joinedGroupsQuery = useGroupsQuery(
+    { scope: 'joined', limit: 4 },
+    { enabled: controller.isAuthenticated },
+  );
   const joinedGroups = joinedGroupsQuery.data?.items ?? [];
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
@@ -74,8 +129,39 @@ export default function HomeView(): React.ReactElement {
 
   return (
     <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)_280px] lg:gap-6 items-start">
-      {/* CỘT TRÁI: Hồ sơ & Thông tin cá nhân */}
+      {/* CỘT TRÁI: Hồ sơ & Thông tin cá nhân (hoặc lời mời tham gia cho khách) */}
       <aside className="hidden lg:block sticky top-20 space-y-4">
+        {!controller.isAuthenticated ? (
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+            <div className="space-y-1.5">
+              <h2 className="text-base font-bold text-foreground">
+                Tham gia {controller.appTitle}
+              </h2>
+              <p className="text-xs text-muted leading-relaxed">
+                Đăng nhập để chia sẻ bài viết, bày tỏ cảm xúc, bình luận, nhắn tin và kết nối cùng bạn bè trong cộng đồng.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                variant="primary"
+                onClick={controller.handleNavigateRegister}
+                className="w-full text-xs"
+              >
+                Tạo tài khoản mới
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={controller.handleNavigateLogin}
+                className="w-full text-xs"
+              >
+                Đăng nhập
+              </Button>
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3.5">
           <div className="flex items-center gap-3">
             <div className="relative shrink-0">
@@ -370,6 +456,8 @@ export default function HomeView(): React.ReactElement {
             </ul>
           )}
         </div>
+        </>
+        )}
       </aside>
 
       {/* CỘT GIỮA: Bảng tin */}
@@ -380,6 +468,7 @@ export default function HomeView(): React.ReactElement {
               Bảng tin cộng đồng
             </h1>
 
+            {controller.isAuthenticated && (
             <div className="hidden lg:flex items-center gap-1.5">
               {(['ALL', 'PUBLIC', 'FRIENDS', 'PRIVATE'] as const).map((opt) => (
                 <button
@@ -402,9 +491,11 @@ export default function HomeView(): React.ReactElement {
                 </button>
               ))}
             </div>
+            )}
           </div>
 
           {/* Filter Visibility trên Mobile/Tablet */}
+          {controller.isAuthenticated && (
           <div className="flex lg:hidden items-center gap-2 overflow-x-auto pb-1">
             <button
               type="button"
@@ -454,8 +545,9 @@ export default function HomeView(): React.ReactElement {
               <span>Riêng tư</span>
             </button>
           </div>
+          )}
 
-          <PostComposer controller={controller} />
+          {controller.isAuthenticated && <PostComposer controller={controller} />}
 
           {controller.isFeedLoading ? (
             <div className="space-y-4" aria-label="Đang tải bảng tin">
@@ -484,12 +576,24 @@ export default function HomeView(): React.ReactElement {
             ) : (
               <EmptyState
                 title="Chưa có bài viết nào hiển thị"
-                description="Hãy là người đầu tiên chia sẻ một khoảnh khắc mới lên cộng đồng Lyora."
-                action={{
-                  label: 'Viết bài đầu tiên',
-                  onClick: controller.handleExpandComposer,
-                  variant: 'primary',
-                }}
+                description={
+                  controller.isAuthenticated
+                    ? 'Hãy là người đầu tiên chia sẻ một khoảnh khắc mới lên cộng đồng Lyora.'
+                    : 'Hiện chưa có bài viết công khai nào. Đăng nhập để khám phá thêm nội dung từ cộng đồng.'
+                }
+                action={
+                  controller.isAuthenticated
+                    ? {
+                        label: 'Viết bài đầu tiên',
+                        onClick: controller.handleExpandComposer,
+                        variant: 'primary',
+                      }
+                    : {
+                        label: 'Đăng nhập',
+                        onClick: controller.handleNavigateLogin,
+                        variant: 'primary',
+                      }
+                }
               />
             )
           ) : (
@@ -531,8 +635,61 @@ export default function HomeView(): React.ReactElement {
         </div>
       </div>
 
-      {/* CỘT PHẢI: Danh sách bạn bè */}
+      {/* CỘT PHẢI: Chủ đề nổi bật & Danh sách bạn bè */}
       <aside className="hidden xl:block sticky top-20 space-y-4">
+        {(trendingHashtagsQuery.isLoading ||
+          (trendingHashtagsQuery.data?.length ?? 0) > 0) && (
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
+            <h2 className="text-sm font-semibold text-foreground">
+              Chủ đề nổi bật
+            </h2>
+            {trendingHashtagsQuery.isLoading ? (
+              <LoadingState
+                variant="skeleton-list"
+                count={3}
+                label="Đang tải chủ đề nổi bật..."
+              />
+            ) : (
+              <ul className="space-y-1.5">
+                {(trendingHashtagsQuery.data ?? []).map((tag, index) => {
+                  const rowToneClass =
+                    index === 0
+                      ? 'border-warning/30 bg-warning/10 hover:bg-warning/15'
+                      : index === 1
+                        ? 'border-border bg-background hover:bg-secondary/40'
+                        : index === 2
+                          ? 'border-warning/20 bg-warning/5 hover:bg-warning/10'
+                          : 'border-transparent hover:bg-background';
+                  return (
+                    <li key={tag.id}>
+                      <Link
+                        to={getClientHashtagPath(tag.name)}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 transition-colors ${rowToneClass}`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <TrendingRankBadge index={index} />
+                          <span className="truncate text-xs font-semibold text-primary">
+                            #{tag.name}
+                          </span>
+                          {tag.isFeatured && (
+                            <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-primary-active">
+                              Nổi bật
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-muted tabular-nums">
+                          {tag.postsCount.toLocaleString('vi-VN')} bài viết
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {controller.isAuthenticated && (
         <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -628,46 +785,6 @@ export default function HomeView(): React.ReactElement {
             </ul>
           )}
         </div>
-
-        {(trendingHashtagsQuery.isLoading ||
-          (trendingHashtagsQuery.data?.length ?? 0) > 0) && (
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
-            <h2 className="text-sm font-semibold text-foreground">
-              Chủ đề nổi bật
-            </h2>
-            {trendingHashtagsQuery.isLoading ? (
-              <LoadingState
-                variant="skeleton-list"
-                count={3}
-                label="Đang tải chủ đề nổi bật..."
-              />
-            ) : (
-              <ul className="space-y-1.5">
-                {(trendingHashtagsQuery.data ?? []).map((tag) => (
-                  <li key={tag.id}>
-                    <Link
-                      to={getClientHashtagPath(tag.name)}
-                      className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 hover:bg-background transition-colors"
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold text-primary">
-                          #{tag.name}
-                        </span>
-                        {tag.isFeatured && (
-                          <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-primary-active">
-                            Nổi bật
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 text-[11px] text-muted tabular-nums">
-                        {tag.postsCount.toLocaleString('vi-VN')} bài viết
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
         )}
 
         <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-1.5">

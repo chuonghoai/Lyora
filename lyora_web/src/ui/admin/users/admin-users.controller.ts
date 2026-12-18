@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
+import { isAdminRole, isApiError, toast, useAuthStore, useDebounce } from '@/core';
 import {
   useAdminUsersOnlineStatusQuery,
   useAdminUsersQuery,
   useCreateAdminUserMutation,
+  useDeleteUserMutation,
   type AdminUserOnlineFilter,
   type AdminUserRoleTab,
   type AdminUserSortBy,
@@ -43,8 +44,11 @@ export function useAdminUsersController() {
   const [page, setPage] = useState(1);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [createUserError, setCreateUserError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminUserSummaryItem | null>(null);
 
   const createUserMutation = useCreateAdminUserMutation();
+  const deleteUserMutation = useDeleteUserMutation();
+  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
 
   const debouncedSearch = useDebounce(searchQuery.trim(), 350);
   const { sortBy, sortOrder } = parseSortOption(sortOption);
@@ -151,7 +155,7 @@ export function useAdminUsersController() {
 
   const handleMessageAdmin = (targetAdmin: AdminUserSummaryItem) => {
     if (
-      targetAdmin.role !== 'ADMIN' ||
+      !isAdminRole(targetAdmin.role) ||
       !targetAdmin.isActive ||
       targetAdmin.id === currentUser?.id
     ) {
@@ -199,6 +203,38 @@ export function useAdminUsersController() {
     }
   };
 
+  const canDeleteUser = (account: AdminUserSummaryItem): boolean =>
+    Boolean(
+      isSuperAdmin &&
+        account.id !== currentUser?.id &&
+        account.role !== 'SUPER_ADMIN',
+    );
+
+  const handleOpenDeleteConfirm = (account: AdminUserSummaryItem) => {
+    if (!canDeleteUser(account) || deleteUserMutation.isPending) return;
+    setDeleteTarget(account);
+  };
+
+  const handleCloseDeleteConfirm = () => {
+    if (deleteUserMutation.isPending) return;
+    setDeleteTarget(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteUserMutation.mutateAsync(deleteTarget.id);
+      toast.success(`Đã xóa mềm và vô hiệu hóa tài khoản ${deleteTarget.fullName}.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể xóa tài khoản lúc này. Vui lòng thử lại.',
+      );
+    }
+  };
+
   const data = usersQuery.data;
   const onlineStatusesMap = onlineStatusQuery.data?.statuses;
 
@@ -218,6 +254,7 @@ export function useAdminUsersController() {
     all: 0,
     client: 0,
     admin: 0,
+    superAdmin: 0,
     active: 0,
     locked: 0,
     online: 0,
@@ -260,9 +297,13 @@ export function useAdminUsersController() {
     lastOnlineCheckedAt: onlineStatusQuery.data?.checkedAt ?? null,
     isError: usersQuery.isError,
     currentUserId: currentUser?.id ?? null,
+    isSuperAdmin,
     isCreateModalOpen,
     isCreatingUser: createUserMutation.isPending,
     createUserError,
+    deleteTarget,
+    isDeletingUser: deleteUserMutation.isPending,
+    canDeleteUser,
     handleSelectRoleTab,
     handleStatusFilterChange,
     handleOnlineFilterChange,
@@ -277,6 +318,9 @@ export function useAdminUsersController() {
     handleOpenCreateModal,
     handleCloseCreateModal,
     handleCreateUser,
+    handleOpenDeleteConfirm,
+    handleCloseDeleteConfirm,
+    handleConfirmDelete,
   };
 }
 

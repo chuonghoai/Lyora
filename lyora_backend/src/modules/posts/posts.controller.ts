@@ -18,10 +18,12 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OptionalAuth } from '../../common/decorators/optional-auth.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { CreatePostCommentDto } from './dto/create-post-comment.dto';
 import { CreatePostDto } from './dto/create-post.dto';
+import { MyActivityQueryDto } from './dto/my-activity-query.dto';
 import { CreatePostAppealDto } from './dto/post-appeal.dto';
 import {
   PostCommentsQueryDto,
@@ -88,12 +90,22 @@ export class PostsController {
   }
 
   @Get()
+  @OptionalAuth()
   @ResponseMessage('Lấy danh sách bài viết thành công')
   async findAll(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Query() query: PostQueryDto,
   ) {
     return this.postsService.findAllPaginated(currentUser, query);
+  }
+
+  @Get('my-activity')
+  @ResponseMessage('Lấy lịch sử hoạt động thành công')
+  async getMyActivity(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Query() query: MyActivityQueryDto,
+  ) {
+    return this.postsService.getMyActivity(currentUser, query);
   }
 
   @Post('ai-suggestions')
@@ -175,9 +187,10 @@ export class PostsController {
   }
 
   @Get(':id/comments/:commentId/reactions')
+  @OptionalAuth()
   @ResponseMessage('Lấy danh sách cảm xúc bình luận thành công')
   async getCommentReactions(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Param('id') id: string,
     @Param('commentId') commentId: string,
     @Query() query: PostReactionsQueryDto,
@@ -203,9 +216,10 @@ export class PostsController {
   }
 
   @Get(':id/reactions')
+  @OptionalAuth()
   @ResponseMessage('Lấy danh sách cảm xúc bài viết thành công')
   async getReactions(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Param('id') id: string,
     @Query() query: PostReactionsQueryDto,
   ) {
@@ -213,9 +227,10 @@ export class PostsController {
   }
 
   @Get(':id/shares')
+  @OptionalAuth()
   @ResponseMessage('Lấy danh sách người đã chia sẻ bài viết thành công')
   async getShares(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Param('id') id: string,
     @Query() query: PostSharesQueryDto,
   ) {
@@ -223,9 +238,10 @@ export class PostsController {
   }
 
   @Get(':id/comments')
+  @OptionalAuth()
   @ResponseMessage('Lấy danh sách bình luận bài viết thành công')
   async getComments(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Param('id') id: string,
     @Query() query: PostCommentsQueryDto,
   ) {
@@ -264,9 +280,10 @@ export class PostsController {
   }
 
   @Get(':id')
+  @OptionalAuth()
   @ResponseMessage('Lấy chi tiết bài viết thành công')
   async findOne(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Param('id') id: string,
   ) {
     return this.postsService.findOne(currentUser, id);

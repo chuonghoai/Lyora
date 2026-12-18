@@ -12,6 +12,7 @@ export default function LoginView(): React.ReactElement {
     <AuthShell
       title="Đăng nhập"
       description="Chào mừng trở lại. Nhập thông tin tài khoản của bạn."
+      brandTo={ROUTES.CLIENT.ROOT}
       footer={
         <>
           Chưa có tài khoản?{' '}

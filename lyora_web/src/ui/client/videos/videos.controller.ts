@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore } from '@/core';
 import { useCreateDirectConversationMutation } from '@/features/conversations';
 import { useAcceptedFriendsQuery } from '@/features/friends';
@@ -176,10 +176,22 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 export function useVideosController() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.user);
+  const isAuthenticated = Boolean(currentUser);
   const requestedPostId = searchParams.get('post')?.trim() || null;
+
+  const requireAuthForAction = useCallback(
+    (message = 'Vui lòng đăng nhập để tương tác với bài viết.'): boolean => {
+      if (currentUser) return true;
+      toast.info(message);
+      navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+      return false;
+    },
+    [currentUser, location, navigate],
+  );
 
   const [scopeFilter, setScopeFilter] = useState<VideoScopeFilter>('ALL');
   const [isAutoPlayEnabled, setIsAutoPlayEnabled] = useState(true);
@@ -222,19 +234,19 @@ export function useVideosController() {
   const pendingAdvanceAfterFetchRef = useRef<boolean>(false);
 
   const queryParams = useMemo(() => {
-    if (scopeFilter === 'MINE') {
+    if (isAuthenticated && scopeFilter === 'MINE') {
       return { filter: 'mine' as const, visibility: undefined, mediaType: 'VIDEO' as const, limit: 6 };
     }
-    if (scopeFilter === 'FRIENDS') {
+    if (isAuthenticated && scopeFilter === 'FRIENDS') {
       return { filter: 'friends' as const, visibility: undefined, mediaType: 'VIDEO' as const, limit: 6 };
     }
     return { filter: 'all' as const, visibility: undefined, mediaType: 'VIDEO' as const, limit: 6 };
-  }, [scopeFilter]);
+  }, [isAuthenticated, scopeFilter]);
 
   const videosQuery = useInfinitePostsQuery(queryParams);
   const focusedPostQuery = usePostDetailQuery(requestedPostId);
   const acceptedFriendsQuery = useAcceptedFriendsQuery({
-    enabled: Boolean(reactionsPopover),
+    enabled: isAuthenticated && Boolean(reactionsPopover),
   });
   const createDirectConversationMutation = useCreateDirectConversationMutation();
 
@@ -730,6 +742,7 @@ export function useVideosController() {
 
   // Post interactions
   const handleReactPost = (postId: string, reactionType: ReactionType) => {
+    if (!requireAuthForAction()) return;
     const targetPost = posts.find((item) => item.id === postId);
     debouncedReaction.react(postId, reactionType, targetPost);
   };
@@ -739,6 +752,7 @@ export function useVideosController() {
     commentId: string,
     reactionType: ReactionType,
   ) => {
+    if (!requireAuthForAction()) return;
     try {
       await reactCommentMutation.mutateAsync({ postId, commentId, reactionType });
     } catch (err) {
@@ -750,6 +764,7 @@ export function useVideosController() {
   };
 
   const handleSharePost = (postId: string) => {
+    if (!requireAuthForAction()) return;
     setShareTargetPostId(postId);
   };
 
@@ -936,6 +951,7 @@ export function useVideosController() {
 
   const handleSubmitComment = async (postId: string, e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAuthForAction()) return;
     const draft = commentDrafts[postId] ?? '';
     const mediaDraft = commentMediaDrafts[postId] ?? null;
     const replyTarget = replyingComments[postId] ?? null;
@@ -1010,6 +1026,7 @@ export function useVideosController() {
   };
 
   const handleFocusCommentInput = (postId: string) => {
+    if (!requireAuthForAction()) return;
     setMobileCommentsOpenMap((prev) => ({ ...prev, [postId]: true }));
     window.setTimeout(() => {
       const input = document.getElementById(`video-comment-input-${postId}`);
@@ -1018,6 +1035,7 @@ export function useVideosController() {
   };
 
   const handleStartReplyComment = (postId: string, comment: PostComment) => {
+    if (!requireAuthForAction()) return;
     setReplyingComments((prev) => ({
       ...prev,
       [postId]: {
@@ -1067,6 +1085,7 @@ export function useVideosController() {
   };
 
   const handleOpenChatWithFriend = async (friendId: string) => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để nhắn tin.')) return;
     try {
       const conversation = await createDirectConversationMutation.mutateAsync({
         targetUserId: friendId,
@@ -1083,12 +1102,14 @@ export function useVideosController() {
   };
 
   const handleOpenCreateVideoPost = () => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để đăng video.')) return;
     navigate(`${ROUTES.CLIENT.ROOT}?compose=1`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return {
     currentUser,
+    isAuthenticated,
     profileUser: currentUser,
     posts,
     totalItems,
