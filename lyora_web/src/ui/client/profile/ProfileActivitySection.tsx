@@ -12,6 +12,7 @@ import {
 import type { MyActivityItem } from '@/features/user';
 import {
   ArrowLeftIcon,
+  BookmarkIcon,
   CommentIcon,
   GlobeIcon,
   HeartIcon,
@@ -45,6 +46,13 @@ function getActivityBadge(item: MyActivityItem): {
       label: 'Đã bình luận',
       className: 'bg-secondary text-primary-active',
       icon: <CommentIcon className="w-3 h-3" />,
+    };
+  }
+  if (item.type === 'SAVED') {
+    return {
+      label: 'Đã lưu',
+      className: 'bg-secondary text-primary-active',
+      icon: <BookmarkIcon className="w-3 h-3" filled />,
     };
   }
   if (item.type === 'REACTED') {
@@ -89,7 +97,7 @@ export const ProfileActivitySection: React.FC<ProfileActivitySectionProps> = ({
               Lịch sử tương tác
             </h2>
             <p className="text-xs text-muted">
-              Chỉ riêng bạn mới nhìn thấy danh sách bài viết bạn đã bình luận, yêu thích hoặc chia sẻ.
+              Chỉ riêng bạn mới nhìn thấy danh sách bài viết bạn đã bình luận, yêu thích, chia sẻ hoặc lưu lại.
             </p>
           </div>
 
@@ -106,7 +114,7 @@ export const ProfileActivitySection: React.FC<ProfileActivitySectionProps> = ({
         <div
           role="tablist"
           aria-label="Phân loại lịch sử tương tác"
-          className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-background p-1"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl border border-border bg-background p-1"
         >
           <button
             type="button"
@@ -155,6 +163,24 @@ export const ProfileActivitySection: React.FC<ProfileActivitySectionProps> = ({
             <ShareIcon className="w-4 h-4 shrink-0" />
             <span className="truncate">Đã chia sẻ</span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={controller.activityTab === 'saved'}
+            onClick={() => controller.handleSelectActivityTab('saved')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+              controller.activityTab === 'saved'
+                ? 'bg-card text-primary shadow-sm'
+                : 'text-muted hover:text-foreground'
+            }`}
+          >
+            <BookmarkIcon
+              className="w-4 h-4 shrink-0"
+              filled={controller.activityTab === 'saved'}
+            />
+            <span className="truncate">Đã lưu</span>
+          </button>
         </div>
       </div>
 
@@ -178,7 +204,9 @@ export const ProfileActivitySection: React.FC<ProfileActivitySectionProps> = ({
               ? 'Các bài viết bạn đã bình luận sẽ hiển thị tại đây.'
               : controller.activityTab === 'reacted'
                 ? 'Các bài viết bạn đã bày tỏ cảm xúc sẽ hiển thị tại đây.'
-                : 'Các bài viết bạn đã chia sẻ sẽ hiển thị tại đây.'
+                : controller.activityTab === 'saved'
+                  ? 'Bạn chưa lưu bài viết nào. Bấm "Lưu" trên một bài viết để xem lại sau tại đây.'
+                  : 'Các bài viết bạn đã chia sẻ sẽ hiển thị tại đây.'
           }
         />
       ) : (
@@ -330,6 +358,20 @@ export const ProfileActivitySection: React.FC<ProfileActivitySectionProps> = ({
                         <span>{post.sharesCount ?? 0} chia sẻ</span>
                       </div>
                     </div>
+                  </div>
+                )}
+
+                {item.type === 'SAVED' && post !== null && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => void controller.handleUnsaveActivityPost(post.id)}
+                      disabled={controller.isUnsavingActivityPost}
+                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-muted hover:bg-background hover:text-foreground transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      <BookmarkIcon className="w-3.5 h-3.5" filled />
+                      <span>Bỏ lưu</span>
+                    </button>
                   </div>
                 )}
               </article>

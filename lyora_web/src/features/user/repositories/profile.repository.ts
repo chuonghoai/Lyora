@@ -18,7 +18,7 @@ export interface BackendFriendSummary {
   isOnline: boolean;
 }
 
-export type MyActivityType = 'reacted' | 'commented' | 'shared';
+export type MyActivityType = 'reacted' | 'commented' | 'shared' | 'saved';
 
 export interface MyActivityQueryParams {
   type: MyActivityType;
@@ -45,7 +45,7 @@ export interface MyActivityPostSummary {
 
 export interface MyActivityItem {
   id: string;
-  type: 'REACTED' | 'COMMENTED' | 'SHARED';
+  type: 'REACTED' | 'COMMENTED' | 'SHARED' | 'SAVED';
   createdAt: string;
   post: MyActivityPostSummary | null;
   reactionType?: string;

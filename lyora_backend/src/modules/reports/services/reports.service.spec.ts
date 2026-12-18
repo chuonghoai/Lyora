@@ -441,7 +441,7 @@ describe('AccountAppealsService', () => {
 
     const result = await ctx.appealsService.approve(admin, 'appeal-1', {});
 
-    expect(ctx.usersService.unlockUser).toHaveBeenCalledWith(AUTHOR_ID);
+    expect(ctx.usersService.unlockUser).toHaveBeenCalledWith(admin, AUTHOR_ID);
     expect(result.status).toBe(AccountAppealStatus.APPROVED);
     expect(
       ctx.notificationsService.createModerationNotice,

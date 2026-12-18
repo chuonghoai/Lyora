@@ -18,6 +18,7 @@ import {
   GlobeIcon,
   HeartIcon,
   HomePinIcon,
+  BookmarkIcon,
   LinkIcon,
   LockIcon,
   MailIcon,
@@ -223,7 +224,7 @@ export const ProfileOverviewSection: React.FC<ProfileOverviewSectionProps> = ({
                   Lịch sử tương tác
                 </h2>
                 <p className="text-[11px] text-muted">
-                  Bình luận, bài viết yêu thích và đã chia sẻ của bạn
+                  Bình luận, yêu thích, đã chia sẻ và đã lưu của bạn
                 </p>
               </div>
             </div>
@@ -269,6 +270,20 @@ export const ProfileOverviewSection: React.FC<ProfileOverviewSectionProps> = ({
                 <span className="inline-flex items-center gap-2 min-w-0">
                   <ShareIcon className="w-4 h-4 text-primary shrink-0" />
                   <span className="truncate">Đã chia sẻ</span>
+                </span>
+                <span className="inline-flex items-center gap-1 shrink-0 text-muted">
+                  <ChevronRightIcon className="w-3.5 h-3.5" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => controller.handleOpenActivityTab('saved')}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-semibold text-foreground hover:bg-card hover:text-primary transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <BookmarkIcon className="w-4 h-4 text-primary shrink-0" />
+                  <span className="truncate">Bài viết đã lưu</span>
                 </span>
                 <span className="inline-flex items-center gap-1 shrink-0 text-muted">
                   <ChevronRightIcon className="w-3.5 h-3.5" />

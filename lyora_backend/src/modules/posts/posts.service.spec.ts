@@ -3568,7 +3568,7 @@ describe('PostsService (Hashtags & Mentions)', () => {
     expect(qbMock.orderBy).toHaveBeenCalledWith('post.createdAt', 'DESC');
   });
 
-  it('getMyActivity trả về đúng cấu trúc cho reacted, commented và shared', async () => {
+  it('getMyActivity trả về đúng cấu trúc cho reacted, commented, shared và saved', async () => {
     const now = new Date('2026-12-17T00:00:00.000Z');
     const samplePost = {
       id: '31313131-3131-4131-8131-313131313131',
@@ -3680,6 +3680,26 @@ describe('PostsService (Hashtags & Mentions)', () => {
       type: 'SHARED',
       shareMode: PostShareMode.FEED,
       sharedPostCopyId: 'copy-1',
+    });
+
+    (
+      svc as unknown as { postBookmarkRepository: unknown }
+    ).postBookmarkRepository = {
+      createQueryBuilder: jest
+        .fn()
+        .mockReturnValue(
+          makeQb([{ id: 'b1', createdAt: now, post: samplePost }]),
+        ),
+    };
+    const saved = await svc.getMyActivity(clientUser, {
+      type: 'saved',
+      page: 1,
+      limit: 15,
+    });
+    expect(saved.items[0]).toMatchObject({
+      id: 'b1',
+      type: 'SAVED',
+      post: { id: samplePost.id },
     });
   });
 

@@ -176,7 +176,7 @@ export class AccountAppealsService {
     dto: ApproveAccountAppealDto,
   ): Promise<AdminAccountAppealResponse> {
     const appeal = await this.getPendingOrThrow(appealId);
-    await this.usersService.unlockUser(appeal.userId);
+    await this.usersService.unlockUser(adminUser, appeal.userId);
 
     appeal.status = AccountAppealStatus.APPROVED;
     appeal.adminNote = dto.note?.trim() || null;

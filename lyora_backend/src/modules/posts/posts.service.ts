@@ -1542,6 +1542,32 @@ export class PostsService {
       return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
     }
 
+    if (query.type === 'saved') {
+      if (!this.postBookmarkRepository) {
+        return { items: [], meta: new PaginationMetaDto(page, limit, 0) };
+      }
+      const qb = this.postBookmarkRepository
+        .createQueryBuilder('bookmark')
+        .innerJoinAndSelect('bookmark.post', 'post')
+        .leftJoinAndSelect('post.author', 'author')
+        .where('bookmark.userId = :viewerId', { viewerId: currentUser.id });
+      applyVisibility(qb);
+      const [rows, totalItems] = await qb
+        .orderBy('bookmark.createdAt', 'DESC')
+        .addOrderBy('bookmark.id', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount();
+
+      const items: MyActivityItemResponse[] = rows.map((row) => ({
+        id: row.id,
+        type: 'SAVED',
+        createdAt: row.createdAt.toISOString(),
+        post: toPostSummary(row.post),
+      }));
+      return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
+    }
+
     if (!this.postShareRepository) {
       return { items: [], meta: new PaginationMetaDto(page, limit, 0) };
     }
@@ -3608,7 +3634,7 @@ export class PostsService {
 
   private async loadBookmarkMeta(
     postIds: string[],
-    viewerId: string,
+    viewerId: string | null,
   ): Promise<{ counts: Map<string, number>; mine: Set<string> }> {
     const counts = new Map<string, number>();
     const mine = new Set<string>();
@@ -3628,12 +3654,14 @@ export class PostsService {
         .where('bookmark.postId IN (:...postIds)', { postIds })
         .groupBy('bookmark.postId')
         .getRawMany<{ postId: string; count: string }>(),
-      this.postBookmarkRepository
-        .createQueryBuilder('bookmark')
-        .select('bookmark.postId', 'postId')
-        .where('bookmark.postId IN (:...postIds)', { postIds })
-        .andWhere('bookmark.userId = :viewerId', { viewerId })
-        .getRawMany<{ postId: string }>(),
+      viewerId
+        ? this.postBookmarkRepository
+            .createQueryBuilder('bookmark')
+            .select('bookmark.postId', 'postId')
+            .where('bookmark.postId IN (:...postIds)', { postIds })
+            .andWhere('bookmark.userId = :viewerId', { viewerId })
+            .getRawMany<{ postId: string }>()
+        : Promise.resolve<{ postId: string }[]>([]),
     ]);
 
     for (const row of countRows) {
