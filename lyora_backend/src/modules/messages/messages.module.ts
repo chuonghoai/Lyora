@@ -12,6 +12,7 @@ import { SupportConversationMember } from '../support/entities/support-conversat
 import { SupportConversation } from '../support/entities/support-conversation.entity';
 import { SupportRequest } from '../support/entities/support-request.entity';
 import { User } from '../users/entities/user.entity';
+import { MessageReaction } from './entities/message-reaction.entity';
 import { Message } from './entities/message.entity';
 import { MessagesController } from './messages.controller';
 import { MessagesService } from './messages.service';
@@ -20,6 +21,7 @@ import { MessagesService } from './messages.service';
   imports: [
     TypeOrmModule.forFeature([
       Message,
+      MessageReaction,
       Conversation,
       ConversationMember,
       SupportConversation,

@@ -47,6 +47,8 @@ type SocketAcknowledgement = (response: SocketActionResponse) => void;
 const LOCAL_DEV_ORIGIN_PATTERN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const MESSAGE_SEND_RATE_LIMIT_MAX = 30;
 const MESSAGE_SEND_RATE_LIMIT_WINDOW_MS = 10_000;
+const MESSAGE_REACT_RATE_LIMIT_MAX = 60;
+const MESSAGE_REACT_RATE_LIMIT_WINDOW_MS = 10_000;
 const TYPING_RATE_LIMIT_MAX = 20;
 const TYPING_RATE_LIMIT_WINDOW_MS = 10_000;
 const AI_CHAT_SEND_BURST_LIMIT_MAX = 15;
@@ -106,6 +108,7 @@ export class RealtimeGateway
 {
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly sendRateTimestamps = new Map<string, number[]>();
+  private readonly reactRateTimestamps = new Map<string, number[]>();
   private readonly typingRateTimestamps = new Map<string, number[]>();
   private readonly aiChatRateTimestamps = new Map<string, number[]>();
 
@@ -197,6 +200,94 @@ export class RealtimeGateway
     client.on('message.typing.stop', (payload: unknown) => {
       void this.handleTypingAction(currentUserId, role, payload, false);
     });
+    client.on(
+      'message.react',
+      (payload: unknown, acknowledge?: unknown) =>
+        void this.handleMessageReact(currentUserId, role, payload, acknowledge),
+    );
+    client.on(
+      'message.reaction.remove',
+      (payload: unknown, acknowledge?: unknown) =>
+        void this.handleMessageReactionRemove(
+          currentUserId,
+          role,
+          payload,
+          acknowledge,
+        ),
+    );
+  }
+
+  private async handleMessageReact(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    acknowledge: unknown,
+  ): Promise<void> {
+    const respond = this.toAcknowledgement(acknowledge);
+    if (
+      !this.consumeRateLimit(
+        this.reactRateTimestamps,
+        currentUserId,
+        MESSAGE_REACT_RATE_LIMIT_MAX,
+        MESSAGE_REACT_RATE_LIMIT_WINDOW_MS,
+      )
+    ) {
+      respond?.({
+        success: false,
+        message:
+          'Bạn đang thả cảm xúc quá nhanh. Vui lòng thử lại sau ít giây.',
+      });
+      return;
+    }
+
+    try {
+      const messagesService = this.moduleRef.get<RealtimeMessagesService>(
+        REALTIME_MESSAGES_SERVICE,
+        { strict: false },
+      );
+      const data = await messagesService.reactMessageRealtime(
+        { id: currentUserId, role },
+        payload,
+      );
+      this.platformActivityService?.recordRealtimeEvent(currentUserId);
+      respond?.({ success: true, data });
+    } catch (error) {
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể thả cảm xúc cho tin nhắn lúc này.',
+        ),
+      });
+    }
+  }
+
+  private async handleMessageReactionRemove(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    acknowledge: unknown,
+  ): Promise<void> {
+    const respond = this.toAcknowledgement(acknowledge);
+    try {
+      const messagesService = this.moduleRef.get<RealtimeMessagesService>(
+        REALTIME_MESSAGES_SERVICE,
+        { strict: false },
+      );
+      const data = await messagesService.removeMessageReactionRealtime(
+        { id: currentUserId, role },
+        payload,
+      );
+      respond?.({ success: true, data });
+    } catch (error) {
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể gỡ cảm xúc cho tin nhắn lúc này.',
+        ),
+      });
+    }
   }
 
   private registerAiChatActionHandlers(

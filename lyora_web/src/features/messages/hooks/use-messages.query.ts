@@ -23,6 +23,7 @@ import type {
   ChatMessage,
   ConversationMediaFilter,
   MessageConversationScope,
+  MessageReactionSummary,
   MessageUnreadSummary,
   PaginatedMessages,
   SendMessageRealtimePayload,
@@ -364,6 +365,87 @@ export function removeOptimisticMessageFromCache(
   );
 }
 
+const pendingMessageReactionCounts = new Map<string, number>();
+
+export function incrementPendingMessageReaction(messageId: string): number {
+  const next = (pendingMessageReactionCounts.get(messageId) ?? 0) + 1;
+  pendingMessageReactionCounts.set(messageId, next);
+  return next;
+}
+
+export function decrementPendingMessageReaction(messageId: string): number {
+  const current = pendingMessageReactionCounts.get(messageId) ?? 0;
+  if (current <= 1) {
+    pendingMessageReactionCounts.delete(messageId);
+    return 0;
+  }
+  const next = current - 1;
+  pendingMessageReactionCounts.set(messageId, next);
+  return next;
+}
+
+export function hasPendingMessageReaction(messageId: string): boolean {
+  return (pendingMessageReactionCounts.get(messageId) ?? 0) > 0;
+}
+
+export function getMessageReactionsFromCache(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  messageId: string,
+): MessageReactionSummary | undefined {
+  const data = queryClient.getQueryData<
+    InfiniteData<PaginatedMessages, string | undefined>
+  >(messageKeys.list(scope, conversationId));
+  if (data) {
+    for (const page of data.pages) {
+      const found = page.items.find((item) => item.id === messageId);
+      if (found) return found.reactions;
+    }
+  }
+  return queryClient.getQueryData<MessageReactionSummary>(
+    messageKeys.reactions(messageId),
+  );
+}
+
+export function updateMessageReactionsInCache(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  messageId: string,
+  reactions: MessageReactionSummary,
+): void {
+  if (!conversationId || !messageId) return;
+  const queryKey = messageKeys.list(scope, conversationId);
+
+  queryClient.setQueryData<InfiniteData<PaginatedMessages, string | undefined>>(
+    queryKey,
+    (oldData) => {
+      if (!oldData) return oldData;
+      let changed = false;
+      const nextPages = oldData.pages.map((page) => {
+        let pageChanged = false;
+        const nextItems = page.items.map((item) => {
+          if (item.id !== messageId) return item;
+          pageChanged = true;
+          changed = true;
+          return {
+            ...item,
+            reactions,
+          };
+        });
+        return pageChanged ? { ...page, items: nextItems } : page;
+      });
+      return changed ? { ...oldData, pages: nextPages } : oldData;
+    },
+  );
+
+  queryClient.setQueryData<MessageReactionSummary>(
+    messageKeys.reactions(messageId),
+    reactions,
+  );
+}
+
 export function syncConversationCachesOnMessage(
   queryClient: QueryClient,
   message: ChatMessage,
@@ -561,6 +643,20 @@ export function usePostLinkPreviewQuery(
   });
 }
 
+export function useMessageReactionsQuery(
+  messageId: string | null | undefined,
+  options?: { enabled?: boolean; initialData?: MessageReactionSummary },
+) {
+  const id = messageId?.trim() ?? '';
+  return useQuery({
+    queryKey: messageKeys.reactions(id),
+    queryFn: () => messageService.getMessageReactions(id),
+    enabled: Boolean(id) && (options?.enabled ?? true),
+    staleTime: 30_000,
+    initialData: options?.initialData,
+  });
+}
+
 export function useUploadMessageMediaMutation() {
   return useMutation({
     mutationFn: (files: File[]) => messageService.uploadMedia(files),
@@ -620,6 +716,20 @@ export function useMessagesCacheActions() {
           scope,
           conversationId,
           clientMessageId,
+        );
+      },
+      updateMessageReactions: (
+        scope: MessageConversationScope,
+        conversationId: string,
+        messageId: string,
+        reactions: MessageReactionSummary,
+      ) => {
+        updateMessageReactionsInCache(
+          queryClient,
+          scope,
+          conversationId,
+          messageId,
+          reactions,
         );
       },
       invalidateConversationMessages: (

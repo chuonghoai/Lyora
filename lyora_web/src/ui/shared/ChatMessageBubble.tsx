@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { AppImage, LoadingSpinner, toast, useClickOutside } from '@/core';
 import webIconSymbol from '@/core/assets/web_icon_symbol.svg';
-import type { ChatMessage } from '@/features/messages';
+import type { ChatMessage, MessageReactionType } from '@/features/messages';
 import { ChatAudioPlayer } from './ChatAudioPlayer';
+import { ChatMessageReactionBar } from './ChatMessageReactionBar';
 import {
   ChatBanIcon,
   ChatCopyIcon,
@@ -27,10 +28,12 @@ import {
 
 export interface ChatMessageBubbleProps {
   message: ChatMessage;
+  currentUserId?: string | null;
   isOutgoing: boolean;
   showSenderMeta: boolean;
   showTimestamp?: boolean;
   isHighlighted?: boolean;
+  isLocked?: boolean;
   isSenderBlockedByMe?: boolean;
   isReplySenderBlockedByMe?: boolean;
   onOpenLightbox?: (items: ChatMediaLightboxItem[], index: number) => void;
@@ -38,6 +41,12 @@ export interface ChatMessageBubbleProps {
   onOpenUserProfile?: (userId: string) => void;
   onReplyMessage?: (message: ChatMessage) => void;
   onForwardMessage?: (message: ChatMessage) => void;
+  onReactMessage?: (message: ChatMessage, type: MessageReactionType) => void;
+  onRemoveMessageReaction?: (
+    message: ChatMessage,
+    type?: MessageReactionType,
+  ) => void;
+  onOpenMessageReactions?: (message: ChatMessage) => void;
   onRetryMessage?: (message: ChatMessage) => void;
   onRemoveFailedMessage?: (message: ChatMessage) => void;
   onJumpToMessage?: (messageId: string) => void;
@@ -53,10 +62,12 @@ function formatMessageTime(isoString: string): string {
 
 export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   message,
+  currentUserId,
   isOutgoing,
   showSenderMeta,
   showTimestamp = true,
   isHighlighted = false,
+  isLocked = false,
   isSenderBlockedByMe = false,
   isReplySenderBlockedByMe = false,
   onOpenLightbox,
@@ -64,6 +75,9 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   onOpenUserProfile,
   onReplyMessage,
   onForwardMessage,
+  onReactMessage,
+  onRemoveMessageReaction,
+  onOpenMessageReactions,
   onRetryMessage,
   onRemoveFailedMessage,
   onJumpToMessage,
@@ -92,6 +106,20 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   const isSending = message.deliveryStatus === 'SENDING';
   const isFailed = message.deliveryStatus === 'FAILED';
   const canInteract = !isSending && !isFailed;
+  const isAiMessage = Boolean(message.isAiAssistant);
+  const hasMessageReactions = (message.reactions?.totalCount ?? 0) > 0;
+  const canReactMessage =
+    canInteract &&
+    !isLocked &&
+    !isAiMessage &&
+    !isMaskedBlockedMessage &&
+    !message.id.startsWith('temp-') &&
+    Boolean(onReactMessage);
+  const showReactionBar =
+    canInteract &&
+    !isAiMessage &&
+    !isMaskedBlockedMessage &&
+    (hasMessageReactions || canReactMessage);
 
   const copyableText = getCopyableMessageText(message);
   const downloadableAttachments = attachments.filter(
@@ -424,8 +452,34 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   };
 
   const bubbleBodyWithStatus = (
-    <div className="relative max-w-full">
+    <div
+      className={`relative max-w-full ${hasMessageReactions ? 'mb-3.5' : ''}`}
+    >
       {renderBubbleContent()}
+      {showReactionBar && (
+        <ChatMessageReactionBar
+          messageId={message.id}
+          reactions={message.reactions}
+          currentUserId={currentUserId}
+          isOutgoing={isOutgoing}
+          canReact={canReactMessage}
+          onReact={
+            onReactMessage
+              ? (type) => onReactMessage(message, type)
+              : undefined
+          }
+          onRemoveReaction={
+            onRemoveMessageReaction
+              ? (type) => onRemoveMessageReaction(message, type)
+              : undefined
+          }
+          onOpenReactionsModal={
+            onOpenMessageReactions
+              ? () => onOpenMessageReactions(message)
+              : undefined
+          }
+        />
+      )}
       {isSending && (
         <div
           aria-label="Đang gửi tin nhắn"

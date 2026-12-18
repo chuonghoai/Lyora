@@ -17,6 +17,7 @@ import { CommentMention } from '../modules/hashtags/entities/comment-mention.ent
 import { Hashtag } from '../modules/hashtags/entities/hashtag.entity';
 import { PostHashtag } from '../modules/hashtags/entities/post-hashtag.entity';
 import { PostMention } from '../modules/hashtags/entities/post-mention.entity';
+import { MessageReaction } from '../modules/messages/entities/message-reaction.entity';
 import { Message } from '../modules/messages/entities/message.entity';
 import { Notification } from '../modules/notifications/entities/notification.entity';
 import { PlatformActivityHourly } from '../modules/platform-activity/entities/platform-activity-hourly.entity';
@@ -60,6 +61,7 @@ export const AppDataSource = new DataSource({
     ConversationMember,
     IdempotencyRecord,
     Message,
+    MessageReaction,
     Post,
     PostReaction,
     PostComment,

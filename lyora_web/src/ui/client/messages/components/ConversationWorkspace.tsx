@@ -4,6 +4,7 @@ import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
+import { ChatMessageReactionsModal } from '@/ui/shared/ChatMessageReactionsModal';
 import type { MessagesController } from '../messages.controller';
 import {
   ArrowLeftIcon,
@@ -210,6 +211,18 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
           controller.isActiveChatLocked ? undefined : controller.handleReplyMessage
         }
         onForwardMessage={controller.handleOpenForwardModal}
+        onReactMessage={
+          controller.isActiveChatLocked
+            ? undefined
+            : (msg, type) => void controller.handleReactMessage(msg, type)
+        }
+        onRemoveMessageReaction={
+          controller.isActiveChatLocked
+            ? undefined
+            : (msg, type) =>
+                void controller.handleRemoveMessageReaction(msg, type)
+        }
+        onOpenMessageReactions={controller.handleOpenMessageReactions}
         onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
         onRemoveFailedMessage={controller.handleRemoveFailedMessage}
       />
@@ -292,6 +305,18 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         onLoadMoreExtra={controller.handleLoadMoreExtraForwardTargets}
         onClose={controller.handleCloseForwardModal}
         onForwardToTarget={controller.handleForwardMessageToTarget}
+      />
+
+      <ChatMessageReactionsModal
+        isOpen={Boolean(controller.reactionsModalMessage)}
+        message={controller.reactionsModalMessage}
+        currentUserId={controller.currentUser?.id}
+        isLocked={controller.isActiveChatLocked}
+        onClose={controller.handleCloseMessageReactions}
+        onRemoveReaction={(msg, type) =>
+          void controller.handleRemoveMessageReaction(msg, type)
+        }
+        onOpenUserProfile={controller.handleOpenUserProfile}
       />
     </div>
   );

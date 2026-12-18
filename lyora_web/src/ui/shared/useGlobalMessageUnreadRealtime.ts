@@ -7,12 +7,15 @@ import {
   applyConversationReadCache,
   applyIncomingMessageUnreadCache,
   EMPTY_MESSAGE_UNREAD_SUMMARY,
+  hasPendingMessageReaction,
   messageKeys,
   messageService,
   syncConversationCachesOnMessage,
+  updateMessageReactionsInCache,
   useMessageUnreadSummaryQuery,
   type ChatMessage,
   type MessageConversationScope,
+  type MessageReactionUpdatedEvent,
   type MessageReadEvent,
 } from '@/features/messages';
 import { supportKeys } from '@/features/support/hooks/support.keys';
@@ -111,6 +114,34 @@ export function useGlobalMessageUnreadRealtime() {
       );
     });
 
+    const unsubscribeReaction = webSocketService.subscribe<{
+      payload?: MessageReactionUpdatedEvent;
+    }>('message.reaction.updated', (event) => {
+      const payload = event?.payload;
+      if (
+        !payload ||
+        !payload.messageId ||
+        !payload.conversationId ||
+        !payload.scope ||
+        !payload.reactions
+      ) {
+        return;
+      }
+      if (
+        payload.actorId === currentUserId &&
+        hasPendingMessageReaction(payload.messageId)
+      ) {
+        return;
+      }
+      updateMessageReactionsInCache(
+        queryClient,
+        payload.scope,
+        payload.conversationId,
+        payload.messageId,
+        payload.reactions,
+      );
+    });
+
     let previousStatus = webSocketService.getStatus();
     const unsubscribeStatus = webSocketService.onStatusChange((nextStatus) => {
       if (nextStatus === 'CONNECTED' && previousStatus !== 'CONNECTED') {
@@ -124,6 +155,7 @@ export function useGlobalMessageUnreadRealtime() {
     return () => {
       unsubscribeCreated();
       unsubscribeRead();
+      unsubscribeReaction();
       unsubscribeStatus();
     };
   }, [currentUserId, isAuthenticated, queryClient]);

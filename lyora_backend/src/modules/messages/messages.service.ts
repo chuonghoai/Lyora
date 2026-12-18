@@ -43,14 +43,27 @@ import {
   GetConversationMediaQueryDto,
 } from './dto/get-conversation-media-query.dto';
 import { GetMessagesQueryDto } from './dto/get-messages-query.dto';
+import {
+  ReactMessageDto,
+  RemoveMessageReactionDto,
+} from './dto/react-message.dto';
 import { SendMessageDto } from './dto/send-message.dto';
+import { MessageReaction } from './entities/message-reaction.entity';
 import { Message } from './entities/message.entity';
-import { MessageConversationScope, MessageType } from './enums/message.enums';
+import {
+  MessageConversationScope,
+  MessageReactionType,
+  MessageType,
+} from './enums/message.enums';
 import type {
   ChatConversationTypeTag,
   ConversationMediaItemResponse,
   LastMessageSummary,
   MessageAttachment,
+  MessageReactionBreakdown,
+  MessageReactionSummary,
+  MessageReactionUpdatedPayload,
+  MessageReactorSummary,
   MessageReadEventPayload,
   MessageReplyPreview,
   MessageResponse,
@@ -61,6 +74,139 @@ import type {
   PaginatedConversationMediaResponse,
   PaginatedMessagesResponse,
 } from './interfaces/message.interface';
+
+export const MAX_MESSAGE_REACTION_COUNT_PER_TYPE = 50;
+
+const ALL_MESSAGE_REACTION_TYPES: readonly MessageReactionType[] = [
+  MessageReactionType.LIKE,
+  MessageReactionType.LOVE,
+  MessageReactionType.HAHA,
+  MessageReactionType.WOW,
+  MessageReactionType.SAD,
+  MessageReactionType.ANGRY,
+];
+
+export function createEmptyMessageReactionBreakdown(): MessageReactionBreakdown {
+  return {
+    [MessageReactionType.LIKE]: 0,
+    [MessageReactionType.LOVE]: 0,
+    [MessageReactionType.HAHA]: 0,
+    [MessageReactionType.WOW]: 0,
+    [MessageReactionType.SAD]: 0,
+    [MessageReactionType.ANGRY]: 0,
+  };
+}
+
+export function createEmptyMessageReactionSummary(): MessageReactionSummary {
+  return {
+    totalCount: 0,
+    breakdown: createEmptyMessageReactionBreakdown(),
+    topTypes: [],
+    reactors: [],
+  };
+}
+
+export function buildMessageReactionSummary(
+  rows: MessageReaction[],
+): MessageReactionSummary {
+  if (!rows || rows.length === 0) {
+    return createEmptyMessageReactionSummary();
+  }
+
+  const breakdown = createEmptyMessageReactionBreakdown();
+  const latestByType = new Map<MessageReactionType, number>();
+  const reactorMap = new Map<
+    string,
+    {
+      userId: string;
+      fullName: string;
+      avatarUrl: string | null;
+      role: UserRole;
+      totalCount: number;
+      lastReactionType: MessageReactionType;
+      lastReactedMs: number;
+      breakdown: Partial<Record<MessageReactionType, number>>;
+    }
+  >();
+
+  let totalCount = 0;
+
+  for (const row of rows) {
+    const count = Math.max(1, Number(row.count ?? 1));
+    const type = row.type;
+    const updatedMs =
+      row.updatedAt instanceof Date
+        ? row.updatedAt.getTime()
+        : new Date(row.updatedAt ?? Date.now()).getTime();
+
+    totalCount += count;
+    breakdown[type] = (breakdown[type] ?? 0) + count;
+    if ((latestByType.get(type) ?? 0) < updatedMs) {
+      latestByType.set(type, updatedMs);
+    }
+
+    const existing = reactorMap.get(row.userId);
+    if (!existing) {
+      reactorMap.set(row.userId, {
+        userId: row.userId,
+        fullName: row.user?.fullName ?? 'Người dùng Lyora',
+        avatarUrl: row.user?.avatarUrl ?? null,
+        role: row.user?.role ?? UserRole.CLIENT,
+        totalCount: count,
+        lastReactionType: type,
+        lastReactedMs: updatedMs,
+        breakdown: { [type]: count },
+      });
+    } else {
+      existing.totalCount += count;
+      existing.breakdown[type] = (existing.breakdown[type] ?? 0) + count;
+      if (updatedMs >= existing.lastReactedMs) {
+        existing.lastReactedMs = updatedMs;
+        existing.lastReactionType = type;
+      }
+      if (row.user) {
+        existing.fullName = row.user.fullName;
+        existing.avatarUrl = row.user.avatarUrl ?? null;
+        existing.role = row.user.role;
+      }
+    }
+  }
+
+  const topTypes = ALL_MESSAGE_REACTION_TYPES.filter(
+    (type) => (breakdown[type] ?? 0) > 0,
+  )
+    .sort((a, b) => {
+      const diff = (breakdown[b] ?? 0) - (breakdown[a] ?? 0);
+      if (diff !== 0) return diff;
+      return (latestByType.get(b) ?? 0) - (latestByType.get(a) ?? 0);
+    })
+    .slice(0, 3);
+
+  const reactors: MessageReactorSummary[] = [...reactorMap.values()]
+    .sort((a, b) => {
+      if (b.lastReactedMs !== a.lastReactedMs) {
+        return b.lastReactedMs - a.lastReactedMs;
+      }
+      return b.totalCount - a.totalCount;
+    })
+    .map((item) => ({
+      userId: item.userId,
+      fullName: item.fullName,
+      avatarUrl: item.avatarUrl,
+      role: item.role,
+      totalCount: item.totalCount,
+      lastReactionType: item.lastReactionType,
+      lastReactedAt: new Date(item.lastReactedMs).toISOString(),
+      breakdown: item.breakdown,
+    }));
+
+  return {
+    totalCount,
+    breakdown,
+    topTypes,
+    reactors,
+  };
+}
 
 export const MAX_MESSAGE_UPLOAD_FILES = 8;
 export const MAX_MESSAGE_UPLOAD_FILE_SIZE = 25 * 1024 * 1024; // 25MB
@@ -232,6 +378,9 @@ export class MessagesService implements RealtimeMessagesService {
     private readonly dataSource: DataSource,
     @Optional()
     private readonly userBlocksService?: UserBlocksService,
+    @Optional()
+    @InjectRepository(MessageReaction)
+    private readonly messageReactionRepository?: Repository<MessageReaction>,
   ) {}
 
   async assertConversationAccess(
@@ -1335,6 +1484,292 @@ export class MessagesService implements RealtimeMessagesService {
     this.realtimeGateway.emitToUsers(recipients, 'message.typing', payload);
   }
 
+  async reactMessageRealtime(
+    user: RealtimeMessagesActor,
+    rawPayload: unknown,
+  ): Promise<MessageReactionUpdatedPayload> {
+    const dto = plainToInstance(ReactMessageDto, rawPayload);
+    const errors = await validate(dto, {
+      whitelist: true,
+      forbidNonWhitelisted: false,
+    });
+    if (errors.length > 0) {
+      const firstConstraints = errors[0].constraints;
+      const firstMessage = firstConstraints
+        ? Object.values(firstConstraints)[0]
+        : 'Dữ liệu thả cảm xúc tin nhắn không hợp lệ';
+      throw new BadRequestException(firstMessage);
+    }
+
+    return this.reactToMessage(user, dto.messageId, dto.type);
+  }
+
+  async removeMessageReactionRealtime(
+    user: RealtimeMessagesActor,
+    rawPayload: unknown,
+  ): Promise<MessageReactionUpdatedPayload> {
+    const dto = plainToInstance(RemoveMessageReactionDto, rawPayload);
+    const errors = await validate(dto, {
+      whitelist: true,
+      forbidNonWhitelisted: false,
+    });
+    if (errors.length > 0) {
+      const firstConstraints = errors[0].constraints;
+      const firstMessage = firstConstraints
+        ? Object.values(firstConstraints)[0]
+        : 'Dữ liệu gỡ cảm xúc tin nhắn không hợp lệ';
+      throw new BadRequestException(firstMessage);
+    }
+
+    return this.removeMessageReaction(user, dto.messageId, dto.type);
+  }
+
+  async getMessageReactions(
+    user: RealtimeMessagesActor,
+    messageId: string,
+  ): Promise<MessageReactionSummary> {
+    const message = await this.findMessageOrThrow(messageId);
+    const conversationId =
+      message.conversationScope === MessageConversationScope.SOCIAL
+        ? message.socialConversationId
+        : message.supportConversationId;
+    if (!conversationId) {
+      throw new NotFoundException('Không tìm thấy tin nhắn');
+    }
+
+    await this.resolveConversationAccess(
+      user,
+      message.conversationScope,
+      conversationId,
+      false,
+    );
+
+    const reactionsMap = await this.loadMessageReactionsMap([message.id]);
+    return reactionsMap.get(message.id) ?? createEmptyMessageReactionSummary();
+  }
+
+  async reactToMessage(
+    user: RealtimeMessagesActor,
+    messageId: string,
+    type: MessageReactionType,
+  ): Promise<MessageReactionUpdatedPayload> {
+    if (!this.messageReactionRepository) {
+      throw new BadRequestException(
+        'Tính năng thả cảm xúc tin nhắn hiện chưa khả dụng',
+      );
+    }
+
+    const message = await this.findMessageOrThrow(messageId);
+    const conversationId =
+      message.conversationScope === MessageConversationScope.SOCIAL
+        ? message.socialConversationId
+        : message.supportConversationId;
+    if (!conversationId) {
+      throw new NotFoundException('Không tìm thấy tin nhắn');
+    }
+
+    const { memberIds } = await this.resolveConversationAccess(
+      user,
+      message.conversationScope,
+      conversationId,
+      true,
+    );
+
+    await this.upsertMessageReaction(message.id, user.id, type);
+
+    const [reactionsMap, actor] = await Promise.all([
+      this.loadMessageReactionsMap([message.id]),
+      this.userRepository.findOne({
+        where: { id: user.id },
+        select: ['id', 'fullName'],
+      }),
+    ]);
+
+    const summary =
+      reactionsMap.get(message.id) ?? createEmptyMessageReactionSummary();
+
+    const payload: MessageReactionUpdatedPayload = {
+      scope: message.conversationScope,
+      conversationId,
+      messageId: message.id,
+      actorId: user.id,
+      actorName: actor?.fullName ?? 'Người dùng Lyora',
+      action: 'ADD',
+      reactionType: type,
+      reactions: summary,
+    };
+
+    this.realtimeGateway.emitToUsers(
+      memberIds,
+      'message.reaction.updated',
+      payload,
+    );
+
+    return payload;
+  }
+
+  async removeMessageReaction(
+    user: RealtimeMessagesActor,
+    messageId: string,
+    type?: MessageReactionType,
+  ): Promise<MessageReactionUpdatedPayload> {
+    if (!this.messageReactionRepository) {
+      throw new BadRequestException(
+        'Tính năng thả cảm xúc tin nhắn hiện chưa khả dụng',
+      );
+    }
+
+    const message = await this.findMessageOrThrow(messageId);
+    const conversationId =
+      message.conversationScope === MessageConversationScope.SOCIAL
+        ? message.socialConversationId
+        : message.supportConversationId;
+    if (!conversationId) {
+      throw new NotFoundException('Không tìm thấy tin nhắn');
+    }
+
+    const { memberIds } = await this.resolveConversationAccess(
+      user,
+      message.conversationScope,
+      conversationId,
+      true,
+    );
+
+    if (type) {
+      await this.messageReactionRepository.delete({
+        messageId: message.id,
+        userId: user.id,
+        type,
+      });
+    } else {
+      await this.messageReactionRepository.delete({
+        messageId: message.id,
+        userId: user.id,
+      });
+    }
+
+    const [reactionsMap, actor] = await Promise.all([
+      this.loadMessageReactionsMap([message.id]),
+      this.userRepository.findOne({
+        where: { id: user.id },
+        select: ['id', 'fullName'],
+      }),
+    ]);
+
+    const summary =
+      reactionsMap.get(message.id) ?? createEmptyMessageReactionSummary();
+
+    const payload: MessageReactionUpdatedPayload = {
+      scope: message.conversationScope,
+      conversationId,
+      messageId: message.id,
+      actorId: user.id,
+      actorName: actor?.fullName ?? 'Người dùng Lyora',
+      action: 'REMOVE',
+      reactionType: type ?? null,
+      reactions: summary,
+    };
+
+    this.realtimeGateway.emitToUsers(
+      memberIds,
+      'message.reaction.updated',
+      payload,
+    );
+
+    return payload;
+  }
+
+  private async findMessageOrThrow(messageId: string): Promise<Message> {
+    if (!UUID_PATTERN.test(messageId)) {
+      throw new BadRequestException('Mã tin nhắn không hợp lệ');
+    }
+    const message = await this.messageRepository.findOne({
+      where: { id: messageId, deletedAt: IsNull() },
+    });
+    if (!message) {
+      throw new NotFoundException('Không tìm thấy tin nhắn');
+    }
+    return message;
+  }
+
+  private async upsertMessageReaction(
+    messageId: string,
+    userId: string,
+    type: MessageReactionType,
+  ): Promise<void> {
+    if (!this.messageReactionRepository) return;
+
+    const persistIncrement = async () => {
+      const existing = await this.messageReactionRepository!.findOne({
+        where: { messageId, userId, type, deletedAt: IsNull() },
+      });
+
+      if (existing) {
+        existing.count = Math.min(
+          MAX_MESSAGE_REACTION_COUNT_PER_TYPE,
+          Math.max(1, Number(existing.count ?? 1)) + 1,
+        );
+        existing.updatedAt = new Date();
+        await this.messageReactionRepository!.save(existing);
+        return;
+      }
+
+      const created = this.messageReactionRepository!.create({
+        messageId,
+        userId,
+        type,
+        count: 1,
+      });
+      await this.messageReactionRepository!.save(created);
+    };
+
+    try {
+      await persistIncrement();
+    } catch (error: unknown) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === '23505') {
+        await persistIncrement();
+        return;
+      }
+      throw error;
+    }
+  }
+
+  private async loadMessageReactionsMap(
+    messageIds: string[],
+  ): Promise<Map<string, MessageReactionSummary>> {
+    const result = new Map<string, MessageReactionSummary>();
+    const uniqueIds = [...new Set(messageIds.filter(Boolean))];
+    if (uniqueIds.length === 0 || !this.messageReactionRepository) {
+      return result;
+    }
+
+    const rows = await this.messageReactionRepository.find({
+      where: { messageId: In(uniqueIds), deletedAt: IsNull() },
+      relations: ['user'],
+      order: { updatedAt: 'DESC' },
+    });
+
+    const grouped = new Map<string, MessageReaction[]>();
+    for (const row of rows) {
+      const bucket = grouped.get(row.messageId);
+      if (bucket) {
+        bucket.push(row);
+      } else {
+        grouped.set(row.messageId, [row]);
+      }
+    }
+
+    for (const [msgId, msgRows] of grouped.entries()) {
+      result.set(msgId, buildMessageReactionSummary(msgRows));
+    }
+
+    return result;
+  }
+
   async getLastMessagesByConversationIds(
     scope: MessageConversationScope,
     conversationIds: string[],
@@ -1437,7 +1872,10 @@ export class MessagesService implements RealtimeMessagesService {
           .map((t) => t.sharedPostId as string),
       ]),
     ];
-    const postPreviewMap = await this.loadPostPreviewsMap(postIds, viewer);
+    const [postPreviewMap, reactionsMap] = await Promise.all([
+      this.loadPostPreviewsMap(postIds, viewer),
+      this.loadMessageReactionsMap(messages.map((m) => m.id)),
+    ]);
 
     return messages.map((msg) => {
       const senderUser = msg.sender ?? extraUsersMap.get(msg.senderId);
@@ -1531,6 +1969,8 @@ export class MessagesService implements RealtimeMessagesService {
         sharedPost,
         replyToMessageId: msg.replyToMessageId ?? null,
         replyTo,
+        reactions:
+          reactionsMap.get(msg.id) ?? createEmptyMessageReactionSummary(),
         clientMessageId: msg.clientMessageId ?? null,
         createdAt: msg.createdAt.toISOString(),
         updatedAt: msg.updatedAt.toISOString(),

@@ -4,12 +4,17 @@ import type {
   GetMessagesParams,
   MessageAttachment,
   MessageConversationScope,
+  MessageReactionSummary,
+  MessageReactionType,
+  MessageReactionUpdatedEvent,
   MessageReadEvent,
   MessageSharedPostPreview,
   MessageUnreadSummary,
   PaginatedConversationMedia,
   PaginatedMessages,
   ChatMessage,
+  ReactMessageRealtimePayload,
+  RemoveMessageReactionRealtimePayload,
   SendMessageRealtimePayload,
 } from '../types/message.types';
 
@@ -32,6 +37,21 @@ export interface IMessageRepository {
   ): Promise<ApiResponse<MessageReadEvent>>;
   uploadMedia(files: File[]): Promise<ApiResponse<MessageAttachment[]>>;
   sendMessageRealtime(payload: SendMessageRealtimePayload): Promise<ChatMessage>;
+  getMessageReactions(messageId: string): Promise<ApiResponse<MessageReactionSummary>>;
+  reactMessageRest(
+    messageId: string,
+    type: MessageReactionType,
+  ): Promise<ApiResponse<MessageReactionUpdatedEvent>>;
+  removeMessageReactionRest(
+    messageId: string,
+    type?: MessageReactionType,
+  ): Promise<ApiResponse<MessageReactionUpdatedEvent>>;
+  reactMessageRealtime(
+    payload: ReactMessageRealtimePayload,
+  ): Promise<MessageReactionUpdatedEvent>;
+  removeMessageReactionRealtime(
+    payload: RemoveMessageReactionRealtimePayload,
+  ): Promise<MessageReactionUpdatedEvent>;
   emitTypingStart(scope: MessageConversationScope, conversationId: string): boolean;
   emitTypingStop(scope: MessageConversationScope, conversationId: string): boolean;
 }
@@ -117,6 +137,55 @@ export class MessageRepository implements IMessageRepository {
       'message.send',
       payload,
     );
+  }
+
+  getMessageReactions(
+    messageId: string,
+  ): Promise<ApiResponse<MessageReactionSummary>> {
+    return apiClient.get<
+      ApiResponse<MessageReactionSummary>,
+      ApiResponse<MessageReactionSummary>
+    >(`${this.endpoint}/${encodeURIComponent(messageId)}/reactions`);
+  }
+
+  reactMessageRest(
+    messageId: string,
+    type: MessageReactionType,
+  ): Promise<ApiResponse<MessageReactionUpdatedEvent>> {
+    return apiClient.post<
+      ApiResponse<MessageReactionUpdatedEvent>,
+      ApiResponse<MessageReactionUpdatedEvent>
+    >(`${this.endpoint}/${encodeURIComponent(messageId)}/reactions`, { type });
+  }
+
+  removeMessageReactionRest(
+    messageId: string,
+    type?: MessageReactionType,
+  ): Promise<ApiResponse<MessageReactionUpdatedEvent>> {
+    return apiClient.delete<
+      ApiResponse<MessageReactionUpdatedEvent>,
+      ApiResponse<MessageReactionUpdatedEvent>
+    >(`${this.endpoint}/${encodeURIComponent(messageId)}/reactions`, {
+      params: type ? { type } : undefined,
+    });
+  }
+
+  reactMessageRealtime(
+    payload: ReactMessageRealtimePayload,
+  ): Promise<MessageReactionUpdatedEvent> {
+    return webSocketService.emitWithAck<
+      ReactMessageRealtimePayload,
+      MessageReactionUpdatedEvent
+    >('message.react', payload);
+  }
+
+  removeMessageReactionRealtime(
+    payload: RemoveMessageReactionRealtimePayload,
+  ): Promise<MessageReactionUpdatedEvent> {
+    return webSocketService.emitWithAck<
+      RemoveMessageReactionRealtimePayload,
+      MessageReactionUpdatedEvent
+    >('message.reaction.remove', payload);
   }
 
   emitTypingStart(

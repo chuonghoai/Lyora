@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, ErrorState, LoadingSpinner } from '@/core';
-import type { ChatMessage } from '@/features/messages';
+import type { ChatMessage, MessageReactionType } from '@/features/messages';
 import { ChatBubbleOutlineIcon, ChatChevronDownIcon, ChatLockIcon } from './ChatIcons';
 import type { ChatMediaLightboxItem } from './ChatMediaLightboxModal';
 import { ChatMessageBubble } from './ChatMessageBubble';
@@ -30,6 +30,12 @@ export interface ChatMessageListProps {
   onOpenUserProfile?: (userId: string) => void;
   onReplyMessage?: (message: ChatMessage) => void;
   onForwardMessage?: (message: ChatMessage) => void;
+  onReactMessage?: (message: ChatMessage, type: MessageReactionType) => void;
+  onRemoveMessageReaction?: (
+    message: ChatMessage,
+    type?: MessageReactionType,
+  ) => void;
+  onOpenMessageReactions?: (message: ChatMessage) => void;
   onRetryMessage?: (message: ChatMessage) => void;
   onRemoveFailedMessage?: (message: ChatMessage) => void;
 }
@@ -84,6 +90,9 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   onOpenUserProfile,
   onReplyMessage,
   onForwardMessage,
+  onReactMessage,
+  onRemoveMessageReaction,
+  onOpenMessageReactions,
   onRetryMessage,
   onRemoveFailedMessage,
 }) => {
@@ -322,10 +331,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
 
               <ChatMessageBubble
                 message={msg}
+                currentUserId={currentUserId}
                 isOutgoing={isOutgoing}
                 showSenderMeta={showSenderMeta}
                 showTimestamp={visibleTimestampIds.has(msg.id)}
                 isHighlighted={highlightedMessageId === msg.id}
+                isLocked={isLocked}
                 isSenderBlockedByMe={Boolean(
                   !isOutgoing && blockedSenderIds?.has(msg.senderId),
                 )}
@@ -338,6 +349,9 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 onOpenUserProfile={onOpenUserProfile}
                 onReplyMessage={onReplyMessage}
                 onForwardMessage={onForwardMessage}
+                onReactMessage={onReactMessage}
+                onRemoveMessageReaction={onRemoveMessageReaction}
+                onOpenMessageReactions={onOpenMessageReactions}
                 onRetryMessage={onRetryMessage}
                 onRemoveFailedMessage={onRemoveFailedMessage}
                 onJumpToMessage={handleJumpToMessage}

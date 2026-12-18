@@ -5,6 +5,7 @@ import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
+import { ChatMessageReactionsModal } from '@/ui/shared/ChatMessageReactionsModal';
 import {
   ChevronLeftIcon,
   CrownIcon,
@@ -463,6 +464,18 @@ export const AdminConversationWorkspace: React.FC<
         onForwardMessage={
           isClientConversation ? undefined : controller.handleOpenForwardModal
         }
+        onReactMessage={
+          isComposerLocked
+            ? undefined
+            : (msg, type) => void controller.handleReactMessage(msg, type)
+        }
+        onRemoveMessageReaction={
+          isComposerLocked
+            ? undefined
+            : (msg, type) =>
+                void controller.handleRemoveMessageReaction(msg, type)
+        }
+        onOpenMessageReactions={controller.handleOpenMessageReactions}
         onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
         onRemoveFailedMessage={controller.handleRemoveFailedMessage}
       />
@@ -513,6 +526,17 @@ export const AdminConversationWorkspace: React.FC<
         isLoadingExtra={controller.isLoadingExtraForwardTargets}
         onClose={controller.handleCloseForwardModal}
         onForwardToTarget={controller.handleForwardMessageToTarget}
+      />
+
+      <ChatMessageReactionsModal
+        isOpen={Boolean(controller.reactionsModalMessage)}
+        message={controller.reactionsModalMessage}
+        currentUserId={controller.currentUserId}
+        isLocked={isComposerLocked}
+        onClose={controller.handleCloseMessageReactions}
+        onRemoveReaction={(msg, type) =>
+          void controller.handleRemoveMessageReaction(msg, type)
+        }
       />
     </div>
   );

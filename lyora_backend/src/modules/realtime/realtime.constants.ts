@@ -26,6 +26,14 @@ export interface RealtimeMessagesService {
     payload: unknown,
     isTyping: boolean,
   ): Promise<void>;
+  reactMessageRealtime(
+    user: RealtimeMessagesActor,
+    payload: unknown,
+  ): Promise<unknown>;
+  removeMessageReactionRealtime(
+    user: RealtimeMessagesActor,
+    payload: unknown,
+  ): Promise<unknown>;
 }
 
 export interface RealtimeAiChatService {

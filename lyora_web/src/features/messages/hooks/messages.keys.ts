@@ -33,4 +33,6 @@ export const messageKeys = {
     ] as const,
   postPreviews: () => [...messageKeys.all, 'post-preview'] as const,
   postPreview: (postId: string) => [...messageKeys.postPreviews(), postId] as const,
+  reactionsRoot: () => [...messageKeys.all, 'reactions'] as const,
+  reactions: (messageId: string) => [...messageKeys.reactionsRoot(), messageId] as const,
 };
