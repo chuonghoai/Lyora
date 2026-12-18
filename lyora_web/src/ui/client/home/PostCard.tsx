@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ReportModal, type ReportModalTarget } from '@/ui/shared/ReportModal';
 import { createPortal } from 'react-dom';
 import {
   AppImage,
@@ -8,6 +9,7 @@ import {
   formatRelativeTime,
   useClickOutside,
   type MediaViolationInfo,
+  isAdminRole,
 } from '@/core';
 import {
   AvatarViolationButton,
@@ -37,6 +39,7 @@ import {
   CloseIcon,
   CommentIcon,
   EditIcon,
+  FlagIcon,
   GlobeIcon,
   ImageIcon,
   LockIcon,
@@ -1007,6 +1010,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
 
   const menuRef = useRef<HTMLDivElement>(null);
   useClickOutside(menuRef, () => setIsMenuOpen(false));
@@ -1425,6 +1429,25 @@ export const PostCard: React.FC<PostCardProps> = ({
                   </button>
                 )}
 
+                {isAuthenticated && !isOwnPost && !isAdminRole(controller.currentUser?.role) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      setReportTarget({
+                        type: 'POST',
+                        id: post.id,
+                        label: summarizeReportLabel(post.content, post.author.fullName),
+                      });
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-foreground hover:bg-background transition-colors cursor-pointer"
+                  >
+                    <FlagIcon className="w-4 h-4 text-warning" />
+                    <span>Báo cáo bài viết</span>
+                  </button>
+                )}
+
                 {isAuthenticated && !isOwnPost && (
                   <button
                     type="button"
@@ -1771,6 +1794,15 @@ export const PostCard: React.FC<PostCardProps> = ({
           }
         }}
       />
+
+      <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
     </article>
   );
 };
+
+function summarizeReportLabel(content: string, authorName: string): string {
+  const normalized = content.replace(/\s+/g, ' ').trim();
+  if (!normalized) return `Bài viết của ${authorName}`;
+  const excerpt = normalized.length > 80 ? `${normalized.slice(0, 77)}...` : normalized;
+  return `"${excerpt}" — ${authorName}`;
+}

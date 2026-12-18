@@ -92,9 +92,9 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       {
         id: 'moderation',
         label: 'Báo cáo & Kiểm duyệt',
-        path: '/admin/reports',
+        path: ROUTES.ADMIN.REPORTS,
         icon: 'moderation',
-        implemented: false,
+        implemented: true,
       },
     ],
   },

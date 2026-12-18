@@ -21,6 +21,7 @@ import { Message } from '../modules/messages/entities/message.entity';
 import { Notification } from '../modules/notifications/entities/notification.entity';
 import { PlatformActivityHourly } from '../modules/platform-activity/entities/platform-activity-hourly.entity';
 import { PostAppeal } from '../modules/posts/entities/post-appeal.entity';
+import { PostBookmark } from '../modules/posts/entities/post-bookmark.entity';
 import { PostCommentReaction } from '../modules/posts/entities/post-comment-reaction.entity';
 import { PostComment } from '../modules/posts/entities/post-comment.entity';
 import { PostFeedback } from '../modules/posts/entities/post-feedback.entity';
@@ -32,6 +33,8 @@ import { SupportConversationMember } from '../modules/support/entities/support-c
 import { SupportConversation } from '../modules/support/entities/support-conversation.entity';
 import { SupportRequestHistory } from '../modules/support/entities/support-request-history.entity';
 import { SupportRequest } from '../modules/support/entities/support-request.entity';
+import { AccountAppeal } from '../modules/reports/entities/account-appeal.entity';
+import { Report } from '../modules/reports/entities/report.entity';
 import { User } from '../modules/users/entities/user.entity';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -63,6 +66,7 @@ export const AppDataSource = new DataSource({
     PostCommentReaction,
     PostShare,
     PostAppeal,
+    PostBookmark,
     PostFeedback,
     PostModerationReview,
     Hashtag,
@@ -77,6 +81,8 @@ export const AppDataSource = new DataSource({
     SupportConversationMember,
     SupportRequest,
     SupportRequestHistory,
+    Report,
+    AccountAppeal,
   ],
   migrations: [path.join(__dirname, 'migrations/*{.ts,.js}')],
   synchronize: false,

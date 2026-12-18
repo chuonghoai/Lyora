@@ -23,6 +23,7 @@ export const ROUTES = {
     POST_LIKES_LEADERBOARD: '/admin/posts/likes-leaderboard',
     GROUPS: '/admin/groups',
     GROUP_DETAIL: '/admin/groups/:groupId',
+    REPORTS: '/admin/reports',
     SUPPORT: '/admin/support',
     MESSAGES: '/admin/messages',
     AI: '/admin/ai',

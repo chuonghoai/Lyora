@@ -78,6 +78,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ controller }) => {
         isOpen={Boolean(controller.lockedAccountNotice)}
         lockReason={controller.lockedAccountNotice?.lockReason ?? ''}
         lockedAt={controller.lockedAccountNotice?.lockedAt}
+        credentials={controller.lockedCredentials}
         onClose={controller.handleCloseLockedModal}
       />
     </>

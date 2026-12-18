@@ -21,7 +21,11 @@ import {
   type PublicUserProfile,
 } from "@/features/user";
 import { useCreateDirectConversationMutation } from "@/features/conversations";
-import { useCreatePostAppealMutation, type Post } from "@/features/posts";
+import {
+  useBookmarkPostMutation,
+  useCreatePostAppealMutation,
+  type Post,
+} from "@/features/posts";
 import {
   friendsKeys,
   friendsService,
@@ -120,6 +124,7 @@ export function useProfileController() {
   const unfriendMutation = useUnfriendMutation();
   const createDirectMutation = useCreateDirectConversationMutation();
   const createPostAppealMutation = useCreatePostAppealMutation();
+  const bookmarkPostMutation = useBookmarkPostMutation();
 
   const tabParam = searchParams.get("tab");
   const rawActiveTab: ProfileTabKey =
@@ -824,6 +829,22 @@ export function useProfileController() {
     navigate(getClientPostDetailPath(postId));
   };
 
+  const handleUnsaveActivityPost = async (postId: string) => {
+    try {
+      const updated = await bookmarkPostMutation.mutateAsync(postId);
+      if (updated.isBookmarked) {
+        toast.success("Đã lưu lại bài viết.");
+      } else {
+        toast.info("Đã bỏ lưu bài viết.");
+      }
+      void myActivityQuery.refetch();
+    } catch (err) {
+      toast.error(
+        isApiError(err) ? err.message : "Không thể bỏ lưu bài viết, vui lòng thử lại.",
+      );
+    }
+  };
+
   const handleNavigateToMyPosts = () => {
     handleSelectTab("overview");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1043,6 +1064,8 @@ export function useProfileController() {
     handleSelectProfileVisibilityFilter,
     handleSelectActivityTab,
     handleOpenActivityTab,
+    handleUnsaveActivityPost,
+    isUnsavingActivityPost: bookmarkPostMutation.isPending,
     handleLoadMoreActivity,
     handleOpenActivityPost,
     handleNavigateToMyPosts,

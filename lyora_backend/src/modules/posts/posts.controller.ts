@@ -268,6 +268,17 @@ export class PostsController {
     return this.postsService.unhidePostFromFeed(currentUser, id);
   }
 
+  @Post(':id/bookmark')
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Cập nhật trạng thái lưu bài viết thành công')
+  async toggleBookmark(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.postsService.toggleBookmark(currentUser, id);
+  }
+
   @Post(':id/appeals')
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage('Gửi khiếu nại bài viết thành công')

@@ -10,4 +10,5 @@ export * from './conversations';
 export * from './messages';
 export * from './ai-chat';
 export * from './admin-ai';
+export * from './reports';
 

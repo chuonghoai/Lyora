@@ -639,6 +639,8 @@ export function useBookmarkPostMutation() {
     onSuccess: (updatedPost) => {
       updatePostInCachedPages(queryClient, updatedPost);
       queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+      // Tab "Đã lưu" trong Lịch sử tương tác ở trang cá nhân.
+      queryClient.invalidateQueries({ queryKey: ['users', 'profile-activity'] });
     },
   });
 }

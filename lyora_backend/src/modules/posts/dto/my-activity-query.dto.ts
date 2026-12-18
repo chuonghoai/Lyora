@@ -1,11 +1,11 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
-export type MyActivityType = 'reacted' | 'commented' | 'shared';
+export type MyActivityType = 'reacted' | 'commented' | 'shared' | 'saved';
 
 export class MyActivityQueryDto {
-  @IsIn(['reacted', 'commented', 'shared'], {
-    message: 'Loại hoạt động phải là reacted, commented hoặc shared',
+  @IsIn(['reacted', 'commented', 'shared', 'saved'], {
+    message: 'Loại hoạt động phải là reacted, commented, shared hoặc saved',
   })
   type: MyActivityType;
 

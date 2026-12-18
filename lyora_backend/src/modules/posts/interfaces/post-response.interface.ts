@@ -149,7 +149,7 @@ export interface ActivityPostSummaryResponse {
 
 export interface MyActivityItemResponse {
   id: string;
-  type: 'REACTED' | 'COMMENTED' | 'SHARED';
+  type: 'REACTED' | 'COMMENTED' | 'SHARED' | 'SAVED';
   reactionType?: PostReactionType;
   commentId?: string;
   commentContent?: string;
