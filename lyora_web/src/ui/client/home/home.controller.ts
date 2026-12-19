@@ -12,7 +12,12 @@ import {
   type PostsFeedFilter,
   type PostVisibility,
 } from '@/features/posts';
-import { useAcceptedFriendsQuery } from '@/features/friends';
+import {
+  useAcceptedFriendsQuery,
+  useDismissFriendSuggestionMutation,
+  useFriendSuggestionsQuery,
+  useSendFriendRequestMutation,
+} from '@/features/friends';
 import {
   useUpdateUserProfileMutation,
   useUserProfileQuery,
@@ -53,6 +58,12 @@ export function useHomeController() {
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilterOption>('ALL');
 
   const friendsQuery = useAcceptedFriendsQuery();
+  const friendSuggestionsQuery = useFriendSuggestionsQuery(
+    { mode: 'ALL', limit: 4 },
+    { enabled: Boolean(currentUser) },
+  );
+  const sendFriendRequestMutation = useSendFriendRequestMutation();
+  const dismissFriendSuggestionMutation = useDismissFriendSuggestionMutation();
   const createDirectConversationMutation = useCreateDirectConversationMutation();
   const createPostAppealMutation = useCreatePostAppealMutation();
   const userProfileQuery = useUserProfileQuery({
@@ -264,6 +275,36 @@ export function useHomeController() {
     void friendsQuery.refetch();
   };
 
+  const handleRetryFriendSuggestions = () => {
+    void friendSuggestionsQuery.refetch();
+  };
+
+  const handleSendFriendSuggestionRequest = async (
+    userId: string,
+    fullName: string,
+  ) => {
+    try {
+      await sendFriendRequestMutation.mutateAsync(userId);
+      toast.success(`Đã gửi lời mời kết bạn đến ${fullName}.`);
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể gửi lời mời kết bạn lúc này.',
+      );
+    }
+  };
+
+  const handleDismissFriendSuggestion = async (userId: string) => {
+    try {
+      await dismissFriendSuggestionMutation.mutateAsync(userId);
+    } catch (err) {
+      toast.error(
+        isApiError(err) ? err.message : 'Không thể gỡ gợi ý lúc này.',
+      );
+    }
+  };
+
   const handleOpenAppealModal = (post: Post) => {
     setAppealTargetPost(post);
   };
@@ -305,6 +346,12 @@ export function useHomeController() {
     isUpdatingProfile: updateProfileMutation.isPending,
     isFriendsLoading: friendsQuery.isLoading,
     isFriendsError: friendsQuery.isError,
+    friendSuggestions: friendSuggestionsQuery.data?.items ?? [],
+    isFriendSuggestionsLoading: friendSuggestionsQuery.isLoading,
+    isFriendSuggestionsError: friendSuggestionsQuery.isError,
+    isMutatingFriendSuggestion:
+      sendFriendRequestMutation.isPending ||
+      dismissFriendSuggestionMutation.isPending,
     isCreatingDirectChat: createDirectConversationMutation.isPending,
     appealTargetPost,
     isSubmittingAppeal: createPostAppealMutation.isPending,
@@ -324,6 +371,9 @@ export function useHomeController() {
     handleFriendSearchChange,
     handleClearFriendSearch,
     handleRetryFriends,
+    handleRetryFriendSuggestions,
+    handleSendFriendSuggestionRequest,
+    handleDismissFriendSuggestion,
     handleOpenFriendsPage,
     handleOpenUserProfile,
     handleOpenChatWithFriend,

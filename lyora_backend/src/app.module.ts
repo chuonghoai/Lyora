@@ -15,6 +15,7 @@ import aiConfig from './config/ai.config';
 import cloudinaryConfig from './config/cloudinary.config';
 import databaseConfig from './config/database.config';
 import feedConfig from './config/feed.config';
+import friendSuggestionsConfig from './config/friend-suggestions.config';
 import jwtConfig from './config/jwt.config';
 import mailConfig from './config/mail.config';
 import redisConfig from './config/redis.config';
@@ -56,6 +57,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
         mailConfig,
         cloudinaryConfig,
         feedConfig,
+        friendSuggestionsConfig,
       ],
     }),
     ScheduleModule.forRoot(),

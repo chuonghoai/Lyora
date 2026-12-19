@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -17,12 +18,16 @@ import { FriendResponseDto } from './dto/friend-response.dto';
 import {
   FriendDiscoveryResponseDto,
   FriendRelationshipStatus,
+  FriendSuggestionsPageDto,
 } from './dto/friend-discovery-response.dto';
 import { FriendSearchQueryDto } from './dto/friend-search-query.dto';
+import { FriendSuggestionsQueryDto } from './dto/friend-suggestions-query.dto';
 import { MentionSuggestionsQueryDto } from './dto/mention-suggestions-query.dto';
+import { UpdateNearbyLocationDto } from './dto/update-nearby-location.dto';
 import { Friendship } from './entities/friendship.entity';
 import { FriendshipStatus } from './enums/friendship-status.enum';
 import { foldVietnameseSlug } from '../hashtags/utils/social-text.util';
+import { FriendSuggestionRankingService } from './services/friend-suggestion-ranking.service';
 
 @Injectable()
 export class FriendsService {
@@ -35,6 +40,8 @@ export class FriendsService {
     private readonly userRepository: Repository<User>,
     private readonly notificationsService: NotificationsService,
     private readonly realtimeGateway: RealtimeGateway,
+    @Optional()
+    private readonly rankingService?: FriendSuggestionRankingService,
   ) {}
 
   /**
@@ -338,6 +345,98 @@ export class FriendsService {
   }
 
   /**
+   * Gợi ý bạn bè đa tín hiệu (xung quanh, bạn chung Adamic-Adar, điểm chung hồ sơ/sở thích/nhóm chat)
+   * kèm phân trang và cache snapshot Redis.
+   */
+  async getSuggestionsPage(
+    currentUserId: string,
+    query: FriendSuggestionsQueryDto = {},
+  ): Promise<FriendSuggestionsPageDto> {
+    if (this.rankingService) {
+      return this.rankingService.getSuggestions(currentUserId, query);
+    }
+    const fallbackItems = await this.getSuggestions(currentUserId);
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(24, Math.max(1, query.limit ?? 12));
+    const start = (page - 1) * limit;
+    const sliced = fallbackItems.slice(start, start + limit).map((item) => ({
+      ...item,
+      education: null,
+      hometown: null,
+      isOnline: false,
+      distanceKm: null,
+      matchScore: item.mutualFriendsCount,
+      reasons:
+        item.mutualFriendsCount > 0
+          ? [
+              {
+                type: 'MUTUAL_FRIENDS' as const,
+                label: `${item.mutualFriendsCount} bạn chung`,
+              },
+            ]
+          : [],
+      sharedTopics: [],
+      mutualFriendPreviews: [],
+    }));
+    return {
+      items: sliced,
+      meta: new PaginationMetaDto(page, limit, fallbackItems.length),
+      viewerContext: {
+        hasNearbyLocation: false,
+        isNearbyDiscoverable: false,
+        locationLabel: null,
+        geoCitySlug: null,
+        radiusKm: query.radiusKm ?? 25,
+        geoUpdatedAt: null,
+      },
+    };
+  }
+
+  async updateNearbyLocation(
+    currentUserId: string,
+    dto: UpdateNearbyLocationDto,
+  ): Promise<{ isNearbyDiscoverable: boolean; updatedAt: string }> {
+    if (!this.rankingService) {
+      throw new BadRequestException(
+        'Dịch vụ định vị gợi ý bạn bè hiện chưa sẵn sàng',
+      );
+    }
+    return this.rankingService.updateNearbyLocation(currentUserId, dto);
+  }
+
+  async clearNearbyLocation(
+    currentUserId: string,
+  ): Promise<{ isNearbyDiscoverable: boolean }> {
+    if (!this.rankingService) {
+      return { isNearbyDiscoverable: false };
+    }
+    return this.rankingService.clearNearbyLocation(currentUserId);
+  }
+
+  async dismissSuggestion(
+    currentUserId: string,
+    targetUserId: string,
+  ): Promise<{ dismissed: boolean }> {
+    if (!this.rankingService) {
+      return { dismissed: true };
+    }
+    return this.rankingService.dismissSuggestion(currentUserId, targetUserId);
+  }
+
+  async restoreDismissedSuggestion(
+    currentUserId: string,
+    targetUserId: string,
+  ): Promise<{ restored: boolean }> {
+    if (!this.rankingService) {
+      return { restored: true };
+    }
+    return this.rankingService.restoreDismissedSuggestion(
+      currentUserId,
+      targetUserId,
+    );
+  }
+
+  /**
    * Đề xuất thành viên chưa có quan hệ với người dùng hiện tại.
    * Ưu tiên người có nhiều bạn chung, sau đó là các thành viên Lyora khác.
    */
@@ -477,6 +576,10 @@ export class FriendsService {
         currentUserId,
       );
     });
+    await this.rankingService?.invalidateCacheForUsers([
+      currentUserId,
+      targetUserId,
+    ]);
     this.emitFriendshipUpdate(
       currentUserId,
       targetUserId,
@@ -509,6 +612,10 @@ export class FriendsService {
         currentUserId,
       );
     });
+    await this.rankingService?.invalidateCacheForUsers([
+      currentUserId,
+      requesterId,
+    ]);
     this.emitFriendshipUpdate(currentUserId, requesterId, 'FRIEND', 'FRIEND');
   }
 
@@ -521,6 +628,10 @@ export class FriendsService {
       throw new NotFoundException('Không tìm thấy lời mời kết bạn đang chờ');
     }
     await this.friendshipRepository.remove(request);
+    await this.rankingService?.invalidateCacheForUsers([
+      currentUserId,
+      targetUserId,
+    ]);
     this.emitFriendshipUpdate(currentUserId, targetUserId, 'NONE', 'NONE');
   }
 
@@ -533,6 +644,10 @@ export class FriendsService {
       throw new NotFoundException('Hai người chưa là bạn bè');
     }
     await this.friendshipRepository.remove(relationship);
+    await this.rankingService?.invalidateCacheForUsers([
+      currentUserId,
+      targetUserId,
+    ]);
     this.emitFriendshipUpdate(currentUserId, targetUserId, 'NONE', 'NONE');
   }
 

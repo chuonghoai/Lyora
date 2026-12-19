@@ -26,6 +26,7 @@ import { PostReactionsModal } from './PostReactionsModal';
 import { PostSharesModal } from './PostSharesModal';
 import { SharePostModal } from './SharePostModal';
 import { AllFriendsModal } from './AllFriendsModal';
+import { HomeFriendSuggestionsCard } from './HomeFriendSuggestionsCard';
 import { MediaLightboxModal } from './MediaLightboxModal';
 import { PostAppealModal } from '../profile/PostAppealModal';
 import {
@@ -563,6 +564,8 @@ export default function HomeView(): React.ReactElement {
             </ul>
           )}
         </div>
+
+        <HomeFriendSuggestionsCard controller={controller} />
 
         {(trendingHashtagsQuery.isLoading ||
           (trendingHashtagsQuery.data?.length ?? 0) > 0) && (

@@ -1,19 +1,24 @@
 import {
+  type InfiniteData,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
-} from "@tanstack/react-query";
-import { localStorageService, useAuthStore } from "@/core";
-import { friendsService } from "../services/friends.service";
-import { friendsKeys } from "./friends.keys";
+} from '@tanstack/react-query';
+import { localStorageService, useAuthStore } from '@/core';
+import { friendsService } from '../services/friends.service';
 import type {
   FriendDiscoveryItem,
   FriendSearchResult,
-} from "../types/friend.types";
+  FriendSuggestionItem,
+  FriendSuggestionsQueryParams,
+  FriendSuggestionsResult,
+  UpdateNearbyLocationPayload,
+} from '../types/friend.types';
+import { friendsKeys } from './friends.keys';
 
-const SENT_FRIEND_REQUESTS_STORAGE_PREFIX = "lyora_sent_friend_requests";
+const SENT_FRIEND_REQUESTS_STORAGE_PREFIX = 'lyora_sent_friend_requests';
 
 interface SentFriendRequestRecord {
   userId: string;
@@ -21,7 +26,7 @@ interface SentFriendRequestRecord {
 }
 
 function sentRequestsStorageKey(currentUserId?: string): string {
-  return `${SENT_FRIEND_REQUESTS_STORAGE_PREFIX}:${currentUserId ?? "anonymous"}`;
+  return `${SENT_FRIEND_REQUESTS_STORAGE_PREFIX}:${currentUserId ?? 'anonymous'}`;
 }
 
 export function getSentFriendRequests(
@@ -51,7 +56,7 @@ function invalidateFriendData(queryClient: QueryClient) {
     queryKey: friendsKeys.receivedRequests(),
   });
   void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
-  void queryClient.invalidateQueries({ queryKey: ["users", "profile-page"] });
+  void queryClient.invalidateQueries({ queryKey: ['users', 'profile-page'] });
   void queryClient.invalidateQueries({
     queryKey: ['users', 'friends-directory'],
   });
@@ -60,7 +65,7 @@ function invalidateFriendData(queryClient: QueryClient) {
 export function updateFriendSearchStatus(
   queryClient: QueryClient,
   userId: string,
-  friendshipStatus: FriendDiscoveryItem["friendshipStatus"],
+  friendshipStatus: FriendDiscoveryItem['friendshipStatus'],
 ): void {
   queryClient.setQueriesData<FriendSearchResult>(
     { queryKey: friendsKeys.searches() },
@@ -76,17 +81,54 @@ export function updateFriendSearchStatus(
   );
 }
 
+function patchSuggestionCache(
+  queryClient: QueryClient,
+  updater: (items: FriendSuggestionItem[]) => FriendSuggestionItem[],
+): void {
+  queryClient.setQueriesData<
+    FriendSuggestionsResult | InfiniteData<FriendSuggestionsResult> | FriendDiscoveryItem[]
+  >({ queryKey: friendsKeys.suggestions() }, (current) => {
+    if (!current) return current;
+    if (Array.isArray(current)) {
+      return updater(current as FriendSuggestionItem[]);
+    }
+    if ('pages' in current && Array.isArray(current.pages)) {
+      return {
+        ...current,
+        pages: current.pages.map((page) => ({
+          ...page,
+          items: updater(page.items),
+        })),
+      };
+    }
+    if ('items' in current && Array.isArray(current.items)) {
+      return {
+        ...current,
+        items: updater(current.items),
+      };
+    }
+    return current;
+  });
+}
+
 export function updateFriendSuggestionStatus(
   queryClient: QueryClient,
   userId: string,
-  friendshipStatus: FriendDiscoveryItem["friendshipStatus"],
+  friendshipStatus: FriendDiscoveryItem['friendshipStatus'],
 ): void {
-  queryClient.setQueryData<FriendDiscoveryItem[]>(
-    friendsKeys.suggestions(),
-    (current) =>
-      current?.map((item) =>
-        item.id === userId ? { ...item, friendshipStatus } : item,
-      ),
+  patchSuggestionCache(queryClient, (items) =>
+    items.map((item) =>
+      item.id === userId ? { ...item, friendshipStatus } : item,
+    ),
+  );
+}
+
+export function removeFriendSuggestionFromCache(
+  queryClient: QueryClient,
+  userId: string,
+): void {
+  patchSuggestionCache(queryClient, (items) =>
+    items.filter((item) => item.id !== userId),
   );
 }
 
@@ -106,12 +148,12 @@ export function useAcceptedFriendsQuery(options?: { enabled?: boolean }) {
     queryFn: () => friendsService.getAcceptedFriends(),
     enabled: options?.enabled ?? true,
     staleTime: 30_000,
-    refetchOnMount: "always",
+    refetchOnMount: 'always',
   });
 }
 
 export function useInfiniteAcceptedFriendsQuery(
-  search = "",
+  search = '',
   options?: { enabled?: boolean; limit?: number },
 ) {
   const normalizedSearch = search.trim();
@@ -132,11 +174,94 @@ export function useInfiniteAcceptedFriendsQuery(
   });
 }
 
-export function useFriendSuggestionsQuery() {
+export function useFriendSuggestionsQuery(
+  params: FriendSuggestionsQueryParams = {},
+  options?: { enabled?: boolean },
+) {
+  const normalized: FriendSuggestionsQueryParams = {
+    mode: params.mode ?? 'ALL',
+    radiusKm: params.radiusKm ?? 25,
+    page: params.page ?? 1,
+    limit: params.limit ?? 12,
+  };
   return useQuery({
-    queryKey: friendsKeys.suggestions(),
-    queryFn: () => friendsService.getSuggestions(),
-    staleTime: 30_000,
+    queryKey: friendsKeys.suggestionsList(normalized),
+    queryFn: () => friendsService.getSuggestions(normalized),
+    enabled: options?.enabled ?? true,
+    staleTime: 60_000,
+  });
+}
+
+export function useInfiniteFriendSuggestionsQuery(
+  params: Omit<FriendSuggestionsQueryParams, 'page'> = {},
+  options?: { enabled?: boolean },
+) {
+  const mode = params.mode ?? 'ALL';
+  const radiusKm = params.radiusKm ?? 25;
+  const limit = params.limit ?? 12;
+
+  return useInfiniteQuery({
+    queryKey: friendsKeys.suggestionsList({ mode, radiusKm, limit }),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      friendsService.getSuggestions({
+        mode,
+        radiusKm,
+        page: pageParam,
+        limit,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.meta?.hasNextPage ? (lastPage.meta.page ?? 1) + 1 : undefined,
+    enabled: options?.enabled ?? true,
+    staleTime: 60_000,
+  });
+}
+
+export function useDismissFriendSuggestionMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => friendsService.dismissSuggestion(userId),
+    onMutate: (userId) => {
+      removeFriendSuggestionFromCache(queryClient, userId);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
+  });
+}
+
+export function useRestoreFriendSuggestionMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) =>
+      friendsService.restoreDismissedSuggestion(userId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
+  });
+}
+
+export function useUpdateNearbyLocationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdateNearbyLocationPayload) =>
+      friendsService.updateNearbyLocation(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
+  });
+}
+
+export function useClearNearbyLocationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => friendsService.clearNearbyLocation(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
   });
 }
 
@@ -153,15 +278,17 @@ export function useSendFriendRequestMutation() {
   return useMutation({
     mutationFn: (userId: string) => friendsService.sendRequest(userId),
     onMutate: (userId) => {
-      updateFriendSuggestionStatus(queryClient, userId, "REQUEST_SENT");
-      updateFriendSearchStatus(queryClient, userId, "REQUEST_SENT");
+      updateFriendSuggestionStatus(queryClient, userId, 'REQUEST_SENT');
+      updateFriendSearchStatus(queryClient, userId, 'REQUEST_SENT');
     },
     onSuccess: (_, userId) => {
       rememberSentFriendRequest(userId);
       invalidateFriendData(queryClient);
     },
-    onError: () =>
-      void queryClient.invalidateQueries({ queryKey: friendsKeys.searches() }),
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.searches() });
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
   });
 }
 
@@ -170,12 +297,14 @@ export function useAcceptFriendRequestMutation() {
   return useMutation({
     mutationFn: (userId: string) => friendsService.acceptRequest(userId),
     onMutate: (userId) => {
-      updateFriendSuggestionStatus(queryClient, userId, "FRIEND");
-      updateFriendSearchStatus(queryClient, userId, "FRIEND");
+      updateFriendSuggestionStatus(queryClient, userId, 'FRIEND');
+      updateFriendSearchStatus(queryClient, userId, 'FRIEND');
     },
     onSuccess: () => invalidateFriendData(queryClient),
-    onError: () =>
-      void queryClient.invalidateQueries({ queryKey: friendsKeys.searches() }),
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.searches() });
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
   });
 }
 
@@ -184,12 +313,14 @@ export function useRemoveFriendRequestMutation() {
   return useMutation({
     mutationFn: (userId: string) => friendsService.removeRequest(userId),
     onMutate: (userId) => {
-      updateFriendSuggestionStatus(queryClient, userId, "NONE");
-      updateFriendSearchStatus(queryClient, userId, "NONE");
+      updateFriendSuggestionStatus(queryClient, userId, 'NONE');
+      updateFriendSearchStatus(queryClient, userId, 'NONE');
     },
     onSuccess: () => invalidateFriendData(queryClient),
-    onError: () =>
-      void queryClient.invalidateQueries({ queryKey: friendsKeys.searches() }),
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.searches() });
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
   });
 }
 
@@ -198,11 +329,13 @@ export function useUnfriendMutation() {
   return useMutation({
     mutationFn: (userId: string) => friendsService.unfriend(userId),
     onMutate: (userId) => {
-      updateFriendSuggestionStatus(queryClient, userId, "NONE");
-      updateFriendSearchStatus(queryClient, userId, "NONE");
+      updateFriendSuggestionStatus(queryClient, userId, 'NONE');
+      updateFriendSearchStatus(queryClient, userId, 'NONE');
     },
     onSuccess: () => invalidateFriendData(queryClient),
-    onError: () =>
-      void queryClient.invalidateQueries({ queryKey: friendsKeys.searches() }),
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.searches() });
+      void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
+    },
   });
 }

@@ -10,11 +10,20 @@ import * as bcrypt from 'bcrypt';
 import { isUUID } from 'class-validator';
 import { Brackets, In, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
+import {
+  REDIS_KEYS,
+  REDIS_TTL,
+} from '../../common/constants/redis-keys.constant';
 import { UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { RedisService } from '../../redis/redis.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
+import {
+  computeProfileInterestHash,
+  hasTaggableProfileContent,
+  resolveCitySlug,
+} from '../friends/utils/vn-location.util';
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -36,7 +45,7 @@ import {
   PublicProfileResponseDto,
 } from './dto/public-profile-response.dto';
 import { UserStatisticsDto } from './dto/user-statistics.dto';
-import { User } from './entities/user.entity';
+import { User, UserProfileInterestStatus } from './entities/user.entity';
 
 const BCRYPT_SALT_ROUNDS = 10;
 const FRIENDS_PREVIEW_LIMIT = 6;
@@ -181,7 +190,50 @@ export class UsersService {
       user.coverViolationEvidenceUrl = null;
     }
 
+    const profileSignalChanged =
+      payload.location !== undefined ||
+      payload.hometown !== undefined ||
+      payload.workplace !== undefined ||
+      payload.education !== undefined ||
+      payload.bio !== undefined;
+
+    if (payload.location !== undefined) {
+      user.geoCitySlug = resolveCitySlug(user.location);
+    }
+
+    if (
+      payload.bio !== undefined ||
+      payload.workplace !== undefined ||
+      payload.education !== undefined
+    ) {
+      const nextHash = computeProfileInterestHash({
+        bio: user.bio,
+        workplace: user.workplace,
+        education: user.education,
+      });
+      if (nextHash !== user.profileInterestHash) {
+        user.profileInterestHash = nextHash;
+        user.profileInterestAttempts = 0;
+        if (hasTaggableProfileContent(user)) {
+          user.profileInterestStatus = UserProfileInterestStatus.PENDING;
+        } else {
+          user.profileInterestStatus = UserProfileInterestStatus.SKIPPED;
+          user.profileInterestTopics = [];
+          user.profileOrgTags = [];
+        }
+      }
+    }
+
     await this.userRepository.save(user);
+
+    if (profileSignalChanged && typeof this.redisService?.set === 'function') {
+      await this.redisService.set(
+        REDIS_KEYS.friendSuggestionsInvalidatedAt(userId),
+        String(Date.now()),
+        REDIS_TTL.FRIEND_SUGGESTIONS_INVALIDATION_SECONDS,
+      );
+    }
+
     return this.findById(userId);
   }
 

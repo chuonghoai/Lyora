@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -7,8 +8,10 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -18,9 +21,14 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
 import { AcceptedFriendsQueryDto } from './dto/accepted-friends-query.dto';
 import { FriendResponseDto } from './dto/friend-response.dto';
-import { FriendDiscoveryResponseDto } from './dto/friend-discovery-response.dto';
+import {
+  FriendDiscoveryResponseDto,
+  FriendSuggestionsPageDto,
+} from './dto/friend-discovery-response.dto';
 import { FriendSearchQueryDto } from './dto/friend-search-query.dto';
+import { FriendSuggestionsQueryDto } from './dto/friend-suggestions-query.dto';
 import { MentionSuggestionsQueryDto } from './dto/mention-suggestions-query.dto';
+import { UpdateNearbyLocationDto } from './dto/update-nearby-location.dto';
 import { FriendsService } from './friends.service';
 
 @Controller('friends')
@@ -59,8 +67,53 @@ export class FriendsController {
   @ResponseMessage('Lấy gợi ý kết bạn thành công')
   async getSuggestions(
     @CurrentUser() currentUser: AuthenticatedUser,
-  ): Promise<FriendDiscoveryResponseDto[]> {
-    return this.friendsService.getSuggestions(currentUser.id);
+    @Query() query: FriendSuggestionsQueryDto,
+  ): Promise<FriendSuggestionsPageDto> {
+    return this.friendsService.getSuggestionsPage(currentUser.id, query);
+  }
+
+  @Put('suggestions/location')
+  @Roles(UserRole.CLIENT)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ResponseMessage('Đã cập nhật vị trí gần đúng cho gợi ý bạn bè')
+  async updateNearbyLocation(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: UpdateNearbyLocationDto,
+  ): Promise<{ isNearbyDiscoverable: boolean; updatedAt: string }> {
+    return this.friendsService.updateNearbyLocation(currentUser.id, dto);
+  }
+
+  @Delete('suggestions/location')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Đã tắt chia sẻ vị trí gợi ý bạn bè')
+  async clearNearbyLocation(
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<{ isNearbyDiscoverable: boolean }> {
+    return this.friendsService.clearNearbyLocation(currentUser.id);
+  }
+
+  @Post('suggestions/:userId/dismiss')
+  @Roles(UserRole.CLIENT)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã gỡ người dùng khỏi danh sách gợi ý')
+  async dismissSuggestion(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('userId', VietnameseParseUUIDPipe) userId: string,
+  ): Promise<{ dismissed: boolean }> {
+    return this.friendsService.dismissSuggestion(currentUser.id, userId);
+  }
+
+  @Delete('suggestions/:userId/dismiss')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Đã hoàn tác gỡ gợi ý bạn bè')
+  async restoreDismissedSuggestion(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('userId', VietnameseParseUUIDPipe) userId: string,
+  ): Promise<{ restored: boolean }> {
+    return this.friendsService.restoreDismissedSuggestion(
+      currentUser.id,
+      userId,
+    );
   }
 
   @Get('search')
