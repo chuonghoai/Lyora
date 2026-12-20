@@ -28,6 +28,7 @@ import { PostReactionsModal } from './PostReactionsModal';
 import { PostSharesModal } from './PostSharesModal';
 import { SharePostModal } from './SharePostModal';
 import { AllFriendsModal } from './AllFriendsModal';
+import { HomeFriendSuggestionsCard } from './HomeFriendSuggestionsCard';
 import { MediaLightboxModal } from './MediaLightboxModal';
 import { PostAppealModal } from '../profile/PostAppealModal';
 import {
@@ -690,6 +691,7 @@ export default function HomeView(): React.ReactElement {
         )}
 
         {controller.isAuthenticated && (
+          <>
         <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -785,6 +787,9 @@ export default function HomeView(): React.ReactElement {
             </ul>
           )}
         </div>
+
+        <HomeFriendSuggestionsCard controller={controller} />
+          </>
         )}
 
         <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-1.5">

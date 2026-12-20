@@ -19,6 +19,14 @@ export const REDIS_KEYS = {
   postAiBlockToken: (token: string): string => `post:ai:block:${token}`,
   aiRuntimeSettings: (): string => 'ai:settings:global',
   trendingHashtags: (limit: number): string => `hashtags:trending:${limit}`,
+  friendSuggestionsSnapshot: (
+    userId: string,
+    mode: string,
+    radiusKm: number,
+  ): string => `friends:suggestions:${mode}:${radiusKm}:${userId}`,
+  friendSuggestionsInvalidatedAt: (userId: string): string =>
+    `friends:suggestions:inv:${userId}`,
+  friendProfileTaggingLock: (): string => 'lock:friend-profile-tagging',
 } as const;
 
 export const REDIS_TTL = {
@@ -35,4 +43,7 @@ export const REDIS_TTL = {
   POST_AI_BLOCK_TOKEN_SECONDS: 30 * 60,
   AI_RUNTIME_SETTINGS_SECONDS: 60,
   TRENDING_HASHTAGS_SECONDS: 180,
+  FRIEND_SUGGESTIONS_SNAPSHOT_SECONDS: 10 * 60,
+  FRIEND_SUGGESTIONS_INVALIDATION_SECONDS: 15 * 60,
+  FRIEND_PROFILE_TAGGING_LOCK_SECONDS: 110,
 } as const;

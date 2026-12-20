@@ -13,6 +13,8 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "seed:create": "ts-node -r tsconfig-paths/register seed/createSeedDB.ts",
+    "seed:mock-suggestions": "ts-node -r tsconfig-paths/register seed/friendSuggestionsMock.seed.ts",
+    "seed:mock-suggestions:clean": "ts-node -r tsconfig-paths/register seed/friendSuggestionsMock.seed.ts --clean",
     "seed:reset": "ts-node -r tsconfig-paths/register script/deleteAllData.ts",
     "typeorm": "typeorm-ts-node-commonjs -d src/database/data-source.ts",
     "migration:run": "npm run typeorm -- migration:run",

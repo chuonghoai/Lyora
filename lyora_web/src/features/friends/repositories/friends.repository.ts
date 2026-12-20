@@ -1,8 +1,17 @@
-import { apiClient, CORE_CONSTANTS, type ApiResponse, webSocketService } from '@/core';
+import {
+  apiClient,
+  CORE_CONSTANTS,
+  type ApiResponse,
+  webSocketService,
+} from '@/core';
 import type {
   FriendDiscoveryItem,
   FriendSearchResult,
+  FriendSuggestionsQueryParams,
+  FriendSuggestionsResult,
   PaginatedFriendsResult,
+  UpdateNearbyLocationPayload,
+  UpdateNearbyLocationResult,
 } from '../types/friend.types';
 
 export interface IFriendsRepository {
@@ -13,7 +22,17 @@ export interface IFriendsRepository {
     search?: string;
     excludeBlocked?: boolean;
   }): Promise<ApiResponse<PaginatedFriendsResult>>;
-  getSuggestions(): Promise<ApiResponse<FriendDiscoveryItem[]>>;
+  getSuggestions(
+    params?: FriendSuggestionsQueryParams,
+  ): Promise<ApiResponse<FriendSuggestionsResult | FriendDiscoveryItem[]>>;
+  updateNearbyLocation(
+    payload: UpdateNearbyLocationPayload,
+  ): Promise<ApiResponse<UpdateNearbyLocationResult>>;
+  clearNearbyLocation(): Promise<ApiResponse<UpdateNearbyLocationResult>>;
+  dismissSuggestion(userId: string): Promise<ApiResponse<{ dismissed: boolean }>>;
+  restoreDismissedSuggestion(
+    userId: string,
+  ): Promise<ApiResponse<{ restored: boolean }>>;
   search(query: string): Promise<ApiResponse<FriendSearchResult>>;
   getReceivedRequests(): Promise<ApiResponse<FriendDiscoveryItem[]>>;
   sendRequest(userId: string): Promise<ApiResponse<void>>;
@@ -24,9 +43,10 @@ export interface IFriendsRepository {
 
 export class FriendsRepository implements IFriendsRepository {
   async getAcceptedFriends(): Promise<ApiResponse<FriendDiscoveryItem[]>> {
-    return apiClient.get<ApiResponse<FriendDiscoveryItem[]>, ApiResponse<FriendDiscoveryItem[]>>(
-      CORE_CONSTANTS.API_ENDPOINTS.FRIENDS,
-    );
+    return apiClient.get<
+      ApiResponse<FriendDiscoveryItem[]>,
+      ApiResponse<FriendDiscoveryItem[]>
+    >(CORE_CONSTANTS.API_ENDPOINTS.FRIENDS);
   }
 
   async getAcceptedFriendsPaginated(
@@ -50,23 +70,75 @@ export class FriendsRepository implements IFriendsRepository {
     });
   }
 
-  async getSuggestions(): Promise<ApiResponse<FriendDiscoveryItem[]>> {
-    return apiClient.get<ApiResponse<FriendDiscoveryItem[]>, ApiResponse<FriendDiscoveryItem[]>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/suggestions`,
+  async getSuggestions(
+    params: FriendSuggestionsQueryParams = {},
+  ): Promise<ApiResponse<FriendSuggestionsResult | FriendDiscoveryItem[]>> {
+    return apiClient.get<
+      ApiResponse<FriendSuggestionsResult | FriendDiscoveryItem[]>,
+      ApiResponse<FriendSuggestionsResult | FriendDiscoveryItem[]>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/suggestions`, {
+      params: {
+        ...(params.mode ? { mode: params.mode } : {}),
+        ...(params.radiusKm ? { radiusKm: params.radiusKm } : {}),
+        ...(params.page ? { page: params.page } : {}),
+        ...(params.limit ? { limit: params.limit } : {}),
+        ...(params.refresh ? { refresh: 'true' } : {}),
+      },
+    });
+  }
+
+  async updateNearbyLocation(
+    payload: UpdateNearbyLocationPayload,
+  ): Promise<ApiResponse<UpdateNearbyLocationResult>> {
+    return apiClient.put<
+      ApiResponse<UpdateNearbyLocationResult>,
+      ApiResponse<UpdateNearbyLocationResult>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/suggestions/location`, payload);
+  }
+
+  async clearNearbyLocation(): Promise<ApiResponse<UpdateNearbyLocationResult>> {
+    return apiClient.delete<
+      ApiResponse<UpdateNearbyLocationResult>,
+      ApiResponse<UpdateNearbyLocationResult>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/suggestions/location`);
+  }
+
+  async dismissSuggestion(
+    userId: string,
+  ): Promise<ApiResponse<{ dismissed: boolean }>> {
+    return apiClient.post<
+      ApiResponse<{ dismissed: boolean }>,
+      ApiResponse<{ dismissed: boolean }>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/suggestions/${encodeURIComponent(userId)}/dismiss`,
+    );
+  }
+
+  async restoreDismissedSuggestion(
+    userId: string,
+  ): Promise<ApiResponse<{ restored: boolean }>> {
+    return apiClient.delete<
+      ApiResponse<{ restored: boolean }>,
+      ApiResponse<{ restored: boolean }>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/suggestions/${encodeURIComponent(userId)}/dismiss`,
     );
   }
 
   async search(query: string): Promise<ApiResponse<FriendSearchResult>> {
-    return apiClient.get<ApiResponse<FriendSearchResult>, ApiResponse<FriendSearchResult>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/search`,
-      { params: { q: query.trim(), page: 1, limit: 12 } },
-    );
+    return apiClient.get<
+      ApiResponse<FriendSearchResult>,
+      ApiResponse<FriendSearchResult>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/search`, {
+      params: { q: query.trim(), page: 1, limit: 12 },
+    });
   }
 
   async getReceivedRequests(): Promise<ApiResponse<FriendDiscoveryItem[]>> {
-    return apiClient.get<ApiResponse<FriendDiscoveryItem[]>, ApiResponse<FriendDiscoveryItem[]>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/requests/received`,
-    );
+    return apiClient.get<
+      ApiResponse<FriendDiscoveryItem[]>,
+      ApiResponse<FriendDiscoveryItem[]>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/requests/received`);
   }
 
   async sendRequest(userId: string): Promise<ApiResponse<void>> {

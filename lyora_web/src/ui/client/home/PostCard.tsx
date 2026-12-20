@@ -31,6 +31,7 @@ import {
 } from '@/features/posts';
 import type { PostFeedController } from './post-feed.controller';
 import { CommentReactionControl } from './CommentReactionControl';
+import { CommentVideoPreview } from './CommentVideoPreview';
 import { SharedPostEmbedCard } from './SharedPostEmbedCard';
 import {
   BanIcon,
@@ -914,12 +915,9 @@ const PostCommentItemRow: React.FC<{
                 />
               </button>
             ) : (
-              <video
-                src={comment.media.url}
-                controls
-                playsInline
-                preload="metadata"
-                className="max-h-52 w-auto max-w-full rounded-xl border border-border bg-foreground/5"
+              <CommentVideoPreview
+                media={comment.media}
+                onOpen={() => controller.handleOpenLightbox([comment.media!], 0)}
               />
             )}
           </div>

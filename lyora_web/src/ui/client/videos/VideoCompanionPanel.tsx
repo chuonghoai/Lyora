@@ -25,6 +25,7 @@ import {
   PostVisibilityBadge,
 } from '../home/PostCard';
 import { CommentReactionControl } from '../home/CommentReactionControl';
+import { CommentVideoPreview } from '../home/CommentVideoPreview';
 import {
   AvatarViolationButton,
   PostViolationBadge,
@@ -97,12 +98,10 @@ const VideoCommentRow: React.FC<{
                 />
               </button>
             ) : (
-              <video
-                src={comment.media.url}
-                controls
-                playsInline
-                preload="metadata"
-                className="max-h-40 w-auto max-w-full rounded-lg border border-border bg-foreground/5"
+              <CommentVideoPreview
+                media={comment.media}
+                variant="compact"
+                onOpen={() => controller.handleOpenLightbox([comment.media!], 0)}
               />
             )}
           </div>
