@@ -69,6 +69,7 @@ export class FriendsController {
 
   @Get('suggestions')
   @Roles(UserRole.CLIENT)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ResponseMessage('Lấy gợi ý kết bạn thành công')
   async getSuggestions(
     @CurrentUser() currentUser: AuthenticatedUser,

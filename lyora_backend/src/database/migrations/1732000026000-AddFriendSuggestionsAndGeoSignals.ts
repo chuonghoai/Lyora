@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * - Bổ sung tọa độ gần đúng opt-in (~1 km), mã tỉnh/thành chuẩn hóa và cột sở thích hồ sơ AI trên bảng users.
  * - Tạo bảng friend_suggestion_feedback lưu trạng thái gỡ gợi ý (30 ngày).
  */
-export class AddFriendSuggestionsAndGeoSignals1732000021000 implements MigrationInterface {
-  name = 'AddFriendSuggestionsAndGeoSignals1732000021000';
+export class AddFriendSuggestionsAndGeoSignals1732000026000 implements MigrationInterface {
+  name = 'AddFriendSuggestionsAndGeoSignals1732000026000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

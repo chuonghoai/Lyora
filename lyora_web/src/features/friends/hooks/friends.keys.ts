@@ -9,6 +9,20 @@ export const friendsKeys = {
   suggestionsList: (params: FriendSuggestionsQueryParams = {}) =>
     [
       ...friendsKeys.suggestions(),
+      'list',
+      {
+        mode: params.mode ?? 'ALL',
+        radiusKm: params.radiusKm ?? 25,
+        page: params.page ?? 1,
+        limit: params.limit ?? 12,
+      },
+    ] as const,
+  suggestionsInfinite: (
+    params: Omit<FriendSuggestionsQueryParams, 'page'> = {},
+  ) =>
+    [
+      ...friendsKeys.suggestions(),
+      'infinite',
       {
         mode: params.mode ?? 'ALL',
         radiusKm: params.radiusKm ?? 25,

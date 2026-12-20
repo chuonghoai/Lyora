@@ -104,6 +104,19 @@ export const HomeFriendSuggestionsCard: React.FC<
                       <ClockIcon className="h-3 w-3" />
                       Đã gửi
                     </span>
+                  ) : person.friendshipStatus === 'REQUEST_RECEIVED' ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={controller.handleOpenFriendsPage}
+                      className="h-7 px-2 py-1 text-[11px]"
+                    >
+                      Xem lời mời
+                    </Button>
+                  ) : person.friendshipStatus === 'FRIEND' ? (
+                    <span className="inline-flex h-7 items-center rounded-lg border border-border bg-card px-2 text-[11px] font-medium text-muted">
+                      Bạn bè
+                    </span>
                   ) : (
                     <>
                       <Button

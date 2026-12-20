@@ -23,8 +23,9 @@ export class FriendSuggestionsQueryDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'Bán kính phải là số nguyên (km)' })
-  @Min(5, { message: 'Bán kính tối thiểu là 5 km' })
-  @Max(100, { message: 'Bán kính tối đa là 100 km' })
+  @IsIn([5, 10, 15, 25, 50, 100], {
+    message: 'Bán kính hỗ trợ: 5, 10, 15, 25, 50 hoặc 100 km',
+  })
   radiusKm?: number = 25;
 
   @IsOptional()

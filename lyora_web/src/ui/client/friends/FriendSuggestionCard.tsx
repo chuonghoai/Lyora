@@ -9,7 +9,6 @@ import {
   BriefcaseIcon,
   ChatBubbleOutlineIcon,
   ClockIcon,
-  CloseIcon,
   HomePinIcon,
   MapPinIcon,
   SparklesIcon,
@@ -123,19 +122,6 @@ export const FriendSuggestionCard: React.FC<FriendSuggestionCardProps> = ({
               </span>
             </span>
           </button>
-
-          {suggestion.friendshipStatus === 'NONE' && (
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => onDismiss(suggestion.id, suggestion.fullName)}
-              aria-label={`Gỡ gợi ý ${suggestion.fullName}`}
-              title="Gỡ gợi ý này"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-background hover:text-foreground disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              <CloseIcon className="h-4 w-4" />
-            </button>
-          )}
         </div>
 
         {/* Hàng giữa: Lý do gợi ý minh bạch (tối đa 2 nhãn) */}
@@ -156,7 +142,7 @@ export const FriendSuggestionCard: React.FC<FriendSuggestionCardProps> = ({
               </span>
             ))
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs text-muted">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs text-foreground">
               <UsersIcon className="h-3.5 w-3.5 shrink-0" />
               <span>Thành viên mới có thể bạn biết</span>
             </span>

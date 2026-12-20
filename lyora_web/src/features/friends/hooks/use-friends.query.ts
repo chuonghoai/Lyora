@@ -127,9 +127,50 @@ export function removeFriendSuggestionFromCache(
   queryClient: QueryClient,
   userId: string,
 ): void {
-  patchSuggestionCache(queryClient, (items) =>
-    items.filter((item) => item.id !== userId),
-  );
+  queryClient.setQueriesData<
+    FriendSuggestionsResult | InfiniteData<FriendSuggestionsResult> | FriendDiscoveryItem[]
+  >({ queryKey: friendsKeys.suggestions() }, (current) => {
+    if (!current) return current;
+    if (Array.isArray(current)) {
+      return (current as FriendSuggestionItem[]).filter(
+        (item) => item.id !== userId,
+      );
+    }
+    if ('pages' in current && Array.isArray(current.pages)) {
+      const existed = current.pages.some((page) =>
+        page.items.some((item) => item.id === userId),
+      );
+      if (!existed) return current;
+      return {
+        ...current,
+        pages: current.pages.map((page) => ({
+          ...page,
+          items: page.items.filter((item) => item.id !== userId),
+          meta: page.meta
+            ? {
+                ...page.meta,
+                totalItems: Math.max(0, page.meta.totalItems - 1),
+              }
+            : page.meta,
+        })),
+      };
+    }
+    if ('items' in current && Array.isArray(current.items)) {
+      const nextItems = current.items.filter((item) => item.id !== userId);
+      if (nextItems.length === current.items.length) return current;
+      return {
+        ...current,
+        items: nextItems,
+        meta: current.meta
+          ? {
+              ...current.meta,
+              totalItems: Math.max(0, current.meta.totalItems - 1),
+            }
+          : current.meta,
+      };
+    }
+    return current;
+  });
 }
 
 export function useFriendSearchQuery(query: string) {
@@ -206,7 +247,7 @@ export function useInfiniteFriendSuggestionsQuery(
   const limit = params.limit ?? 12;
 
   return useInfiniteQuery({
-    queryKey: friendsKeys.suggestionsList({ mode, radiusKm, limit }),
+    queryKey: friendsKeys.suggestionsInfinite({ mode, radiusKm, limit }),
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       friendsService.getSuggestions({
@@ -222,11 +263,39 @@ export function useInfiniteFriendSuggestionsQuery(
   });
 }
 
+export function useRefreshFriendSuggestionsMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (params: Omit<FriendSuggestionsQueryParams, 'page' | 'refresh'>) =>
+      friendsService.getSuggestions({
+        mode: params.mode ?? 'ALL',
+        radiusKm: params.radiusKm ?? 25,
+        page: 1,
+        limit: params.limit ?? 12,
+        refresh: true,
+      }),
+    onSuccess: (freshPage, params) => {
+      queryClient.setQueryData<InfiniteData<FriendSuggestionsResult>>(
+        friendsKeys.suggestionsInfinite({
+          mode: params.mode ?? 'ALL',
+          radiusKm: params.radiusKm ?? 25,
+          limit: params.limit ?? 12,
+        }),
+        {
+          pages: [freshPage],
+          pageParams: [1],
+        },
+      );
+    },
+  });
+}
+
 export function useDismissFriendSuggestionMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (userId: string) => friendsService.dismissSuggestion(userId),
-    onMutate: (userId) => {
+    onMutate: async (userId) => {
+      await queryClient.cancelQueries({ queryKey: friendsKeys.suggestions() });
       removeFriendSuggestionFromCache(queryClient, userId);
     },
     onSuccess: () => {
@@ -282,7 +351,11 @@ export function useSendFriendRequestMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (userId: string) => friendsService.sendRequest(userId),
-    onMutate: (userId) => {
+    onMutate: async (userId) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: friendsKeys.suggestions() }),
+        queryClient.cancelQueries({ queryKey: friendsKeys.searches() }),
+      ]);
       updateFriendSuggestionStatus(queryClient, userId, 'REQUEST_SENT');
       updateFriendSearchStatus(queryClient, userId, 'REQUEST_SENT');
     },
@@ -301,7 +374,11 @@ export function useAcceptFriendRequestMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (userId: string) => friendsService.acceptRequest(userId),
-    onMutate: (userId) => {
+    onMutate: async (userId) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: friendsKeys.suggestions() }),
+        queryClient.cancelQueries({ queryKey: friendsKeys.searches() }),
+      ]);
       updateFriendSuggestionStatus(queryClient, userId, 'FRIEND');
       updateFriendSearchStatus(queryClient, userId, 'FRIEND');
     },
@@ -317,7 +394,11 @@ export function useRemoveFriendRequestMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (userId: string) => friendsService.removeRequest(userId),
-    onMutate: (userId) => {
+    onMutate: async (userId) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: friendsKeys.suggestions() }),
+        queryClient.cancelQueries({ queryKey: friendsKeys.searches() }),
+      ]);
       updateFriendSuggestionStatus(queryClient, userId, 'NONE');
       updateFriendSearchStatus(queryClient, userId, 'NONE');
     },
@@ -333,7 +414,11 @@ export function useUnfriendMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (userId: string) => friendsService.unfriend(userId),
-    onMutate: (userId) => {
+    onMutate: async (userId) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: friendsKeys.suggestions() }),
+        queryClient.cancelQueries({ queryKey: friendsKeys.searches() }),
+      ]);
       updateFriendSuggestionStatus(queryClient, userId, 'NONE');
       updateFriendSearchStatus(queryClient, userId, 'NONE');
     },

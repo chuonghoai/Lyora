@@ -1,11 +1,15 @@
+import { NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { RedisService } from '../../../redis/redis.service';
+import type { UserBlocksService } from '../../blocks/blocks.service';
 import { User } from '../../users/entities/user.entity';
 import { FriendSuggestionFeedback } from '../entities/friend-suggestion-feedback.entity';
 import { Friendship } from '../entities/friendship.entity';
+import { FriendshipStatus } from '../enums/friendship-status.enum';
 import {
   computeHaversineDistanceKm,
   computeTextFieldSimilarity,
+  extractOrganizationAnchor,
   formatApproxDistanceLabel,
   resolveCitySlug,
   roundCoordinateForPrivacy,
@@ -287,25 +291,35 @@ describe('FriendSuggestionRankingService mutations & privacy', () => {
   let friendshipRepo: jest.Mocked<Partial<Repository<Friendship>>>;
   let feedbackRepo: jest.Mocked<Partial<Repository<FriendSuggestionFeedback>>>;
   let redisService: jest.Mocked<Pick<RedisService, 'get' | 'set' | 'del'>>;
+  let userBlocksService: jest.Mocked<
+    Pick<UserBlocksService, 'getAllBlockedRelationUserIds'>
+  >;
 
   beforeEach(() => {
     userRepo = {
       findOne: jest.fn(),
       update: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
+      createQueryBuilder: jest.fn(),
     };
     friendshipRepo = {
       createQueryBuilder: jest.fn(),
     };
     feedbackRepo = {
       findOne: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
       create: jest.fn((data) => data as FriendSuggestionFeedback),
       save: jest.fn(),
+      upsert: jest.fn().mockResolvedValue(undefined),
       delete: jest.fn(),
     };
     redisService = {
       get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue(undefined),
       del: jest.fn().mockResolvedValue(undefined),
+    };
+    userBlocksService = {
+      getAllBlockedRelationUserIds: jest.fn().mockResolvedValue([]),
     };
 
     service = new FriendSuggestionRankingService(
@@ -319,6 +333,8 @@ describe('FriendSuggestionRankingService mutations & privacy', () => {
       undefined,
       undefined,
       redisService as unknown as RedisService,
+      undefined,
+      userBlocksService as unknown as UserBlocksService,
     );
   });
 
@@ -360,12 +376,18 @@ describe('FriendSuggestionRankingService mutations & privacy', () => {
     });
   });
 
-  it('dismissSuggestion và restoreDismissedSuggestion cập nhật bảng feedback và xóa cache gợi ý', async () => {
-    (feedbackRepo.findOne as jest.Mock).mockResolvedValue(null);
+  it('dismissSuggestion và restoreDismissedSuggestion cập nhật bảng feedback (upsert) và xóa cache gợi ý', async () => {
+    (userRepo.findOne as jest.Mock).mockResolvedValue({ id: 'user-2' });
 
     const dismissed = await service.dismissSuggestion('user-1', 'user-2');
     expect(dismissed).toEqual({ dismissed: true });
-    expect(feedbackRepo.save).toHaveBeenCalled();
+    expect(feedbackRepo.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        targetUserId: 'user-2',
+      }),
+      ['userId', 'targetUserId'],
+    );
 
     const restored = await service.restoreDismissedSuggestion(
       'user-1',
@@ -376,5 +398,237 @@ describe('FriendSuggestionRankingService mutations & privacy', () => {
       userId: 'user-1',
       targetUserId: 'user-2',
     });
+  });
+
+  it('dismissSuggestion ném NotFoundException nếu targetUserId không tồn tại', async () => {
+    (userRepo.findOne as jest.Mock).mockResolvedValue(null);
+
+    await expect(
+      service.dismissSuggestion('user-1', 'missing-user'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(feedbackRepo.upsert).not.toHaveBeenCalled();
+  });
+
+  it('resolveCitySlug phân biệt đúng Trà Vinh, Vĩnh Long, Vĩnh Phúc với TP Vinh (Nghệ An)', () => {
+    expect(resolveCitySlug('Trà Vinh')).toBe('tra-vinh');
+    expect(resolveCitySlug('Vĩnh Long')).toBe('vinh-long');
+    expect(resolveCitySlug('Vĩnh Phúc')).toBe('vinh-phuc');
+    expect(resolveCitySlug('TP Vinh, Nghệ An')).toBe('nghe-an');
+  });
+
+  it('extractOrganizationAnchor khớp được giới từ tiếng Việt "ở"', () => {
+    expect(extractOrganizationAnchor('Kỹ sư phần mềm ở Lyora')).toBe('lyora');
+    expect(extractOrganizationAnchor('Lập trình viên tại FPT Software')).toBe(
+      'fpt software',
+    );
+  });
+
+  it('getSuggestions loại trừ người dùng bị chặn từ UserBlocksService và bỏ qua hometown-only ở chế độ NEARBY', async () => {
+    const mockViewer = {
+      id: 'viewer-1',
+      location: 'Quận 1, TP.HCM',
+      hometown: 'Đà Lạt, Lâm Đồng',
+      workplace: null,
+      education: null,
+      geoCitySlug: 'ho-chi-minh',
+      geoLat: null,
+      geoLng: null,
+      isNearbyDiscoverable: false,
+      geoUpdatedAt: null,
+      profileInterestTopics: [],
+      profileOrgTags: [],
+    };
+    const hometownOnlyCandidate = {
+      id: 'cand-far',
+      fullName: 'Người Cùng Quê Xa',
+      avatarUrl: null,
+      location: 'Hà Nội',
+      hometown: 'Đà Lạt, Lâm Đồng',
+      workplace: null,
+      education: null,
+      isOnline: true,
+      geoCitySlug: 'ha-noi',
+      geoLat: null,
+      geoLng: null,
+      isNearbyDiscoverable: false,
+      profileInterestTopics: [],
+      profileOrgTags: [],
+    };
+    const sameCityCandidate = {
+      id: 'cand-near',
+      fullName: 'Người Cùng Thành Phố',
+      avatarUrl: null,
+      location: 'Quận 3, TP.HCM',
+      hometown: null,
+      workplace: null,
+      education: null,
+      isOnline: true,
+      geoCitySlug: 'ho-chi-minh',
+      geoLat: null,
+      geoLng: null,
+      isNearbyDiscoverable: false,
+      profileInterestTopics: [],
+      profileOrgTags: [],
+    };
+
+    const capturedNotIn: string[][] = [];
+    const viewerQb = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue(mockViewer),
+    };
+    const makeCandidateQb = (rows: unknown[]) => ({
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest
+        .fn()
+        .mockImplementation(
+          (sql: string, params?: { excludedList?: string[] }) => {
+            if (sql.includes('NOT IN') && params?.excludedList) {
+              capturedNotIn.push(params.excludedList);
+            }
+            return candidateQbCurrent;
+          },
+        ),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue(rows),
+    });
+    let candidateQbCurrent = makeCandidateQb([
+      hometownOnlyCandidate,
+      sameCityCandidate,
+    ]);
+    let qbCall = 0;
+    (userRepo.createQueryBuilder as jest.Mock).mockImplementation(() => {
+      qbCall += 1;
+      if (qbCall === 1) return viewerQb;
+      if (qbCall === 2) {
+        candidateQbCurrent = makeCandidateQb([
+          hometownOnlyCandidate,
+          sameCityCandidate,
+        ]);
+        return candidateQbCurrent;
+      }
+      candidateQbCurrent = makeCandidateQb([]);
+      return candidateQbCurrent;
+    });
+
+    (friendshipRepo.createQueryBuilder as jest.Mock).mockReturnValue({
+      where: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    });
+    userBlocksService.getAllBlockedRelationUserIds.mockResolvedValue([
+      'blocked-user-99',
+    ]);
+
+    const nearby = await service.getSuggestions('viewer-1', {
+      mode: 'NEARBY',
+      radiusKm: 25,
+      page: 1,
+      limit: 12,
+    });
+
+    expect(capturedNotIn.some((list) => list.includes('blocked-user-99'))).toBe(
+      true,
+    );
+    expect(nearby.items.map((item) => item.id)).toEqual(['cand-near']);
+  });
+
+  it('getSuggestions giữ lại bạn chung không bị chặn để truy vấn đồ thị 2-hop và loại bỏ bạn bị chặn', async () => {
+    const mockViewer = {
+      id: 'viewer-1',
+      location: 'TP.HCM',
+      hometown: null,
+      workplace: null,
+      education: null,
+      geoCitySlug: 'ho-chi-minh',
+      geoLat: null,
+      geoLng: null,
+      isNearbyDiscoverable: false,
+      geoUpdatedAt: null,
+      profileInterestTopics: [],
+      profileOrgTags: [],
+    };
+    const capturedFriendIds: string[][] = [];
+    const viewerQb = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue(mockViewer),
+    };
+    const emptyCandidateQb = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    let userQbCall = 0;
+    (userRepo.createQueryBuilder as jest.Mock).mockImplementation(() => {
+      userQbCall += 1;
+      return userQbCall === 1 ? viewerQb : emptyCandidateQb;
+    });
+
+    let friendshipQbCall = 0;
+    (friendshipRepo.createQueryBuilder as jest.Mock).mockImplementation(() => {
+      friendshipQbCall += 1;
+      if (friendshipQbCall === 1) {
+        return {
+          where: jest.fn().mockReturnThis(),
+          getMany: jest.fn().mockResolvedValue([
+            {
+              userId: 'viewer-1',
+              friendId: 'friend-ok',
+              status: FriendshipStatus.ACCEPTED,
+            },
+            {
+              userId: 'viewer-1',
+              friendId: 'friend-blocked',
+              status: FriendshipStatus.ACCEPTED,
+            },
+          ]),
+        };
+      }
+      return {
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest
+          .fn()
+          .mockImplementation(
+            (_sql: string, params?: { friendIds?: string[] }) => {
+              if (params?.friendIds) {
+                capturedFriendIds.push(params.friendIds);
+              }
+              return {
+                take: jest.fn().mockReturnThis(),
+                getMany: jest.fn().mockResolvedValue([]),
+              };
+            },
+          ),
+        take: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+    });
+
+    userBlocksService.getAllBlockedRelationUserIds.mockResolvedValue([
+      'friend-blocked',
+    ]);
+
+    await service.getSuggestions('viewer-1', {
+      mode: 'MUTUAL',
+      radiusKm: 25,
+      page: 1,
+      limit: 12,
+    });
+
+    expect(capturedFriendIds).toEqual([['friend-ok']]);
   });
 });

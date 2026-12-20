@@ -140,9 +140,39 @@ describe('Friend Suggestions Data Layer & UI', () => {
     });
   });
 
-  it('cập nhật lạc quan (optimistic) trạng thái gửi lời mời và gỡ gợi ý trên cache TanStack Query', () => {
+  it('tách biệt query key giữa list (theo page) và infinite để tránh xung đột cache', () => {
+    const page1 = friendsKeys.suggestionsList({
+      mode: 'ALL',
+      radiusKm: 25,
+      page: 1,
+      limit: 12,
+    });
+    const page2 = friendsKeys.suggestionsList({
+      mode: 'ALL',
+      radiusKm: 25,
+      page: 2,
+      limit: 12,
+    });
+    const infinite = friendsKeys.suggestionsInfinite({
+      mode: 'ALL',
+      radiusKm: 25,
+      limit: 12,
+    });
+
+    expect(page1).not.toEqual(page2);
+    expect(page1).not.toEqual(infinite);
+    expect(page2).not.toEqual(infinite);
+  });
+
+  it('cập nhật lạc quan (optimistic) trạng thái gửi lời mời và gỡ gợi ý trên cả list lẫn InfiniteData cache', () => {
     const queryClient = new QueryClient();
-    const key = friendsKeys.suggestionsList({
+    const listKey = friendsKeys.suggestionsList({
+      mode: 'ALL',
+      radiusKm: DEFAULT_NEARBY_RADIUS_KM,
+      page: 1,
+      limit: 12,
+    });
+    const infiniteKey = friendsKeys.suggestionsInfinite({
       mode: 'ALL',
       radiusKm: DEFAULT_NEARBY_RADIUS_KM,
       limit: 12,
@@ -168,17 +198,41 @@ describe('Friend Suggestions Data Layer & UI', () => {
       },
     };
 
-    queryClient.setQueryData(key, initialData);
+    queryClient.setQueryData(listKey, initialData);
+    queryClient.setQueryData(infiniteKey, {
+      pages: [initialData],
+      pageParams: [1],
+    });
+
     updateFriendSuggestionStatus(queryClient, 'user-s1', 'REQUEST_SENT');
     expect(
-      queryClient.getQueryData<FriendSuggestionsResult>(key)?.items[0]
+      queryClient.getQueryData<FriendSuggestionsResult>(listKey)?.items[0]
         ?.friendshipStatus,
+    ).toBe('REQUEST_SENT');
+    expect(
+      queryClient.getQueryData<{ pages: FriendSuggestionsResult[] }>(
+        infiniteKey,
+      )?.pages[0]?.items[0]?.friendshipStatus,
     ).toBe('REQUEST_SENT');
 
     removeFriendSuggestionFromCache(queryClient, 'user-s1');
     expect(
-      queryClient.getQueryData<FriendSuggestionsResult>(key)?.items,
+      queryClient.getQueryData<FriendSuggestionsResult>(listKey)?.items,
     ).toEqual([]);
+    expect(
+      queryClient.getQueryData<FriendSuggestionsResult>(listKey)?.meta
+        ?.totalItems,
+    ).toBe(0);
+    expect(
+      queryClient.getQueryData<{ pages: FriendSuggestionsResult[] }>(
+        infiniteKey,
+      )?.pages[0]?.items,
+    ).toEqual([]);
+    expect(
+      queryClient.getQueryData<{ pages: FriendSuggestionsResult[] }>(
+        infiniteKey,
+      )?.pages[0]?.meta?.totalItems,
+    ).toBe(0);
   });
 
   it('FriendSuggestionCard hiển thị đầy đủ lý do khớp, trạng thái hoạt động và 2 nút Thêm bạn / Gỡ', () => {

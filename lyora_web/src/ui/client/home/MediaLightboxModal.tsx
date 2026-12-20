@@ -50,6 +50,7 @@ const MediaLightboxVideoStage: React.FC<MediaLightboxVideoStageProps> = ({
   const isMutedRef = useRef<boolean>(DEFAULT_VIDEO_MUTED);
   const playbackRateRef = useRef<VideoPlaybackRate>(DEFAULT_VIDEO_PLAYBACK_RATE);
   const suppressVolumeSyncRef = useRef(false);
+  const suppressVolumeTimerRef = useRef<number | null>(null);
   const autoplayFallbackMutedRef = useRef(false);
 
   const [isMuted, setIsMuted] = useState<boolean>(DEFAULT_VIDEO_MUTED);
@@ -72,6 +73,7 @@ const MediaLightboxVideoStage: React.FC<MediaLightboxVideoStageProps> = ({
       : detectedDuration;
   const durationLabel = formatVideoDuration(effectiveDuration);
   const showUnmutePrompt = isUnmutePromptVisible && !isMuted && !hasVideoError;
+  const isEffectivelyMuted = isMuted || showUnmutePrompt;
 
   const closeSpeedMenu = useCallback(() => {
     setIsSpeedMenuOpen(false);
@@ -81,14 +83,31 @@ const MediaLightboxVideoStage: React.FC<MediaLightboxVideoStageProps> = ({
 
   const applyElementMuted = useCallback(
     (videoEl: HTMLVideoElement, nextMuted: boolean) => {
+      if (suppressVolumeTimerRef.current !== null) {
+        window.clearTimeout(suppressVolumeTimerRef.current);
+      }
       suppressVolumeSyncRef.current = true;
       videoEl.muted = nextMuted;
-      window.setTimeout(() => {
+      suppressVolumeTimerRef.current = window.setTimeout(() => {
         suppressVolumeSyncRef.current = false;
+        suppressVolumeTimerRef.current = null;
       }, 0);
     },
     [],
   );
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    return () => {
+      if (suppressVolumeTimerRef.current !== null) {
+        window.clearTimeout(suppressVolumeTimerRef.current);
+        suppressVolumeTimerRef.current = null;
+      }
+      if (videoEl) {
+        videoEl.pause();
+      }
+    };
+  }, []);
 
   const attemptPlayWithFallback = useCallback(
     (videoEl: HTMLVideoElement) => {
@@ -192,6 +211,10 @@ const MediaLightboxVideoStage: React.FC<MediaLightboxVideoStageProps> = ({
         return;
       }
 
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+
       if (event.key === ' ' && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -246,11 +269,11 @@ const MediaLightboxVideoStage: React.FC<MediaLightboxVideoStageProps> = ({
           type="button"
           onClick={handleToggleMute}
           disabled={hasVideoError}
-          aria-label={isMuted ? 'Bật âm thanh video' : 'Tắt âm thanh video'}
-          title={isMuted ? 'Bật tiếng (M)' : 'Tắt tiếng (M)'}
+          aria-label={isEffectivelyMuted ? 'Bật âm thanh video' : 'Tắt âm thanh video'}
+          title={isEffectivelyMuted ? 'Bật tiếng (M)' : 'Tắt tiếng (M)'}
           className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 bg-card/90 text-foreground shadow-sm hover:bg-card disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
-          {isMuted ? (
+          {isEffectivelyMuted ? (
             <VolumeOffIcon className="h-4 w-4" />
           ) : (
             <VolumeOnIcon className="h-4 w-4 text-primary" />
@@ -511,7 +534,10 @@ const MediaLightboxImageStage: React.FC<MediaLightboxImageStageProps> = ({
     <>
       <button
         type="button"
-        onClick={onClose}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
         aria-label="Đóng xem phương tiện"
         className="absolute right-4 top-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-card text-foreground shadow-md hover:bg-background cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       >

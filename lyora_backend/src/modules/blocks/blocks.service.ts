@@ -8,7 +8,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Repository } from 'typeorm';
-import { REDIS_KEYS } from '../../common/constants/redis-keys.constant';
+import {
+  REDIS_KEYS,
+  REDIS_TTL,
+} from '../../common/constants/redis-keys.constant';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { isAdminRole } from '../../common/enums/role.enum';
 import { RedisService } from '../../redis/redis.service';
@@ -439,8 +442,26 @@ export class UserBlocksService {
       REDIS_KEYS.feedSnapshot(userBId, 'all'),
       REDIS_KEYS.feedSnapshot(userBId, 'friends'),
     ];
+    const marker = String(Date.now());
     try {
-      await Promise.all(keys.map((key) => this.redisService!.del(key)));
+      const tasks: Array<Promise<unknown>> = keys.map((key) =>
+        this.redisService!.del(key),
+      );
+      if (typeof this.redisService.set === 'function') {
+        tasks.push(
+          this.redisService.set(
+            REDIS_KEYS.friendSuggestionsInvalidatedAt(userAId),
+            marker,
+            REDIS_TTL.FRIEND_SUGGESTIONS_INVALIDATION_SECONDS,
+          ),
+          this.redisService.set(
+            REDIS_KEYS.friendSuggestionsInvalidatedAt(userBId),
+            marker,
+            REDIS_TTL.FRIEND_SUGGESTIONS_INVALIDATION_SECONDS,
+          ),
+        );
+      }
+      await Promise.all(tasks);
     } catch (error) {
       this.logger.warn(
         `Không thể xóa cache bảng tin sau khi cập nhật chặn: ${

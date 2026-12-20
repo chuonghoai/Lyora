@@ -4,6 +4,7 @@ import * as path from 'path';
 import { DataSource, In, IsNull, Like } from 'typeorm';
 import { UserRole } from '../src/common/enums/role.enum';
 import { parsePostgresConnectionConfig } from '../src/database/postgres-connection.util';
+import { UserBlock } from '../src/modules/blocks/entities/user-block.entity';
 import { ConversationMember } from '../src/modules/conversations/entities/conversation-member.entity';
 import { Conversation } from '../src/modules/conversations/entities/conversation.entity';
 import { ConversationMemberRole } from '../src/modules/conversations/enums/conversation-member-role.enum';
@@ -330,6 +331,7 @@ function createMockSeedDataSource(): DataSource {
     ssl,
     entities: [
       ...SEED_ENTITIES,
+      UserBlock,
       FriendSuggestionFeedback,
       Hashtag,
       PostHashtag,
@@ -409,6 +411,7 @@ async function cleanMockSuggestionData(dataSource: DataSource): Promise<void> {
   const convRepo = dataSource.getRepository(Conversation);
   const postRepo = dataSource.getRepository(Post);
   const feedbackRepo = dataSource.getRepository(FriendSuggestionFeedback);
+  const blockRepo = dataSource.getRepository(UserBlock);
 
   const mockUsers = await userRepo.find({
     where: { email: Like(`%${MOCK_EMAIL_DOMAIN}`) },
@@ -432,8 +435,10 @@ async function cleanMockSuggestionData(dataSource: DataSource): Promise<void> {
     await postRepo.remove(mockPosts);
   }
 
-  // Xóa feedback và tài khoản mock (cascade xóa friendships, comments, reactions liên quan)
+  // Xóa feedback, user_blocks và tài khoản mock (cascade xóa friendships, comments, reactions liên quan)
   if (mockUserIds.length > 0) {
+    await blockRepo.delete({ blockedId: In(mockUserIds) });
+    await blockRepo.delete({ blockerId: In(mockUserIds) });
     await feedbackRepo.delete({ targetUserId: In(mockUserIds) });
     await feedbackRepo.delete({ userId: In(mockUserIds) });
     await userRepo.delete({ id: In(mockUserIds) });
@@ -563,8 +568,7 @@ async function run(): Promise<void> {
       [friend1, u09, FriendshipStatus.ACCEPTED],
       [friend2, u09, FriendshipStatus.ACCEPTED],
       [friend3, u10, FriendshipStatus.ACCEPTED],
-      // Negative exclusion cases:
-      [mainUser, uBlocked, FriendshipStatus.BLOCKED],
+      // Negative exclusion case (PENDING):
       [uPending, mainUser, FriendshipStatus.PENDING],
     ];
 
@@ -572,6 +576,20 @@ async function run(): Promise<void> {
       if (await ensureFriendship(dataSource, a.id, b.id, status)) {
         insertedFriendships++;
       }
+    }
+
+    // Negative exclusion case (user_blocks):
+    const blockRepo = dataSource.getRepository(UserBlock);
+    const existingBlock = await blockRepo.findOne({
+      where: { blockerId: mainUser.id, blockedId: uBlocked.id },
+    });
+    if (!existingBlock) {
+      await blockRepo.save(
+        blockRepo.create({
+          blockerId: mainUser.id,
+          blockedId: uBlocked.id,
+        }),
+      );
     }
 
     // 4. Tạo nhóm chat GROUP chung giữa user@gmail.com và mock.suggest.15 (chưa kết bạn)
@@ -640,8 +658,8 @@ async function run(): Promise<void> {
           media: [],
           topics: ['TECH', 'ART'],
           topicsStatus: PostTopicsStatus.DONE,
-          reactionsCount: 1,
-          commentsCount: 1,
+          reactionsCount: 0,
+          commentsCount: 0,
           sharesCount: 0,
         }),
       );

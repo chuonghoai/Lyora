@@ -238,7 +238,7 @@ export class FriendProfileTaggingService {
         'profileInterestHash',
         'profileInterestAttempts',
       ],
-      order: { updatedAt: 'DESC' },
+      order: { profileInterestAttempts: 'ASC', updatedAt: 'ASC' },
       take: this.batchSize,
     });
 
@@ -252,6 +252,7 @@ export class FriendProfileTaggingService {
         await this.userRepository.update(user.id, {
           profileInterestStatus: UserProfileInterestStatus.SKIPPED,
           profileInterestTopics: [],
+          profileOrgTags: [],
           profileInterestHash: computeProfileInterestHash(user),
         });
       } else {
@@ -273,7 +274,10 @@ export class FriendProfileTaggingService {
             userPrompt,
             responseSchema: PROFILE_TAGGING_RESPONSE_SCHEMA,
             temperature: 0.1,
-            maxOutputTokens: 1024,
+            maxOutputTokens: Math.min(
+              4096,
+              Math.max(1024, taggable.length * 100),
+            ),
           },
         );
 

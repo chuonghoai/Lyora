@@ -133,7 +133,7 @@ const VN_PROVINCES: readonly CanonicalProvince[] = [
   {
     slug: 'nghe-an',
     label: 'Nghệ An',
-    aliases: ['nghe an', 'tp vinh', 'vinh'],
+    aliases: ['nghe an', 'tp vinh', 'thanh pho vinh'],
   },
   { slug: 'ninh-binh', label: 'Ninh Bình', aliases: ['ninh binh', 'tam diep'] },
   {
@@ -190,6 +190,11 @@ const VN_PROVINCES: readonly CanonicalProvince[] = [
 const PROVINCE_BY_SLUG = new Map<string, CanonicalProvince>(
   VN_PROVINCES.map((province) => [province.slug, province]),
 );
+
+const SORTED_PROVINCE_ALIASES: Array<{ alias: string; slug: string }> =
+  VN_PROVINCES.flatMap((province) =>
+    province.aliases.map((alias) => ({ alias, slug: province.slug })),
+  ).sort((a, b) => b.alias.length - a.alias.length);
 
 const STOPWORDS = new Set([
   'tai',
@@ -258,11 +263,9 @@ export function resolveCitySlug(raw?: string | null): string | null {
   if (!normalized) return null;
 
   const padded = ` ${normalized} `;
-  for (const province of VN_PROVINCES) {
-    for (const alias of province.aliases) {
-      if (padded.includes(` ${alias} `)) {
-        return province.slug;
-      }
+  for (const entry of SORTED_PROVINCE_ALIASES) {
+    if (padded.includes(` ${entry.alias} `)) {
+      return entry.slug;
     }
   }
 
@@ -355,7 +358,9 @@ export function tokenizeProfileField(raw?: string | null): Set<string> {
  */
 export function extractOrganizationAnchor(raw?: string | null): string | null {
   if (!raw) return null;
-  const match = raw.match(/(?:\btại\b|\bở\b|\bat\b|@|\s-\s|\s\|\s)\s*(.+)$/i);
+  const match = raw.match(
+    /(?:(?:^|[\s,(])(?:tại|ở|at)\s+|@|\s+-\s+|\s+\|\s+)(.+)$/iu,
+  );
   if (!match?.[1]) return null;
   const anchor = normalizeVietnameseText(match[1]);
   return anchor.length >= 2 ? anchor : null;

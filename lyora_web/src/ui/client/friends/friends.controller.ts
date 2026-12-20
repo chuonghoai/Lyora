@@ -1,11 +1,8 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
 import { isApiError, toast, useAuthStore } from '@/core';
 import {
   DEFAULT_NEARBY_RADIUS_KM,
-  friendsKeys,
-  friendsService,
   parseSuggestionModeParam,
   useAcceptFriendRequestMutation,
   useAcceptedFriendsQuery,
@@ -14,6 +11,7 @@ import {
   useFriendSearchQuery,
   useInfiniteFriendSuggestionsQuery,
   useReceivedFriendRequestsQuery,
+  useRefreshFriendSuggestionsMutation,
   useRemoveFriendRequestMutation,
   useRestoreFriendSuggestionMutation,
   useSendFriendRequestMutation,
@@ -37,19 +35,26 @@ function getErrorMessage(error: unknown): string {
 
 export function useFriendsController() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.user);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const [searchText, setSearchText] = useState('');
-  const [suggestionMode, setSuggestionMode] = useState<FriendSuggestionMode>(
+  const suggestionMode = useMemo<FriendSuggestionMode>(
     () => parseSuggestionModeParam(searchParams.get('tab')),
+    [searchParams],
   );
   const [radiusKm, setRadiusKm] = useState<NearbyRadiusOption>(
     DEFAULT_NEARBY_RADIUS_KM,
   );
   const [isRequestingGeolocation, setIsRequestingGeolocation] = useState(false);
-  const [isRefreshingSuggestions, setIsRefreshingSuggestions] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [lastDismissed, setLastDismissed] = useState<{
     id: string;
@@ -74,6 +79,7 @@ export function useFriendsController() {
   const acceptRequestMutation = useAcceptFriendRequestMutation();
   const removeRequestMutation = useRemoveFriendRequestMutation();
   const unfriendMutation = useUnfriendMutation();
+  const refreshSuggestionsMutation = useRefreshFriendSuggestionsMutation();
   const dismissSuggestionMutation = useDismissFriendSuggestionMutation();
   const restoreSuggestionMutation = useRestoreFriendSuggestionMutation();
   const updateNearbyLocationMutation = useUpdateNearbyLocationMutation();
@@ -123,7 +129,6 @@ export function useFriendsController() {
   const handleClearSearch = () => setSearchText('');
 
   const handleSelectSuggestionMode = (mode: FriendSuggestionMode) => {
-    setSuggestionMode(mode);
     setLocationNotice(null);
     const nextParams = new URLSearchParams(searchParams);
     if (mode === 'ALL') {
@@ -147,32 +152,16 @@ export function useFriendsController() {
   };
 
   const handleRefreshSuggestions = async () => {
-    if (isRefreshingSuggestions) return;
-    setIsRefreshingSuggestions(true);
+    if (refreshSuggestionsMutation.isPending) return;
     try {
-      const freshPage = await friendsService.getSuggestions({
+      await refreshSuggestionsMutation.mutateAsync({
         mode: suggestionMode,
         radiusKm,
-        page: 1,
         limit: SUGGESTIONS_PAGE_SIZE,
-        refresh: true,
       });
-      queryClient.setQueryData(
-        friendsKeys.suggestionsList({
-          mode: suggestionMode,
-          radiusKm,
-          limit: SUGGESTIONS_PAGE_SIZE,
-        }),
-        {
-          pages: [freshPage],
-          pageParams: [1],
-        },
-      );
       toast.info('Đã làm mới danh sách gợi ý kết bạn.');
     } catch (error) {
       toast.error(getErrorMessage(error));
-    } finally {
-      setIsRefreshingSuggestions(false);
     }
   };
 
@@ -202,6 +191,7 @@ export function useFriendsController() {
     setIsRequestingGeolocation(true);
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (!isMountedRef.current) return;
         void (async () => {
           try {
             await updateNearbyLocationMutation.mutateAsync({
@@ -209,18 +199,24 @@ export function useFriendsController() {
               longitude: position.coords.longitude,
               enabled: true,
             });
+            if (!isMountedRef.current) return;
             setLocationNotice(null);
             toast.success(
               'Đã cập nhật vị trí gần đúng (~1 km) để tìm thành viên quanh bạn.',
             );
           } catch (error) {
-            toast.error(getErrorMessage(error));
+            if (isMountedRef.current) {
+              toast.error(getErrorMessage(error));
+            }
           } finally {
-            setIsRequestingGeolocation(false);
+            if (isMountedRef.current) {
+              setIsRequestingGeolocation(false);
+            }
           }
         })();
       },
       (geoError) => {
+        if (!isMountedRef.current) return;
         setIsRequestingGeolocation(false);
         const message =
           geoError.code === geoError.PERMISSION_DENIED
@@ -370,7 +366,7 @@ export function useFriendsController() {
     suggestionsError: suggestionsQuery.error,
     isLoadingSuggestions: suggestionsQuery.isLoading,
     isRefreshingSuggestions:
-      isRefreshingSuggestions ||
+      refreshSuggestionsMutation.isPending ||
       (suggestionsQuery.isFetching &&
         !suggestionsQuery.isLoading &&
         !suggestionsQuery.isFetchingNextPage),

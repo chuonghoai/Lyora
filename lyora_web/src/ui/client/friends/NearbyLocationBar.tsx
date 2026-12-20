@@ -144,7 +144,7 @@ export const NearbyLocationBar: React.FC<NearbyLocationBarProps> = ({
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     isSelected
                       ? 'bg-card text-primary shadow-sm'
-                      : 'text-muted hover:text-foreground'
+                      : 'text-foreground hover:text-primary'
                   }`}
                 >
                   {option} km

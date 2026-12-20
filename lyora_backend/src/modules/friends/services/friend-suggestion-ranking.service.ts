@@ -15,6 +15,7 @@ import {
 import { PaginationMetaDto } from '../../../common/dto/api-response.dto';
 import { UserRole } from '../../../common/enums/role.enum';
 import { RedisService } from '../../../redis/redis.service';
+import { UserBlocksService } from '../../blocks/blocks.service';
 import { ConversationMember } from '../../conversations/entities/conversation-member.entity';
 import { ConversationType } from '../../conversations/enums/conversation-type.enum';
 import { PostHashtag } from '../../hashtags/entities/post-hashtag.entity';
@@ -63,6 +64,11 @@ import {
 } from '../utils/vn-location.util';
 
 const MAX_CANDIDATE_POOL = 400;
+const MAX_MUTUAL_CANDIDATE_RECALL = 150;
+const MAX_NEARBY_CANDIDATE_RECALL = 150;
+const MAX_MUTUAL_GRAPH_ROWS = 5000;
+const MAX_BEHAVIOR_SIGNAL_ROWS = 2000;
+const REFRESH_COOLDOWN_MS = 10_000;
 const POST_TOPIC_WINDOW_DAYS = 60;
 const INTERACTION_WINDOW_DAYS = 30;
 const RECENT_ACTIVITY_DAYS = 14;
@@ -655,7 +661,7 @@ export function scoreFriendSuggestionCandidate(params: {
     mutualFriendsCount: candidate.mutualFriendDegrees.length,
     isOnline: candidate.isOnline,
     distanceKm:
-      geo.distanceKm !== null ? Math.round(geo.distanceKm * 10) / 10 : null,
+      geo.distanceKm !== null ? Math.max(1, Math.round(geo.distanceKm)) : null,
     matchScore,
     reasons,
     sharedTopics: topicSim.sharedTopics,
@@ -757,6 +763,8 @@ export class FriendSuggestionRankingService {
     private readonly redisService?: RedisService,
     @Optional()
     private readonly configService?: ConfigService,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
   ) {}
 
   private get defaultRadiusKm(): number {
@@ -842,29 +850,27 @@ export class FriendSuggestionRankingService {
     if (userId === targetUserId) {
       throw new BadRequestException('Không thể gỡ gợi ý của chính bạn');
     }
+    const targetUser = await this.userRepository.findOne({
+      where: { id: targetUserId, isActive: true },
+      select: ['id'],
+    });
+    if (!targetUser) {
+      throw new NotFoundException('Không tìm thấy người dùng');
+    }
     if (!this.feedbackRepository) {
       return { dismissed: true };
     }
 
     const expiresAt = new Date(Date.now() + this.dismissDays * 24 * 3_600_000);
-    const existing = await this.feedbackRepository.findOne({
-      where: { userId, targetUserId },
-    });
-
-    if (existing) {
-      existing.action = FriendSuggestionFeedbackAction.DISMISSED;
-      existing.expiresAt = expiresAt;
-      await this.feedbackRepository.save(existing);
-    } else {
-      await this.feedbackRepository.save(
-        this.feedbackRepository.create({
-          userId,
-          targetUserId,
-          action: FriendSuggestionFeedbackAction.DISMISSED,
-          expiresAt,
-        }),
-      );
-    }
+    await this.feedbackRepository.upsert(
+      {
+        userId,
+        targetUserId,
+        action: FriendSuggestionFeedbackAction.DISMISSED,
+        expiresAt,
+      },
+      ['userId', 'targetUserId'],
+    );
 
     await this.invalidateCacheForUsers([userId]);
     return { dismissed: true };
@@ -929,8 +935,15 @@ export class FriendSuggestionRankingService {
     );
 
     let allRankedItems: FriendSuggestionItemDto[] | null = null;
-    if (!forceRefresh && this.redisService) {
-      allRankedItems = await this.readValidSnapshot(viewerId, cacheKey);
+    if (this.redisService) {
+      const snapshot = await this.readValidSnapshot(viewerId, cacheKey);
+      if (snapshot) {
+        const isWithinRefreshCooldown =
+          Date.now() - snapshot.builtAt < REFRESH_COOLDOWN_MS;
+        if (!forceRefresh || isWithinRefreshCooldown) {
+          allRankedItems = snapshot.items;
+        }
+      }
     }
 
     if (!allRankedItems) {
@@ -965,7 +978,7 @@ export class FriendSuggestionRankingService {
   private async readValidSnapshot(
     viewerId: string,
     cacheKey: string,
-  ): Promise<FriendSuggestionItemDto[] | null> {
+  ): Promise<RankedSuggestionsSnapshot | null> {
     if (!this.redisService) return null;
     try {
       const [rawSnapshot, rawInvalidatedAt] = await Promise.all([
@@ -981,7 +994,10 @@ export class FriendSuggestionRankingService {
       if (invalidatedAt > 0 && (parsed.builtAt ?? 0) <= invalidatedAt) {
         return null;
       }
-      return parsed.items;
+      return {
+        builtAt: typeof parsed.builtAt === 'number' ? parsed.builtAt : 0,
+        items: parsed.items,
+      };
     } catch (error) {
       this.logger.warn(
         `Không thể đọc snapshot gợi ý bạn bè từ Redis: ${(error as Error).message}`,
@@ -1019,32 +1035,40 @@ export class FriendSuggestionRankingService {
     const viewerId = viewer.id;
     const now = new Date();
 
-    const [currentRelationships, dismissedRows] = await Promise.all([
-      this.friendshipRepository
-        .createQueryBuilder('friendship')
-        .where(
-          '(friendship.userId = :viewerId OR friendship.friendId = :viewerId)',
-          { viewerId },
-        )
-        .getMany(),
-      this.feedbackRepository
-        ? this.feedbackRepository.find({
-            where: {
-              userId: viewerId,
-              expiresAt: MoreThan(now),
-            },
-            select: ['targetUserId'],
-          })
-        : Promise.resolve([]),
-    ]);
+    const [currentRelationships, dismissedRows, blockedRelationIds] =
+      await Promise.all([
+        this.friendshipRepository
+          .createQueryBuilder('friendship')
+          .where(
+            '(friendship.userId = :viewerId OR friendship.friendId = :viewerId)',
+            { viewerId },
+          )
+          .getMany(),
+        this.feedbackRepository
+          ? this.feedbackRepository.find({
+              where: {
+                userId: viewerId,
+                expiresAt: MoreThan(now),
+              },
+              select: ['targetUserId'],
+            })
+          : Promise.resolve([]),
+        this.userBlocksService
+          ? this.userBlocksService.getAllBlockedRelationUserIds(viewerId)
+          : Promise.resolve<string[]>([]),
+      ]);
 
-    const excludedUserIds = new Set<string>([viewerId]);
+    const blockedSet = new Set<string>(blockedRelationIds);
+    const excludedUserIds = new Set<string>([viewerId, ...blockedRelationIds]);
     const acceptedFriendIds = new Set<string>();
 
     for (const rel of currentRelationships) {
       const otherId = rel.userId === viewerId ? rel.friendId : rel.userId;
       excludedUserIds.add(otherId);
-      if (rel.status === FriendshipStatus.ACCEPTED) {
+      if (
+        rel.status === FriendshipStatus.ACCEPTED &&
+        !blockedSet.has(otherId)
+      ) {
         acceptedFriendIds.add(otherId);
       }
     }
@@ -1060,8 +1084,12 @@ export class FriendSuggestionRankingService {
         excludedUserIds,
       );
 
-    // 2. Nạp tập ứng viên hợp lệ (CLIENT, active, chưa quan hệ/dismiss)
-    const candidates = await this.loadCandidatePool(excludedUserIds);
+    // 2. Nạp tập ứng viên hợp lệ ưu tiên bạn chung 2-hop, người quanh đây, sau đó mới bù theo hoạt động gần đây
+    const candidates = await this.loadCandidatePool(
+      viewer,
+      excludedUserIds,
+      mutualFriendIdsByCandidate,
+    );
     if (candidates.length === 0) {
       return [];
     }
@@ -1192,7 +1220,7 @@ export class FriendSuggestionRankingService {
     mode: FriendSuggestionMode,
   ): boolean {
     if (mode === 'NEARBY') {
-      return scored.geoScore > 0;
+      return scored.geoScore >= 0.5;
     }
     if (mode === 'MUTUAL') {
       return scored.item.mutualFriendsCount > 0;
@@ -1228,6 +1256,7 @@ export class FriendSuggestionRankingService {
     const [friendRelationships, friendUsers] = await Promise.all([
       this.friendshipRepository
         .createQueryBuilder('f')
+        .select(['f.userId', 'f.friendId'])
         .where('f.status = :status', { status: FriendshipStatus.ACCEPTED })
         .andWhere(
           '(f.userId IN (:...friendIds) OR f.friendId IN (:...friendIds))',
@@ -1235,6 +1264,7 @@ export class FriendSuggestionRankingService {
             friendIds,
           },
         )
+        .take(MAX_MUTUAL_GRAPH_ROWS)
         .getMany(),
       this.userRepository.find({
         where: { id: In(friendIds), isActive: true },
@@ -1294,10 +1324,7 @@ export class FriendSuggestionRankingService {
     return { mutualFriendIdsByCandidate, friendDegreeMap, friendPreviewById };
   }
 
-  private async loadCandidatePool(
-    excludedUserIds: ReadonlySet<string>,
-  ): Promise<User[]> {
-    const excludedList = [...excludedUserIds];
+  private createCandidateBaseQuery(excludedIds: ReadonlySet<string>) {
     const qb = this.userRepository
       .createQueryBuilder('u')
       .select([
@@ -1319,15 +1346,92 @@ export class FriendSuggestionRankingService {
       .where('u.isActive = true')
       .andWhere('u.role = :clientRole', { clientRole: UserRole.CLIENT });
 
-    if (excludedList.length > 0) {
-      qb.andWhere('u.id NOT IN (:...excludedList)', { excludedList });
+    if (excludedIds.size > 0) {
+      qb.andWhere('u.id NOT IN (:...excludedList)', {
+        excludedList: [...excludedIds],
+      });
     }
 
-    return qb
-      .orderBy('u.isOnline', 'DESC')
-      .addOrderBy('u.updatedAt', 'DESC')
-      .take(MAX_CANDIDATE_POOL)
-      .getMany();
+    return qb;
+  }
+
+  private async loadCandidatePool(
+    viewer: User,
+    excludedUserIds: ReadonlySet<string>,
+    mutualFriendIdsByCandidate: ReadonlyMap<string, string[]>,
+  ): Promise<User[]> {
+    const picked = new Map<string, User>();
+    const skipIds = new Set<string>(excludedUserIds);
+
+    const addPicked = (users: User[]) => {
+      for (const user of users) {
+        if (picked.size >= MAX_CANDIDATE_POOL) break;
+        if (!picked.has(user.id) && !skipIds.has(user.id)) {
+          picked.set(user.id, user);
+          skipIds.add(user.id);
+        }
+      }
+    };
+
+    // 1. Ưu tiên ứng viên có bạn chung 2-hop (tối đa 150)
+    const mutualCandidateIds = [...mutualFriendIdsByCandidate.entries()]
+      .filter(([id]) => !skipIds.has(id))
+      .sort((a, b) => b[1].length - a[1].length)
+      .slice(0, MAX_MUTUAL_CANDIDATE_RECALL)
+      .map(([id]) => id);
+
+    if (mutualCandidateIds.length > 0) {
+      const mutualUsers = await this.createCandidateBaseQuery(skipIds)
+        .andWhere('u.id IN (:...mutualCandidateIds)', { mutualCandidateIds })
+        .take(MAX_MUTUAL_CANDIDATE_RECALL)
+        .getMany();
+      addPicked(mutualUsers);
+    }
+
+    // 2. Ưu tiên ứng viên cùng tỉnh/thành hoặc đang bật tìm quanh đây (tối đa 150)
+    const viewerCitySlug =
+      viewer.geoCitySlug ?? resolveCitySlug(viewer.location);
+    const hasViewerNearby = Boolean(viewer.isNearbyDiscoverable);
+    if (
+      picked.size < MAX_CANDIDATE_POOL &&
+      (viewerCitySlug || hasViewerNearby)
+    ) {
+      const nearbyRemaining = Math.min(
+        MAX_NEARBY_CANDIDATE_RECALL,
+        MAX_CANDIDATE_POOL - picked.size,
+      );
+      const nearbyQb = this.createCandidateBaseQuery(skipIds);
+      if (viewerCitySlug && hasViewerNearby) {
+        nearbyQb.andWhere(
+          '(u.geoCitySlug = :viewerCitySlug OR u.isNearbyDiscoverable = true)',
+          { viewerCitySlug },
+        );
+      } else if (viewerCitySlug) {
+        nearbyQb.andWhere('u.geoCitySlug = :viewerCitySlug', {
+          viewerCitySlug,
+        });
+      } else {
+        nearbyQb.andWhere('u.isNearbyDiscoverable = true');
+      }
+      const nearbyUsers = await nearbyQb
+        .orderBy('u.isOnline', 'DESC')
+        .addOrderBy('u.updatedAt', 'DESC')
+        .take(nearbyRemaining)
+        .getMany();
+      addPicked(nearbyUsers);
+    }
+
+    // 3. Bù phần còn lại tới MAX_CANDIDATE_POOL bằng người đang online / cập nhật gần đây
+    if (picked.size < MAX_CANDIDATE_POOL) {
+      const fillUsers = await this.createCandidateBaseQuery(skipIds)
+        .orderBy('u.isOnline', 'DESC')
+        .addOrderBy('u.updatedAt', 'DESC')
+        .take(MAX_CANDIDATE_POOL - picked.size)
+        .getMany();
+      addPicked(fillUsers);
+    }
+
+    return [...picked.values()];
   }
 
   private async loadBehaviorAndInterestSignals(
@@ -1388,11 +1492,14 @@ export class FriendSuggestionRankingService {
               .createQueryBuilder('p')
               .select(['p.id', 'p.authorId', 'p.topics', 'p.createdAt'])
               .where('p.authorId IN (:...involvedUserIds)', { involvedUserIds })
+              .andWhere('p.groupId IS NULL')
               .andWhere('p.visibility = :pub', { pub: PostVisibility.PUBLIC })
               .andWhere('p.moderationStatus = :active', {
                 active: PostModerationStatus.ACTIVE,
               })
               .andWhere('p.createdAt >= :topicSince', { topicSince })
+              .orderBy('p.createdAt', 'DESC')
+              .take(MAX_BEHAVIOR_SIGNAL_ROWS)
               .getMany()
           : Promise.resolve([]),
         this.postReactionRepository
@@ -1404,6 +1511,7 @@ export class FriendSuggestionRankingService {
               .addSelect('p.topics', 'postTopics')
               .addSelect('r.createdAt', 'createdAt')
               .where('r.userId IN (:...involvedUserIds)', { involvedUserIds })
+              .andWhere('p.groupId IS NULL')
               .andWhere('p.visibility = :pub', { pub: PostVisibility.PUBLIC })
               .andWhere('p.moderationStatus = :active', {
                 active: PostModerationStatus.ACTIVE,
@@ -1411,6 +1519,8 @@ export class FriendSuggestionRankingService {
               .andWhere('r.createdAt >= :interactionSince', {
                 interactionSince,
               })
+              .orderBy('r.createdAt', 'DESC')
+              .limit(MAX_BEHAVIOR_SIGNAL_ROWS)
               .getRawMany<{
                 userId: string;
                 postAuthorId: string;
@@ -1428,6 +1538,7 @@ export class FriendSuggestionRankingService {
               .addSelect('p.topics', 'postTopics')
               .addSelect('c.createdAt', 'createdAt')
               .where('c.authorId IN (:...involvedUserIds)', { involvedUserIds })
+              .andWhere('p.groupId IS NULL')
               .andWhere('p.visibility = :pub', { pub: PostVisibility.PUBLIC })
               .andWhere('p.moderationStatus = :active', {
                 active: PostModerationStatus.ACTIVE,
@@ -1435,6 +1546,8 @@ export class FriendSuggestionRankingService {
               .andWhere('c.createdAt >= :interactionSince', {
                 interactionSince,
               })
+              .orderBy('c.createdAt', 'DESC')
+              .limit(MAX_BEHAVIOR_SIGNAL_ROWS)
               .getRawMany<{
                 userId: string;
                 postId: string;
@@ -1451,6 +1564,7 @@ export class FriendSuggestionRankingService {
               .addSelect('p.topics', 'postTopics')
               .addSelect('s.createdAt', 'createdAt')
               .where('s.userId IN (:...involvedUserIds)', { involvedUserIds })
+              .andWhere('p.groupId IS NULL')
               .andWhere('p.visibility = :pub', { pub: PostVisibility.PUBLIC })
               .andWhere('p.moderationStatus = :active', {
                 active: PostModerationStatus.ACTIVE,
@@ -1458,6 +1572,8 @@ export class FriendSuggestionRankingService {
               .andWhere('s.createdAt >= :interactionSince', {
                 interactionSince,
               })
+              .orderBy('s.createdAt', 'DESC')
+              .limit(MAX_BEHAVIOR_SIGNAL_ROWS)
               .getRawMany<{
                 userId: string;
                 postTopics: string[] | null;
@@ -1472,11 +1588,14 @@ export class FriendSuggestionRankingService {
               .select('p.authorId', 'userId')
               .addSelect('h.slug', 'slug')
               .where('p.authorId IN (:...involvedUserIds)', { involvedUserIds })
+              .andWhere('p.groupId IS NULL')
               .andWhere('p.visibility = :pub', { pub: PostVisibility.PUBLIC })
               .andWhere('p.moderationStatus = :active', {
                 active: PostModerationStatus.ACTIVE,
               })
               .andWhere('ph.createdAt >= :topicSince', { topicSince })
+              .orderBy('ph.createdAt', 'DESC')
+              .limit(MAX_BEHAVIOR_SIGNAL_ROWS)
               .getRawMany<{ userId: string; slug: string }>()
           : Promise.resolve([]),
       ]);
