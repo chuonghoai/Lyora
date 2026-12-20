@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { UserRole } from '../../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../../common/enums/role.enum';
 import { ADMIN_LYORA_GUIDES } from './guides/admin.guides';
 import { CLIENT_LYORA_GUIDES } from './guides/client.guides';
 import { COMMON_LYORA_GUIDES } from './guides/common.guides';
@@ -12,8 +12,13 @@ const SYNONYM_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bavt\b/g, 'anh dai dien'],
   [/\bavatar\b/g, 'anh dai dien'],
   [/\bcover\b/g, 'anh bia'],
-  [/\bgr\b/g, 'nhom chat'],
-  [/\bgroup\b/g, 'nhom chat'],
+  [/\bgroup\s*chat\b/g, 'nhom chat'],
+  [/\bgr\b/g, 'nhom chat hoi nhom'],
+  [/\bgroups?\b/g, 'hoi nhom nhom'],
+  [/\bcommunity\b/g, 'hoi nhom cong dong'],
+  [/\bpin\b/g, 'ghim'],
+  [/\bowner\b/g, 'quan tri vien chinh truong nhom'],
+  [/\bkick\b/g, 'xoa thanh vien moi ra khoi nhom'],
   [/\bban nick\b/g, 'khoa tai khoan'],
   [/\bkhoa acc\b/g, 'khoa tai khoan'],
   [/\bacc\b/g, 'tai khoan'],
@@ -34,6 +39,14 @@ const SYNONYM_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\blogout\b/g, 'dang xuat'],
   [/\bregister\b/g, 'dang ky'],
   [/\bprofile\b/g, 'ho so trang ca nhan'],
+  [/\bhashtags?\b/g, 'hashtag chu de'],
+  [/\bmentions?\b/g, 'mention nhac ten'],
+  [/\btrending\b/g, 'chu de noi bat xu huong'],
+  [/\bleaderboard\b/g, 'bang xep hang luot thich'],
+  [/\btop\s*like\b/g, 'bang xep hang luot thich tuong tac bai viet'],
+  [/\bconcurrent\b/g, 'truy cap dong thoi hoat dong nen tang'],
+  [/\bccu\b/g, 'truy cap dong thoi hoat dong nen tang'],
+  [/\bplaceholder\b/g, 'bang dieu khien dashboard'],
 ];
 
 const STOP_WORDS = new Set([
@@ -184,7 +197,13 @@ export class AiKnowledgeRetriever {
     const includeRelated = options?.includeRelated ?? true;
 
     const foldedBase = foldVietnamese(rawQuery);
-    const expandedQuery = expandQuerySynonyms(foldedBase);
+    let expandedQuery = expandQuerySynonyms(foldedBase);
+    if (/(?:^|[^\p{L}\p{N}_/#])#[\p{L}\p{N}_]+/u.test(rawQuery)) {
+      expandedQuery = `${expandedQuery} hashtag chu de`.trim();
+    }
+    if (/(?:^|\s)@[\p{L}\p{N}_]+/u.test(rawQuery)) {
+      expandedQuery = `${expandedQuery} mention nhac ten`.trim();
+    }
     const queryTokens = tokenizeMeaningful(expandedQuery);
 
     // Lọc cứng theo role từ JWT TRƯỚC khi chấm điểm
@@ -234,7 +253,7 @@ export class AiKnowledgeRetriever {
     if (topScore < 4 || selected.length === 0) {
       pushIfAllowed(this.byId.get('common-unsupported-features'));
       pushIfAllowed(this.byId.get('common-about-lyora-and-policy'));
-      if (role === UserRole.ADMIN) {
+      if (isAdminRole(role)) {
         pushIfAllowed(this.byId.get('admin-navigation-and-dashboard'));
       } else {
         pushIfAllowed(this.byId.get('client-navigation-overview'));
@@ -250,7 +269,7 @@ export class AiKnowledgeRetriever {
   private isAudienceAllowed(entry: LyoraGuideEntry, role: UserRole): boolean {
     if (entry.audience === 'COMMON') return true;
     if (entry.audience === 'CLIENT') return true;
-    return role === UserRole.ADMIN;
+    return isAdminRole(role);
   }
 
   private scoreGuide(

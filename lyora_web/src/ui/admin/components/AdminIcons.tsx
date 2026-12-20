@@ -41,6 +41,14 @@ export const AdminNavIcon: React.FC<{ name: AdminNavIconName; className?: string
         <path d="M8 17h5" />
       </>
     ),
+    groups: (
+      <>
+        <circle cx="9" cy="7" r="3" />
+        <path d="M3 20v-1.5a4.5 4.5 0 0 1 9 0V20" />
+        <circle cx="16.5" cy="8.5" r="2.5" />
+        <path d="M14.5 20v-1.2a3.8 3.8 0 0 1 6.5-2.6V20" />
+      </>
+    ),
     support: (
       <>
         <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
@@ -516,6 +524,32 @@ export const HashIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
     <line x1="4" y1="15" x2="20" y2="15" />
     <line x1="10" y1="3" x2="8" y2="21" />
     <line x1="16" y1="3" x2="14" y2="21" />
+  </svg>
+);
+
+export const PinIcon: React.FC<IconProps> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg aria-hidden="true" className={`${className} shrink-0`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+    <path d="m15 4 5 5-3.5 3.5L18 16l-5-5-4 4v3H6l-3-3v-3h3l4-4-5-5 3.5-1.5L15 4Z" />
+  </svg>
+);
+
+export const ShieldCheckIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg aria-hidden="true" className={`${className} shrink-0`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 3 4.5 6v6c0 4.8 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.7 7.5-9.5V6L12 3Z" />
+    <path d="m9 12 2 2 4-4" />
+  </svg>
+);
+
+export const CheckIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg aria-hidden="true" className={`${className} shrink-0`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+    <path d="m5 13 4 4L19 7" />
+  </svg>
+);
+
+export const UserIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg aria-hidden="true" className={`${className} shrink-0`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="8" r="4" />
+    <path d="M5 20a7 7 0 0 1 14 0" />
   </svg>
 );
 

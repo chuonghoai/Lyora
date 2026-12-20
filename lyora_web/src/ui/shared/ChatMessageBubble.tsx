@@ -1,11 +1,15 @@
 import React, { useRef, useState } from 'react';
 import { AppImage, LoadingSpinner, toast, useClickOutside } from '@/core';
 import webIconSymbol from '@/core/assets/web_icon_symbol.svg';
-import type { ChatMessage } from '@/features/messages';
+import type { ChatMessage, MessageReactionType } from '@/features/messages';
 import { ChatAudioPlayer } from './ChatAudioPlayer';
+import { ChatMessageReactionBar } from './ChatMessageReactionBar';
 import {
+  ChatBanIcon,
   ChatCopyIcon,
   ChatDownloadIcon,
+  ChatEyeIcon,
+  ChatEyeOffIcon,
   ChatForwardIcon,
   ChatMoreIcon,
   ChatPlayIcon,
@@ -24,15 +28,25 @@ import {
 
 export interface ChatMessageBubbleProps {
   message: ChatMessage;
+  currentUserId?: string | null;
   isOutgoing: boolean;
   showSenderMeta: boolean;
   showTimestamp?: boolean;
   isHighlighted?: boolean;
+  isLocked?: boolean;
+  isSenderBlockedByMe?: boolean;
+  isReplySenderBlockedByMe?: boolean;
   onOpenLightbox?: (items: ChatMediaLightboxItem[], index: number) => void;
   onOpenPost?: (postId: string) => void;
   onOpenUserProfile?: (userId: string) => void;
   onReplyMessage?: (message: ChatMessage) => void;
   onForwardMessage?: (message: ChatMessage) => void;
+  onReactMessage?: (message: ChatMessage, type: MessageReactionType) => void;
+  onRemoveMessageReaction?: (
+    message: ChatMessage,
+    type?: MessageReactionType,
+  ) => void;
+  onOpenMessageReactions?: (message: ChatMessage) => void;
   onRetryMessage?: (message: ChatMessage) => void;
   onRemoveFailedMessage?: (message: ChatMessage) => void;
   onJumpToMessage?: (messageId: string) => void;
@@ -48,22 +62,33 @@ function formatMessageTime(isoString: string): string {
 
 export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   message,
+  currentUserId,
   isOutgoing,
   showSenderMeta,
   showTimestamp = true,
   isHighlighted = false,
+  isLocked = false,
+  isSenderBlockedByMe = false,
+  isReplySenderBlockedByMe = false,
   onOpenLightbox,
   onOpenPost,
   onOpenUserProfile,
   onReplyMessage,
   onForwardMessage,
+  onReactMessage,
+  onRemoveMessageReaction,
+  onOpenMessageReactions,
   onRetryMessage,
   onRemoveFailedMessage,
   onJumpToMessage,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isRevealedBlocked, setIsRevealedBlocked] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
+
+  const isMaskedBlockedMessage =
+    !isOutgoing && isSenderBlockedByMe && !isRevealedBlocked;
 
   useClickOutside(menuContainerRef, () => {
     if (isMenuOpen) {
@@ -81,6 +106,20 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   const isSending = message.deliveryStatus === 'SENDING';
   const isFailed = message.deliveryStatus === 'FAILED';
   const canInteract = !isSending && !isFailed;
+  const isAiMessage = Boolean(message.isAiAssistant);
+  const hasMessageReactions = (message.reactions?.totalCount ?? 0) > 0;
+  const canReactMessage =
+    canInteract &&
+    !isLocked &&
+    !isAiMessage &&
+    !isMaskedBlockedMessage &&
+    !message.id.startsWith('temp-') &&
+    Boolean(onReactMessage);
+  const showReactionBar =
+    canInteract &&
+    !isAiMessage &&
+    !isMaskedBlockedMessage &&
+    (hasMessageReactions || canReactMessage);
 
   const copyableText = getCopyableMessageText(message);
   const downloadableAttachments = attachments.filter(
@@ -124,6 +163,18 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   const renderReplyQuote = () => {
     const reply = message.replyTo;
     if (!reply) return null;
+
+    if (isReplySenderBlockedByMe) {
+      return (
+        <div
+          className={`mb-1 flex max-w-full flex-col rounded-2xl border border-dashed border-border bg-background/80 px-3 py-2 text-xs italic text-muted ${
+            isOutgoing ? 'items-end text-right' : 'items-start text-left'
+          }`}
+        >
+          <span>Tin nhắn từ người bạn đã chặn</span>
+        </div>
+      );
+    }
 
     return (
       <button
@@ -401,8 +452,34 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   };
 
   const bubbleBodyWithStatus = (
-    <div className="relative max-w-full">
+    <div
+      className={`relative max-w-full ${hasMessageReactions ? 'mb-3.5' : ''}`}
+    >
       {renderBubbleContent()}
+      {showReactionBar && (
+        <ChatMessageReactionBar
+          messageId={message.id}
+          reactions={message.reactions}
+          currentUserId={currentUserId}
+          isOutgoing={isOutgoing}
+          canReact={canReactMessage}
+          onReact={
+            onReactMessage
+              ? (type) => onReactMessage(message, type)
+              : undefined
+          }
+          onRemoveReaction={
+            onRemoveMessageReaction
+              ? (type) => onRemoveMessageReaction(message, type)
+              : undefined
+          }
+          onOpenReactionsModal={
+            onOpenMessageReactions
+              ? () => onOpenMessageReactions(message)
+              : undefined
+          }
+        />
+      )}
       {isSending && (
         <div
           aria-label="Đang gửi tin nhắn"
@@ -549,9 +626,38 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                 </span>
               ))}
 
-            {renderReplyQuote()}
-            {bubbleBodyWithStatus}
-            {renderFailedActions()}
+            {isMaskedBlockedMessage ? (
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-2xl rounded-bl-sm border border-dashed border-border bg-card/85 px-3.5 py-2 text-xs text-muted shadow-xs">
+                <span className="inline-flex items-center gap-1.5">
+                  <ChatBanIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+                  <span className="italic">Bạn đã chặn người dùng này</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsRevealedBlocked(true)}
+                  className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
+                >
+                  <ChatEyeIcon className="h-3 w-3" />
+                  <span>Xem tin nhắn</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                {renderReplyQuote()}
+                {bubbleBodyWithStatus}
+                {renderFailedActions()}
+                {isSenderBlockedByMe && isRevealedBlocked && (
+                  <button
+                    type="button"
+                    onClick={() => setIsRevealedBlocked(false)}
+                    className="mt-1 ml-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    <ChatEyeOffIcon className="h-3 w-3" />
+                    <span>Ẩn lại</span>
+                  </button>
+                )}
+              </>
+            )}
 
             {message.isAiAssistant && message.aiStatus === 'STOPPED' && (
               <span className="mt-1 pl-1 text-[11px] text-muted">
@@ -566,7 +672,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
             )}
           </div>
 
-          {renderActionToolbar()}
+          {!isMaskedBlockedMessage && renderActionToolbar()}
         </div>
       </div>
     </div>

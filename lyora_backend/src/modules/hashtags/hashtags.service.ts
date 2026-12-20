@@ -15,8 +15,10 @@ import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { RedisService } from '../../redis/redis.service';
+import { UserBlocksService } from '../blocks/blocks.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
+import { GroupPostApprovalStatus } from '../groups/enums/group.enums';
 import { Post } from '../posts/entities/post.entity';
 import {
   PostModerationStatus,
@@ -103,6 +105,8 @@ export class HashtagsService {
     private readonly friendshipRepository: Repository<Friendship>,
     @Optional()
     private readonly redisService?: RedisService,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
   ) {}
 
   async assertNoBlockedHashtags(content: string): Promise<void> {
@@ -365,22 +369,44 @@ export class HashtagsService {
       return [];
     }
 
-    const blockedRelations = await friendshipRepo
-      .createQueryBuilder('friendship')
-      .where('friendship.status = :blockedStatus', {
-        blockedStatus: FriendshipStatus.BLOCKED,
-      })
-      .andWhere(
-        '((friendship.userId = :actorId AND friendship.friendId IN (:...candidateIds)) OR (friendship.friendId = :actorId AND friendship.userId IN (:...candidateIds)))',
-        { actorId, candidateIds: activeCandidateIds },
-      )
-      .getMany();
+    const [blockedRelations, tableBlockMap] = await Promise.all([
+      friendshipRepo
+        .createQueryBuilder('friendship')
+        .where('friendship.status = :blockedStatus', {
+          blockedStatus: FriendshipStatus.BLOCKED,
+        })
+        .andWhere(
+          '((friendship.userId = :actorId AND friendship.friendId IN (:...candidateIds)) OR (friendship.friendId = :actorId AND friendship.userId IN (:...candidateIds)))',
+          { actorId, candidateIds: activeCandidateIds },
+        )
+        .getMany(),
+      this.userBlocksService
+        ? this.userBlocksService.getBlockMapForPartners(
+            actorId,
+            activeCandidateIds,
+          )
+        : Promise.resolve(
+            new Map<
+              string,
+              {
+                isBlockedByMe: boolean;
+                isBlockedByTarget: boolean;
+                isAnyBlocked: boolean;
+              }
+            >(),
+          ),
+    ]);
 
     const blockedIds = new Set(
       blockedRelations.map((rel) =>
         rel.userId === actorId ? rel.friendId : rel.userId,
       ),
     );
+    for (const [partnerId, status] of tableBlockMap.entries()) {
+      if (status.isAnyBlocked) {
+        blockedIds.add(partnerId);
+      }
+    }
 
     return normalized.filter(
       (item) => activeSet.has(item.userId) && !blockedIds.has(item.userId),
@@ -489,10 +515,11 @@ export class HashtagsService {
       .leftJoin(
         Post,
         'p',
-        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND p."deletedAt" IS NULL',
+        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND (p."groupId" IS NULL OR p."groupApprovalStatus" = :approvedGroupPostStatus) AND p."deletedAt" IS NULL',
         {
           activePostStatus: PostModerationStatus.ACTIVE,
           publicVisibility: PostVisibility.PUBLIC,
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
         },
       )
       .select('h.id', 'id')
@@ -554,10 +581,11 @@ export class HashtagsService {
       .leftJoin(
         Post,
         'p',
-        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND p."deletedAt" IS NULL',
+        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND (p."groupId" IS NULL OR p."groupApprovalStatus" = :approvedGroupPostStatus) AND p."deletedAt" IS NULL',
         {
           activePostStatus: PostModerationStatus.ACTIVE,
           publicVisibility: PostVisibility.PUBLIC,
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
         },
       )
       .select('h.id', 'id')
@@ -642,10 +670,11 @@ export class HashtagsService {
       .innerJoin(
         Post,
         'p',
-        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND p."deletedAt" IS NULL',
+        'p.id = ph.post_id AND p."moderationStatus" = :activePostStatus AND p.visibility = :publicVisibility AND (p."groupId" IS NULL OR p."groupApprovalStatus" = :approvedGroupPostStatus) AND p."deletedAt" IS NULL',
         {
           activePostStatus: PostModerationStatus.ACTIVE,
           publicVisibility: PostVisibility.PUBLIC,
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
         },
       )
       .select('COUNT(DISTINCT p.id)', 'postsCount')

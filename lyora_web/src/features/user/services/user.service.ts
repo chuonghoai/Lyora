@@ -9,6 +9,7 @@ import type {
   AdminUsersSummaryCounts,
   AdminUserSummaryItem,
   CreateAdminUserPayload,
+  DeleteUserResponse,
   FlagProfileMediaViolationPayload,
   LockUserPayload,
   UpdateUserProfilePayload,
@@ -27,6 +28,7 @@ export interface IUserService {
   createUser(payload: CreateAdminUserPayload): Promise<AdminUserSummaryItem>;
   lockUser(userId: string, payload: LockUserPayload): Promise<AdminUserSummaryItem>;
   unlockUser(userId: string): Promise<AdminUserSummaryItem>;
+  deleteUser(userId: string): Promise<DeleteUserResponse>;
   flagAvatarViolation(
     userId: string,
     payload: FlagProfileMediaViolationPayload,
@@ -43,6 +45,7 @@ const EMPTY_SUMMARY: AdminUsersSummaryCounts = {
   all: 0,
   client: 0,
   admin: 0,
+  superAdmin: 0,
   active: 0,
   locked: 0,
   online: 0,
@@ -128,6 +131,14 @@ export class UserService implements IUserService {
 
   async unlockUser(userId: string): Promise<AdminUserSummaryItem> {
     const response = await this.repository.unlockUser(userId.trim());
+    return response.data;
+  }
+
+  async deleteUser(userId: string): Promise<DeleteUserResponse> {
+    if (!this.repository.deleteUser) {
+      throw new Error('Chức năng xóa tài khoản hiện chưa khả dụng.');
+    }
+    const response = await this.repository.deleteUser(userId.trim());
     return response.data;
   }
 

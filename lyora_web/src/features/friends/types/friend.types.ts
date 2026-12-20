@@ -36,6 +36,8 @@ export interface FriendDiscoveryItem {
   friendshipStatus: FriendshipStatus;
   mutualFriendsCount: number;
   isOnline?: boolean;
+  isBlockedByMe?: boolean;
+  isBlockedByPartner?: boolean;
 }
 
 export interface FriendSuggestionItem extends FriendDiscoveryItem {

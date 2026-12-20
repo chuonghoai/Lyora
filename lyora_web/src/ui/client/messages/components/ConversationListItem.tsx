@@ -7,6 +7,7 @@ interface ConversationListItemProps {
   conversation: ConversationSummary;
   isSelected: boolean;
   unreadCount?: number;
+  blockedByMeUserIds?: ReadonlySet<string>;
   onSelect: (id: string) => void;
   onPrefetch?: (id: string) => void;
 }
@@ -15,12 +16,26 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
   conversation,
   isSelected,
   unreadCount = 0,
+  blockedByMeUserIds,
   onSelect,
   onPrefetch,
 }) => {
   const badgeText = unreadCount > 99 ? '99+' : unreadCount > 0 ? String(unreadCount) : '';
   const isGroup = conversation.type === 'GROUP';
-  const isOnline = Boolean(conversation.directParticipant?.isOnline);
+  const isDirectBlocked = Boolean(
+    !isGroup &&
+      (conversation.isBlockedByMe ||
+        conversation.isBlockedByPartner ||
+        conversation.canSendMessage === false),
+  );
+  const isOnline = Boolean(
+    !isDirectBlocked && conversation.directParticipant?.isOnline,
+  );
+  const isLastMessageFromBlockedUser = Boolean(
+    isGroup &&
+      conversation.lastMessage?.senderId &&
+      blockedByMeUserIds?.has(conversation.lastMessage.senderId),
+  );
 
   const initial = (conversation.title || 'L').charAt(0).toUpperCase();
 
@@ -87,9 +102,16 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
       {/* Info */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-1">
-          <h3 className="truncate text-sm font-medium leading-tight">
-            {conversation.title}
-          </h3>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h3 className="truncate text-sm font-medium leading-tight">
+              {conversation.title}
+            </h3>
+            {!isGroup && conversation.isBlockedByMe && (
+              <span className="shrink-0 rounded bg-error/10 px-1.5 py-0.5 text-[10px] font-semibold text-error">
+                Đã chặn
+              </span>
+            )}
+          </div>
           <span className="shrink-0 text-[11px] text-muted">
             {formattedTime}
           </span>
@@ -98,20 +120,26 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
         <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted">
           <div className="min-w-0 flex-1">
             {conversation.lastMessage ? (
-              <p
-                className={`truncate text-xs ${
-                  unreadCount > 0 && !isSelected
-                    ? 'font-semibold text-foreground'
-                    : 'text-muted'
-                }`}
-              >
-                {isGroup && (
-                  <span className="font-medium text-foreground">
-                    {conversation.lastMessage.senderName}:{' '}
-                  </span>
-                )}
-                {conversation.lastMessage.previewText}
-              </p>
+              isLastMessageFromBlockedUser ? (
+                <p className="truncate text-xs italic text-muted">
+                  Tin nhắn từ người bạn đã chặn
+                </p>
+              ) : (
+                <p
+                  className={`truncate text-xs ${
+                    unreadCount > 0 && !isSelected
+                      ? 'font-semibold text-foreground'
+                      : 'text-muted'
+                  }`}
+                >
+                  {isGroup && (
+                    <span className="font-medium text-foreground">
+                      {conversation.lastMessage.senderName}:{' '}
+                    </span>
+                  )}
+                  {conversation.lastMessage.previewText}
+                </p>
+              )
             ) : isGroup ? (
               <span className="inline-flex items-center gap-1 rounded bg-secondary/80 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                 <UsersIcon className="h-3 w-3" />

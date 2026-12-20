@@ -23,9 +23,15 @@ import {
   SupportConversationType,
 } from '../support/enums/support.enums';
 import { User } from '../users/entities/user.entity';
+import { MessageReaction } from './entities/message-reaction.entity';
 import { Message } from './entities/message.entity';
-import { MessageConversationScope, MessageType } from './enums/message.enums';
 import {
+  MessageConversationScope,
+  MessageReactionType,
+  MessageType,
+} from './enums/message.enums';
+import {
+  buildMessageReactionSummary,
   extractPostIdFromLinkInput,
   MessagesService,
 } from './messages.service';
@@ -1064,6 +1070,260 @@ describe('MessagesService', () => {
 
       expect(qb.distinctOn).toHaveBeenCalledWith(['m.socialConversationId']);
       expect(qb.orderBy).toHaveBeenCalledWith('m.socialConversationId', 'ASC');
+    });
+
+    it('chặn gửi tin nhắn trực tiếp SOCIAL khi người gửi đã bị đối phương chặn', async () => {
+      const userBlocksMock = {
+        getBlockStatus: jest.fn().mockResolvedValue({
+          isBlockedByMe: false,
+          isBlockedByTarget: true,
+          isAnyBlocked: true,
+        }),
+      };
+
+      const serviceWithBlocks = new MessagesService(
+        messageRepo as unknown as Repository<Message>,
+        convRepo as unknown as Repository<Conversation>,
+        convMemberRepo as unknown as Repository<ConversationMember>,
+        supportConvRepo as unknown as Repository<SupportConversation>,
+        supportMemberRepo as unknown as Repository<SupportConversationMember>,
+        supportReqRepo as unknown as Repository<SupportRequest>,
+        postRepo as unknown as Repository<Post>,
+        friendshipRepo as unknown as Repository<Friendship>,
+        userRepo as unknown as Repository<User>,
+        cloudinaryService as unknown as CloudinaryService,
+        realtimeGateway as unknown as RealtimeGateway,
+        dataSource as unknown as DataSource,
+        userBlocksMock as never,
+      );
+
+      convRepo.findOne.mockResolvedValue({
+        id: socialConvId,
+        type: 'DIRECT',
+      });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+
+      await expect(
+        serviceWithBlocks.sendMessageRealtime(clientB, {
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: socialConvId,
+          type: MessageType.TEXT,
+          content: 'Tin nhắn từ người bị chặn',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Message Reactions (Zalo-style cumulative)', () => {
+    const messageId = '77777777-7777-4777-8777-777777777777';
+
+    it('buildMessageReactionSummary tổng hợp cộng dồn số lần thả, topTypes và danh sách người thả cảm xúc', () => {
+      const rows = [
+        {
+          id: 'r-1',
+          messageId,
+          userId: clientA.id,
+          type: MessageReactionType.LOVE,
+          count: 3,
+          updatedAt: new Date('2026-12-19T02:00:00.000Z'),
+          user: {
+            id: clientA.id,
+            fullName: 'Minh An',
+            avatarUrl: null,
+            role: UserRole.CLIENT,
+          },
+        },
+        {
+          id: 'r-2',
+          messageId,
+          userId: clientA.id,
+          type: MessageReactionType.HAHA,
+          count: 1,
+          updatedAt: new Date('2026-12-19T02:01:00.000Z'),
+          user: {
+            id: clientA.id,
+            fullName: 'Minh An',
+            avatarUrl: null,
+            role: UserRole.CLIENT,
+          },
+        },
+        {
+          id: 'r-3',
+          messageId,
+          userId: clientB.id,
+          type: MessageReactionType.LIKE,
+          count: 2,
+          updatedAt: new Date('2026-12-19T02:02:00.000Z'),
+          user: {
+            id: clientB.id,
+            fullName: 'Gia Huy',
+            avatarUrl: 'https://cdn.example/b.png',
+            role: UserRole.CLIENT,
+          },
+        },
+      ] as unknown as MessageReaction[];
+
+      const summary = buildMessageReactionSummary(rows);
+      expect(summary.totalCount).toBe(6);
+      expect(summary.breakdown.LOVE).toBe(3);
+      expect(summary.breakdown.LIKE).toBe(2);
+      expect(summary.breakdown.HAHA).toBe(1);
+      expect(summary.topTypes).toEqual([
+        MessageReactionType.LOVE,
+        MessageReactionType.LIKE,
+        MessageReactionType.HAHA,
+      ]);
+      expect(summary.reactors).toHaveLength(2);
+      expect(summary.reactors[0]).toMatchObject({
+        userId: clientB.id,
+        totalCount: 2,
+        lastReactionType: MessageReactionType.LIKE,
+      });
+      expect(summary.reactors[1]).toMatchObject({
+        userId: clientA.id,
+        totalCount: 4,
+        lastReactionType: MessageReactionType.HAHA,
+      });
+    });
+
+    it('reactToMessage cộng dồn count và phát event message.reaction.updated tới toàn bộ thành viên', async () => {
+      const storedRows: MessageReaction[] = [];
+      const reactionRepo = {
+        findOne: jest.fn(
+          ({
+            where,
+          }: {
+            where: {
+              messageId: string;
+              userId: string;
+              type: MessageReactionType;
+            };
+          }) =>
+            Promise.resolve(
+              storedRows.find(
+                (r) =>
+                  r.messageId === where.messageId &&
+                  r.userId === where.userId &&
+                  r.type === where.type,
+              ) ?? null,
+            ),
+        ),
+        create: jest.fn((v: Partial<MessageReaction>) => ({
+          id: `react-${storedRows.length + 1}`,
+          createdAt: new Date('2026-12-19T02:00:00.000Z'),
+          updatedAt: new Date('2026-12-19T02:00:00.000Z'),
+          user: {
+            id: clientA.id,
+            fullName: 'Minh An',
+            avatarUrl: null,
+            role: UserRole.CLIENT,
+          },
+          ...v,
+        })),
+        save: jest.fn((entity: MessageReaction) => {
+          const idx = storedRows.findIndex((r) => r.id === entity.id);
+          if (idx >= 0) storedRows[idx] = entity;
+          else storedRows.push(entity);
+          return Promise.resolve(entity);
+        }),
+        find: jest.fn(() => Promise.resolve([...storedRows])),
+        delete: jest.fn(
+          (criteria: {
+            messageId: string;
+            userId: string;
+            type?: MessageReactionType;
+          }) => {
+            for (let i = storedRows.length - 1; i >= 0; i -= 1) {
+              const row = storedRows[i];
+              if (
+                row.messageId === criteria.messageId &&
+                row.userId === criteria.userId &&
+                (!criteria.type || row.type === criteria.type)
+              ) {
+                storedRows.splice(i, 1);
+              }
+            }
+            return Promise.resolve({ affected: 1 });
+          },
+        ),
+      };
+
+      const serviceWithReactions = new MessagesService(
+        messageRepo as unknown as Repository<Message>,
+        convRepo as unknown as Repository<Conversation>,
+        convMemberRepo as unknown as Repository<ConversationMember>,
+        supportConvRepo as unknown as Repository<SupportConversation>,
+        supportMemberRepo as unknown as Repository<SupportConversationMember>,
+        supportReqRepo as unknown as Repository<SupportRequest>,
+        postRepo as unknown as Repository<Post>,
+        friendshipRepo as unknown as Repository<Friendship>,
+        userRepo as unknown as Repository<User>,
+        cloudinaryService as unknown as CloudinaryService,
+        realtimeGateway as unknown as RealtimeGateway,
+        dataSource as unknown as DataSource,
+        undefined,
+        reactionRepo as unknown as Repository<MessageReaction>,
+      );
+
+      messageRepo.findOne.mockResolvedValue({
+        id: messageId,
+        conversationScope: MessageConversationScope.SOCIAL,
+        socialConversationId: socialConvId,
+        supportConversationId: null,
+      });
+      convRepo.findOne.mockResolvedValue({ id: socialConvId, type: 'DIRECT' });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+      userRepo.findOne.mockResolvedValue({
+        id: clientA.id,
+        fullName: 'Minh An',
+      });
+
+      const first = await serviceWithReactions.reactToMessage(
+        clientA,
+        messageId,
+        MessageReactionType.LOVE,
+      );
+      expect(first.reactions.totalCount).toBe(1);
+      expect(first.reactions.breakdown.LOVE).toBe(1);
+
+      const second = await serviceWithReactions.reactToMessage(
+        clientA,
+        messageId,
+        MessageReactionType.LOVE,
+      );
+      expect(second.reactions.totalCount).toBe(2);
+      expect(second.reactions.breakdown.LOVE).toBe(2);
+      expect(realtimeGateway.emitToUsers).toHaveBeenLastCalledWith(
+        [clientA.id, clientB.id],
+        'message.reaction.updated',
+        expect.objectContaining({
+          messageId,
+          action: 'ADD',
+          reactionType: MessageReactionType.LOVE,
+        }),
+      );
+
+      const removed = await serviceWithReactions.removeMessageReaction(
+        clientA,
+        messageId,
+      );
+      expect(removed.reactions.totalCount).toBe(0);
+      expect(removed.reactions.reactors).toHaveLength(0);
+      expect(realtimeGateway.emitToUsers).toHaveBeenLastCalledWith(
+        [clientA.id, clientB.id],
+        'message.reaction.updated',
+        expect.objectContaining({
+          messageId,
+          action: 'REMOVE',
+          reactionType: null,
+        }),
+      );
     });
   });
 });

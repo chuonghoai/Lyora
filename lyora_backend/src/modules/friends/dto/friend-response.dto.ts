@@ -6,4 +6,6 @@ export class FriendResponseDto {
   location: string | null;
   friendshipStatus: 'FRIEND';
   isOnline: boolean;
+  isBlockedByMe?: boolean;
+  isBlockedByPartner?: boolean;
 }

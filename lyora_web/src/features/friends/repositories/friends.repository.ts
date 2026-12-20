@@ -20,6 +20,7 @@ export interface IFriendsRepository {
     page?: number;
     limit?: number;
     search?: string;
+    excludeBlocked?: boolean;
   }): Promise<ApiResponse<PaginatedFriendsResult>>;
   getSuggestions(
     params?: FriendSuggestionsQueryParams,
@@ -49,7 +50,12 @@ export class FriendsRepository implements IFriendsRepository {
   }
 
   async getAcceptedFriendsPaginated(
-    params: { page?: number; limit?: number; search?: string } = {},
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      excludeBlocked?: boolean;
+    } = {},
   ): Promise<ApiResponse<PaginatedFriendsResult>> {
     return apiClient.get<
       ApiResponse<PaginatedFriendsResult>,
@@ -59,6 +65,7 @@ export class FriendsRepository implements IFriendsRepository {
         page: params.page ?? 1,
         limit: params.limit ?? 15,
         ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+        ...(params.excludeBlocked ? { excludeBlocked: true } : {}),
       },
     });
   }

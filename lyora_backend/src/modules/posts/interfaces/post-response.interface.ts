@@ -2,7 +2,13 @@ import { PostMediaItem } from './post-media.interface';
 import type { MentionResponseItem } from '../../hashtags/interfaces/hashtag.interface';
 import type { ProfileMediaViolationDto } from '../../users/dto/flag-profile-media-violation.dto';
 import {
+  GroupMemberRole,
+  GroupPostApprovalStatus,
+  GroupPrivacy,
+} from '../../groups/enums/group.enums';
+import {
   PostAppealStatus,
+  PostMediaType,
   PostModerationStatus,
   PostReactionType,
   PostShareMode,
@@ -80,6 +86,13 @@ export interface PostTaggedUserResponse {
   fullName: string;
 }
 
+export interface PostGroupSummaryResponse {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  privacy: GroupPrivacy;
+}
+
 export interface PostResponse {
   id: string;
   author: PostAuthorResponse;
@@ -90,8 +103,15 @@ export interface PostResponse {
   taggedUsers?: PostTaggedUserResponse[];
   hashtags?: string[];
   mentions?: MentionResponseItem[];
+  group?: PostGroupSummaryResponse | null;
+  groupApprovalStatus?: GroupPostApprovalStatus | null;
+  groupRejectionReason?: string | null;
+  groupReviewedAt?: string | null;
+  groupPinnedAt?: string | null;
+  authorGroupRole?: GroupMemberRole | null;
   sharedPostId?: string | null;
   sharedPost?: SharedPostPreviewResponse | null;
+  isSharedPostUnavailable?: boolean;
   moderationStatus: PostModerationStatus;
   moderationReason?: string | null;
   moderatedAt?: string | null;
@@ -108,4 +128,33 @@ export interface PostResponse {
   isBookmarked: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ActivityPostSummaryResponse {
+  id: string;
+  content: string;
+  author: {
+    id: string;
+    fullName: string;
+    avatarUrl: string | null;
+  };
+  visibility: PostVisibility;
+  mediaPreviewUrl: string | null;
+  mediaType: PostMediaType | null;
+  reactionsCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  createdAt: string;
+}
+
+export interface MyActivityItemResponse {
+  id: string;
+  type: 'REACTED' | 'COMMENTED' | 'SHARED' | 'SAVED';
+  reactionType?: PostReactionType;
+  commentId?: string;
+  commentContent?: string;
+  shareMode?: PostShareMode;
+  sharedPostCopyId?: string | null;
+  createdAt: string;
+  post: ActivityPostSummaryResponse;
 }

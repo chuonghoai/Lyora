@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AppImage,
   Button,
+  EmptyState,
   ErrorState,
   formatDateTime,
   LoadingSpinner,
@@ -222,24 +223,21 @@ export const AdminUserPostDetailModal: React.FC<
               <div className="h-40 rounded-xl bg-border/60" />
             </div>
           ) : isNotFound ? (
-            <div className="py-8 px-4 text-center space-y-4">
-              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-warning/30 bg-warning/10 text-warning">
-                <EyeOffIcon className="w-6 h-6" />
-              </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <h3 className="text-base font-semibold text-foreground">
-                  Không tìm thấy bài viết trong cơ sở dữ liệu
-                </h3>
-                <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                  Bài viết với mã <span className="font-mono text-foreground">{postId}</span> không tồn tại, đã bị gỡ bỏ khỏi hệ thống hoặc đường dẫn không hợp lệ.
-                </p>
-              </div>
-              <div className="flex items-center justify-center gap-2">
-                <Button type="button" variant="primary" onClick={onClose}>
-                  Đóng và quay lại hồ sơ
-                </Button>
-              </div>
-            </div>
+            <EmptyState
+              icon={<EyeOffIcon className="w-6 h-6" />}
+              title="Bài viết không tồn tại hoặc đã bị xóa"
+              description={
+                postId
+                  ? `Bài viết với mã ${postId} không tồn tại, đã bị xóa vĩnh viễn khỏi cơ sở dữ liệu hoặc đường dẫn không hợp lệ.`
+                  : 'Bài viết này không tồn tại hoặc đã bị xóa vĩnh viễn khỏi cơ sở dữ liệu.'
+              }
+              action={{
+                label: 'Đóng và quay lại hồ sơ',
+                onClick: onClose,
+                variant: 'primary',
+              }}
+              className="my-2"
+            />
           ) : isError || !post ? (
             <ErrorState
               title="Không thể tải chi tiết bài viết"

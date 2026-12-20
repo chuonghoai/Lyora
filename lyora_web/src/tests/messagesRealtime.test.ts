@@ -10,16 +10,22 @@ import {
   appendMessageToInfiniteCache,
   applyConversationReadCache,
   applyIncomingMessageUnreadCache,
+  applyOptimisticMessageReaction,
+  applyOptimisticMessageReactionRemove,
   EMPTY_MESSAGE_UNREAD_SUMMARY,
   extractPostIdFromLink,
   formatMessageBadgeCount,
+  getMyMessageReactionState,
+  MAX_MESSAGE_REACTION_COUNT_PER_TYPE,
   messageKeys,
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
   removeOptimisticMessageFromCache,
   sendTextMessageSchema,
+  updateMessageReactionsInCache,
   updateOptimisticMessageStatus,
   type ChatMessage,
+  type MessageReactionSummary,
   type MessageUnreadSummary,
   type PaginatedMessages,
 } from '@/features/messages';
@@ -340,6 +346,7 @@ describe('Realtime Messaging Layer & Contracts', () => {
       | 'pendingPost'
       | 'replyingMessage'
       | 'forwardingMessage'
+      | 'reactionsModalMessage'
       | 'forwardTargets'
       | 'isRecordingAudio'
       | 'recordingDuration'
@@ -356,6 +363,10 @@ describe('Realtime Messaging Layer & Contracts', () => {
       | 'handleOpenForwardModal'
       | 'handleCloseForwardModal'
       | 'handleForwardMessageToTarget'
+      | 'handleReactMessage'
+      | 'handleRemoveMessageReaction'
+      | 'handleOpenMessageReactions'
+      | 'handleCloseMessageReactions'
       | 'handlePickFiles'
       | 'handleRemovePendingFile'
       | 'handleStartRecording'
@@ -746,6 +757,119 @@ describe('Realtime Messaging Layer & Contracts', () => {
         ExpectedShareFriendsKeys
       > = true;
       expect(isContractValid).toBe(true);
+    });
+  });
+
+  describe('Zalo-style Message Reactions (optimistic & cache sync)', () => {
+    const actorA = {
+      id: 'user-a',
+      fullName: 'Minh Anh',
+      avatarUrl: null,
+      role: 'CLIENT' as const,
+    };
+    const actorB = {
+      id: 'user-b',
+      fullName: 'Hoàng Nam',
+      avatarUrl: null,
+      role: 'ADMIN' as const,
+    };
+
+    it('cộng dồn nhiều lần thả cảm xúc cho cùng một tin nhắn, trộn nhiều loại và giới hạn tối đa 50 mỗi loại', () => {
+      let summary = applyOptimisticMessageReaction(undefined, actorA, 'LOVE');
+      summary = applyOptimisticMessageReaction(summary, actorA, 'LOVE');
+      summary = applyOptimisticMessageReaction(summary, actorA, 'HAHA');
+      summary = applyOptimisticMessageReaction(summary, actorB, 'LIKE');
+
+      expect(summary.totalCount).toBe(4);
+      expect(summary.breakdown.LOVE).toBe(2);
+      expect(summary.breakdown.HAHA).toBe(1);
+      expect(summary.breakdown.LIKE).toBe(1);
+      expect(summary.topTypes[0]).toBe('LOVE');
+      expect(summary.topTypes).toHaveLength(3);
+
+      const myState = getMyMessageReactionState(summary, 'user-a');
+      expect(myState.hasReacted).toBe(true);
+      expect(myState.myTotalCount).toBe(3);
+      expect(myState.myLastReactionType).toBe('HAHA');
+      expect(myState.myBreakdown).toEqual({ LOVE: 2, HAHA: 1 });
+
+      // Giới hạn tối đa MAX_MESSAGE_REACTION_COUNT_PER_TYPE (50) cho mỗi loại
+      for (let i = 0; i < MAX_MESSAGE_REACTION_COUNT_PER_TYPE + 5; i += 1) {
+        summary = applyOptimisticMessageReaction(summary, actorA, 'LOVE');
+      }
+      expect(summary.breakdown.LOVE).toBe(MAX_MESSAGE_REACTION_COUNT_PER_TYPE);
+    });
+
+    it('gỡ từng loại cảm xúc hoặc gỡ toàn bộ cảm xúc của người dùng hiện tại', () => {
+      let summary = applyOptimisticMessageReaction(undefined, actorA, 'LOVE');
+      summary = applyOptimisticMessageReaction(summary, actorA, 'HAHA');
+      summary = applyOptimisticMessageReaction(summary, actorB, 'WOW');
+
+      // Chỉ gỡ HAHA của actorA -> giữ LOVE của actorA và WOW của actorB
+      summary = applyOptimisticMessageReactionRemove(summary, 'user-a', 'HAHA');
+      expect(summary.totalCount).toBe(2);
+      expect(summary.breakdown.HAHA).toBe(0);
+      expect(summary.breakdown.LOVE).toBe(1);
+      expect(summary.breakdown.WOW).toBe(1);
+
+      // Gỡ toàn bộ cảm xúc của actorA -> chỉ còn WOW của actorB
+      summary = applyOptimisticMessageReactionRemove(summary, 'user-a');
+      expect(summary.totalCount).toBe(1);
+      expect(summary.reactors).toHaveLength(1);
+      expect(summary.reactors[0].userId).toBe('user-b');
+      expect(getMyMessageReactionState(summary, 'user-a').hasReacted).toBe(false);
+    });
+
+    it('updateMessageReactionsInCache đồng bộ đồng thời infinite messages cache và reactions detail cache', () => {
+      const queryClient = new QueryClient();
+      const baseMsg: ChatMessage = {
+        id: 'msg-react-1',
+        scope: 'SOCIAL',
+        conversationId: 'conv-react-1',
+        senderId: 'user-b',
+        sender: {
+          id: 'user-b',
+          fullName: 'Hoàng Nam',
+          avatarUrl: null,
+          role: 'CLIENT',
+          isOnline: true,
+        },
+        type: 'TEXT',
+        content: 'Hẹn tối nay nhé!',
+        attachments: [],
+        sharedPostId: null,
+        sharedPostUrl: null,
+        sharedPost: null,
+        clientMessageId: 'cid-react-1',
+        createdAt: '2026-12-18T10:00:00.000Z',
+        updatedAt: '2026-12-18T10:00:00.000Z',
+      };
+
+      appendMessageToInfiniteCache(queryClient, baseMsg);
+
+      const nextSummary: MessageReactionSummary = applyOptimisticMessageReaction(
+        undefined,
+        actorA,
+        'LOVE',
+      );
+      updateMessageReactionsInCache(
+        queryClient,
+        'SOCIAL',
+        'conv-react-1',
+        'msg-react-1',
+        nextSummary,
+      );
+
+      const listCache = queryClient.getQueryData<{ pages: PaginatedMessages[] }>(
+        messageKeys.list('SOCIAL', 'conv-react-1'),
+      );
+      const detailCache = queryClient.getQueryData<MessageReactionSummary>(
+        messageKeys.reactions('msg-react-1'),
+      );
+
+      expect(listCache?.pages[0].items[0].reactions?.totalCount).toBe(1);
+      expect(listCache?.pages[0].items[0].reactions?.topTypes).toEqual(['LOVE']);
+      expect(detailCache?.totalCount).toBe(1);
     });
   });
 });

@@ -24,6 +24,12 @@ export type ViolationModalTarget =
       reason: string;
       flaggedAt?: string | null;
       postExcerpt?: string | null;
+    }
+  | {
+      kind: 'GROUP';
+      subjectName?: string;
+      reason: string;
+      flaggedAt?: string | null;
     };
 
 export const ExclamationAlertIcon: React.FC<{ className?: string }> = ({
@@ -218,7 +224,9 @@ export const ViolationDetailModal: React.FC<ViolationDetailModalProps> = ({
       ? 'Ảnh đại diện bị đánh dấu vi phạm'
       : target.kind === 'COVER'
         ? 'Ảnh bìa bị đánh dấu vi phạm'
-        : 'Bài viết bị đánh dấu vi phạm';
+        : target.kind === 'GROUP'
+          ? 'Hội nhóm bị đánh dấu vi phạm'
+          : 'Bài viết bị đánh dấu vi phạm';
 
   const evidenceLabel =
     target.kind === 'AVATAR'

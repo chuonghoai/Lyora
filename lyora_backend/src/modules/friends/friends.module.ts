@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
+import { BlocksModule } from '../blocks/blocks.module';
 import { ConversationMember } from '../conversations/entities/conversation-member.entity';
 import { PostHashtag } from '../hashtags/entities/post-hashtag.entity';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -32,6 +33,7 @@ import { FriendSuggestionRankingService } from './services/friend-suggestion-ran
       ConversationMember,
     ]),
     AiModule,
+    BlocksModule,
     NotificationsModule,
     RealtimeModule,
   ],

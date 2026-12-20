@@ -8,7 +8,14 @@ import {
   type UserRole,
 } from '@/core';
 import {
+  applyOptimisticMessageReaction,
+  applyOptimisticMessageReactionRemove,
+  createEmptyMessageReactionSummary,
+  decrementPendingMessageReaction,
   formatLastMessagePreview,
+  getMessageReactionsFromCache,
+  hasPendingMessageReaction,
+  incrementPendingMessageReaction,
   MAX_AUDIO_RECORDING_SECONDS,
   MAX_MESSAGE_FILES,
   MAX_MESSAGE_FILE_SIZE,
@@ -22,6 +29,9 @@ import {
   type ChatMessage,
   type MessageAttachment,
   type MessageConversationScope,
+  type MessageReactionSummary,
+  type MessageReactionType,
+  type MessageReactionUpdatedEvent,
   type MessageReplyPreview,
   type MessageSharedPostPreview,
   type SendMessageRealtimePayload,
@@ -131,6 +141,9 @@ export function useRealtimeConversationChat(
   );
   const [forwardingMessage, setForwardingMessage] =
     useState<ChatMessage | null>(null);
+  const [reactionsModalMessageId, setReactionsModalMessageId] = useState<
+    string | null
+  >(null);
   const [lightbox, setLightbox] = useState<ChatMediaLightboxState | null>(null);
   const [typingMap, setTypingMap] = useState<Record<string, TypingUserBadge>>(
     {},
@@ -148,6 +161,7 @@ export function useRealtimeConversationChat(
   const pendingFilesRef = useRef<PendingChatFile[]>([]);
   const recordedAudioRef = useRef<RecordedChatAudio | null>(null);
   const optimisticBlobUrlsRef = useRef<Map<string, string[]>>(new Map());
+  const reactionQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   const failedJobsRef = useRef<
     Map<
       string,
@@ -187,6 +201,7 @@ export function useRealtimeConversationChat(
     insertOptimisticMessage,
     updateOptimisticMessage,
     removeOptimisticMessage,
+    updateMessageReactions,
     invalidateConversationMessages,
     invalidateConversationMedia,
   } = useMessagesCacheActions();
@@ -269,6 +284,7 @@ export function useRealtimeConversationChat(
       setPendingPost(null);
       setReplyingMessage(null);
       setForwardingMessage(null);
+      setReactionsModalMessageId(null);
 
       for (const f of pendingFilesRef.current) {
         if (f.previewUrl.startsWith('blob:')) {
@@ -414,6 +430,33 @@ export function useRealtimeConversationChat(
       }, RECEIVER_TYPING_EXPIRE_MS);
     });
 
+    const unsubscribeReaction = webSocketService.subscribe<{
+      payload?: MessageReactionUpdatedEvent;
+    }>('message.reaction.updated', (event) => {
+      const payload = event?.payload;
+      if (
+        !payload ||
+        !payload.messageId ||
+        !payload.conversationId ||
+        !payload.scope ||
+        !payload.reactions
+      ) {
+        return;
+      }
+      if (
+        payload.actorId === currentUserId &&
+        hasPendingMessageReaction(payload.messageId)
+      ) {
+        return;
+      }
+      updateMessageReactions(
+        payload.scope,
+        payload.conversationId,
+        payload.messageId,
+        payload.reactions,
+      );
+    });
+
     let previousStatus = webSocketService.getStatus();
     const unsubscribeStatus = webSocketService.onStatusChange((nextStatus) => {
       const current = activeTargetRef.current;
@@ -435,6 +478,7 @@ export function useRealtimeConversationChat(
     return () => {
       unsubscribeMessage();
       unsubscribeTyping();
+      unsubscribeReaction();
       unsubscribeStatus();
     };
   }, [
@@ -442,6 +486,7 @@ export function useRealtimeConversationChat(
     currentUserId,
     invalidateConversationMedia,
     invalidateConversationMessages,
+    updateMessageReactions,
   ]);
 
   const handleComposerTextChange = useCallback(
@@ -1231,6 +1276,188 @@ export function useRealtimeConversationChat(
     setForwardingMessage(null);
   }, []);
 
+  const reactionsModalMessage = useMemo(
+    () =>
+      reactionsModalMessageId
+        ? (messages.find((m) => m.id === reactionsModalMessageId) ?? null)
+        : null,
+    [messages, reactionsModalMessageId],
+  );
+
+  const handleOpenMessageReactions = useCallback((message: ChatMessage) => {
+    setReactionsModalMessageId(message.id);
+  }, []);
+
+  const handleCloseMessageReactions = useCallback(() => {
+    setReactionsModalMessageId(null);
+  }, []);
+
+  const enqueueReactionMutation = useCallback(
+    (
+      message: ChatMessage,
+      previousSummary: MessageReactionSummary,
+      run: () => Promise<MessageReactionUpdatedEvent>,
+      fallbackErrorMessage: string,
+    ): Promise<void> => {
+      const { scope: msgScope, conversationId: convId, id: msgId } = message;
+      incrementPendingMessageReaction(msgId);
+
+      const previousTask =
+        reactionQueueRef.current.get(msgId) ?? Promise.resolve();
+      const nextTask = previousTask
+        .catch(() => {})
+        .then(async () => {
+          try {
+            const result = await run();
+            const remaining = decrementPendingMessageReaction(msgId);
+            if (remaining === 0) {
+              updateMessageReactions(
+                result.scope,
+                result.conversationId,
+                result.messageId,
+                result.reactions,
+              );
+            }
+          } catch (error: unknown) {
+            const remaining = decrementPendingMessageReaction(msgId);
+            const errMsg = isApiError(error)
+              ? error.message
+              : error instanceof Error
+                ? error.message
+                : fallbackErrorMessage;
+            toast.error(errMsg);
+            if (remaining === 0) {
+              try {
+                const fresh = await messageService.getMessageReactions(msgId);
+                updateMessageReactions(msgScope, convId, msgId, fresh);
+              } catch {
+                updateMessageReactions(msgScope, convId, msgId, previousSummary);
+              }
+            }
+          }
+        });
+
+      const trackedTask = nextTask.finally(() => {
+        if (reactionQueueRef.current.get(msgId) === trackedTask) {
+          reactionQueueRef.current.delete(msgId);
+        }
+      });
+      reactionQueueRef.current.set(msgId, trackedTask);
+      return trackedTask;
+    },
+    [updateMessageReactions],
+  );
+
+  const handleReactMessage = useCallback(
+    async (message: ChatMessage, type: MessageReactionType) => {
+      if (
+        isLocked ||
+        !resolvedSender.id ||
+        !message.id ||
+        message.isAiAssistant ||
+        message.deliveryStatus === 'SENDING' ||
+        message.deliveryStatus === 'FAILED'
+      ) {
+        return;
+      }
+
+      const previousSummary =
+        getMessageReactionsFromCache(
+          queryClient,
+          message.scope,
+          message.conversationId,
+          message.id,
+        ) ??
+        message.reactions ??
+        createEmptyMessageReactionSummary();
+      const optimisticSummary = applyOptimisticMessageReaction(
+        previousSummary,
+        resolvedSender,
+        type,
+      );
+
+      updateMessageReactions(
+        message.scope,
+        message.conversationId,
+        message.id,
+        optimisticSummary,
+      );
+
+      await enqueueReactionMutation(
+        message,
+        previousSummary,
+        () =>
+          messageService.reactMessageRealtime({
+            messageId: message.id,
+            type,
+          }),
+        'Không thể thả cảm xúc cho tin nhắn.',
+      );
+    },
+    [
+      enqueueReactionMutation,
+      isLocked,
+      queryClient,
+      resolvedSender,
+      updateMessageReactions,
+    ],
+  );
+
+  const handleRemoveMessageReaction = useCallback(
+    async (message: ChatMessage, type?: MessageReactionType) => {
+      if (
+        isLocked ||
+        !resolvedSender.id ||
+        !message.id ||
+        message.isAiAssistant ||
+        message.deliveryStatus === 'SENDING' ||
+        message.deliveryStatus === 'FAILED'
+      ) {
+        return;
+      }
+
+      const previousSummary =
+        getMessageReactionsFromCache(
+          queryClient,
+          message.scope,
+          message.conversationId,
+          message.id,
+        ) ??
+        message.reactions ??
+        createEmptyMessageReactionSummary();
+      const optimisticSummary = applyOptimisticMessageReactionRemove(
+        previousSummary,
+        resolvedSender.id,
+        type,
+      );
+
+      updateMessageReactions(
+        message.scope,
+        message.conversationId,
+        message.id,
+        optimisticSummary,
+      );
+
+      await enqueueReactionMutation(
+        message,
+        previousSummary,
+        () =>
+          messageService.removeMessageReactionRealtime({
+            messageId: message.id,
+            type,
+          }),
+        'Không thể gỡ cảm xúc của tin nhắn.',
+      );
+    },
+    [
+      enqueueReactionMutation,
+      isLocked,
+      queryClient,
+      resolvedSender.id,
+      updateMessageReactions,
+    ],
+  );
+
   const handleForwardMessageToTarget = useCallback(
     async (message: ChatMessage, target: ForwardTargetConversation) => {
       try {
@@ -1332,6 +1559,7 @@ export function useRealtimeConversationChat(
     pendingPost,
     replyingMessage,
     forwardingMessage,
+    reactionsModalMessage,
     isRecordingAudio,
     recordingDuration,
     recordingLevels,
@@ -1347,6 +1575,10 @@ export function useRealtimeConversationChat(
     handleOpenForwardModal,
     handleCloseForwardModal,
     handleForwardMessageToTarget,
+    handleReactMessage,
+    handleRemoveMessageReaction,
+    handleOpenMessageReactions,
+    handleCloseMessageReactions,
     handlePickFiles,
     handleRemovePendingFile,
     handleStartRecording,

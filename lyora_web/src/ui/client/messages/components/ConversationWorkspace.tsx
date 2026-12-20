@@ -1,12 +1,14 @@
 import React from 'react';
-import { AppImage, ErrorState } from '@/core';
+import { AppImage, Button, ErrorState } from '@/core';
 import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
+import { ChatMessageReactionsModal } from '@/ui/shared/ChatMessageReactionsModal';
 import type { MessagesController } from '../messages.controller';
 import {
   ArrowLeftIcon,
+  BanIcon,
   InfoIcon,
   UsersIcon,
 } from './ConversationIcons';
@@ -71,7 +73,8 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         ?.user ?? conversation.members?.[0]?.user
     : null;
   const directPartnerId = directPartner?.id;
-  const isPartnerOnline = Boolean(directPartner?.isOnline);
+  const isDirectBlocked = !isGroup && controller.activeDirectBlockState.isBlocked;
+  const isPartnerOnline = Boolean(!isDirectBlocked && directPartner?.isOnline);
 
   return (
     <div className="flex h-full flex-1 flex-col bg-background min-w-0">
@@ -199,14 +202,56 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         isLoadingOlder={controller.isLoadingOlderMessages}
         onLoadOlder={controller.handleLoadOlderMessages}
         typingUsers={controller.typingUsers}
+        isLocked={controller.isActiveChatLocked}
+        blockedSenderIds={isGroup ? controller.blockedByMeUserIds : undefined}
         onOpenLightbox={controller.handleOpenLightbox}
         onOpenPost={controller.handleOpenPostFromMessage}
         onOpenUserProfile={controller.handleOpenUserProfile}
-        onReplyMessage={controller.handleReplyMessage}
+        onReplyMessage={
+          controller.isActiveChatLocked ? undefined : controller.handleReplyMessage
+        }
         onForwardMessage={controller.handleOpenForwardModal}
+        onReactMessage={
+          controller.isActiveChatLocked
+            ? undefined
+            : (msg, type) => void controller.handleReactMessage(msg, type)
+        }
+        onRemoveMessageReaction={
+          controller.isActiveChatLocked
+            ? undefined
+            : (msg, type) =>
+                void controller.handleRemoveMessageReaction(msg, type)
+        }
+        onOpenMessageReactions={controller.handleOpenMessageReactions}
         onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
         onRemoveFailedMessage={controller.handleRemoveFailedMessage}
       />
+
+      {isDirectBlocked && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-error/25 bg-error/10 px-4 py-2.5 text-xs text-foreground"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <BanIcon className="h-4 w-4 shrink-0 text-error" />
+            <p className="text-foreground leading-snug">
+              {controller.activeDirectBlockState.blockReason ||
+                'Không thể gửi tin nhắn trong cuộc trò chuyện này.'}
+            </p>
+          </div>
+          {controller.activeDirectBlockState.isBlockedByMe && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={controller.blockFlow.isUnblocking}
+              onClick={controller.handleRequestUnblockDirectPartner}
+              className="h-8 shrink-0 px-3 py-1 text-xs bg-card"
+            >
+              Bỏ chặn
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Bottom Area: Unified Rounded Chat Composer */}
       <ChatComposerBar
@@ -231,6 +276,11 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         replyingMessage={controller.replyingMessage}
         onCancelReply={controller.handleCancelReply}
         isSending={controller.isSendingMessage}
+        disabled={controller.isActiveChatLocked}
+        lockedPlaceholder={
+          controller.activeDirectBlockState.blockReason ||
+          'Không thể gửi tin nhắn trong cuộc hội thoại này...'
+        }
         placeholder={`Nhắn tin tới ${conversation.title}...`}
       />
 
@@ -255,6 +305,18 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         onLoadMoreExtra={controller.handleLoadMoreExtraForwardTargets}
         onClose={controller.handleCloseForwardModal}
         onForwardToTarget={controller.handleForwardMessageToTarget}
+      />
+
+      <ChatMessageReactionsModal
+        isOpen={Boolean(controller.reactionsModalMessage)}
+        message={controller.reactionsModalMessage}
+        currentUserId={controller.currentUser?.id}
+        isLocked={controller.isActiveChatLocked}
+        onClose={controller.handleCloseMessageReactions}
+        onRemoveReaction={(msg, type) =>
+          void controller.handleRemoveMessageReaction(msg, type)
+        }
+        onOpenUserProfile={controller.handleOpenUserProfile}
       />
     </div>
   );

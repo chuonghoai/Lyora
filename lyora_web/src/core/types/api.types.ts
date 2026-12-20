@@ -34,7 +34,11 @@ export interface ApiError {
   isNetworkError?: boolean;
 }
 
-export type UserRole = 'CLIENT' | 'ADMIN';
+export type UserRole = 'CLIENT' | 'ADMIN' | 'SUPER_ADMIN';
+
+export function isAdminRole(role?: string | null): boolean {
+  return role === 'ADMIN' || role === 'SUPER_ADMIN';
+}
 
 export interface MediaViolationInfo {
   reason: string;

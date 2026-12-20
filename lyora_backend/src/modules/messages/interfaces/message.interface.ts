@@ -5,7 +5,11 @@ import {
   PostVisibility,
 } from '../../posts/enums/post.enums';
 import { PostMediaItem } from '../../posts/interfaces/post-media.interface';
-import { MessageConversationScope, MessageType } from '../enums/message.enums';
+import {
+  MessageConversationScope,
+  MessageReactionType,
+  MessageType,
+} from '../enums/message.enums';
 
 export interface MessageAttachment {
   id: string;
@@ -61,6 +65,37 @@ export interface MessageReplyPreview {
   isDeleted?: boolean;
 }
 
+export type MessageReactionBreakdown = Record<MessageReactionType, number>;
+
+export interface MessageReactorSummary {
+  userId: string;
+  fullName: string;
+  avatarUrl: string | null;
+  role: UserRole;
+  totalCount: number;
+  lastReactionType: MessageReactionType;
+  lastReactedAt: string;
+  breakdown: Partial<Record<MessageReactionType, number>>;
+}
+
+export interface MessageReactionSummary {
+  totalCount: number;
+  breakdown: MessageReactionBreakdown;
+  topTypes: MessageReactionType[];
+  reactors: MessageReactorSummary[];
+}
+
+export interface MessageReactionUpdatedPayload {
+  scope: MessageConversationScope;
+  conversationId: string;
+  messageId: string;
+  actorId: string;
+  actorName: string;
+  action: 'ADD' | 'REMOVE';
+  reactionType: MessageReactionType | null;
+  reactions: MessageReactionSummary;
+}
+
 export interface MessageResponse {
   id: string;
   scope: MessageConversationScope;
@@ -76,6 +111,7 @@ export interface MessageResponse {
   sharedPost: MessageSharedPostPreview | null;
   replyToMessageId: string | null;
   replyTo: MessageReplyPreview | null;
+  reactions?: MessageReactionSummary;
   clientMessageId: string | null;
   createdAt: string;
   updatedAt: string;

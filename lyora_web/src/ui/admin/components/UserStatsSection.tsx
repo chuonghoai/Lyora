@@ -29,11 +29,13 @@ interface UserStatsSectionProps {
 const ROLE_FILTER_OPTIONS: { value: UserRoleFilter; label: string }[] = [
   { value: 'ALL', label: 'Tất cả' },
   { value: 'CLIENT', label: 'Thành viên' },
-  { value: 'ADMIN', label: 'Quản trị' },
+  { value: 'ADMIN', label: 'Quản trị viên' },
+  { value: 'SUPER_ADMIN', label: 'Quản trị cấp cao' },
 ];
 
 const ROLE_LABELS: Record<RecentUserSummary['role'], string> = {
-  ADMIN: 'Quản trị',
+  SUPER_ADMIN: 'Quản trị cấp cao',
+  ADMIN: 'Quản trị viên',
   CLIENT: 'Thành viên',
 };
 
@@ -322,7 +324,8 @@ export const UserStatsSection: React.FC<UserStatsSectionProps> = ({
 
   const activePct = toPercent(stats.activeCount, stats.totalUsers);
   const clientPct = toPercent(stats.clientCount, stats.totalUsers);
-  const adminPct = toPercent(stats.adminCount, stats.totalUsers);
+  const superAdminCount = stats.superAdminCount ?? 0;
+  const adminPct = toPercent(stats.adminCount + superAdminCount, stats.totalUsers);
   const hasFilterActive = activeRoleFilter !== 'ALL' || filterQuery.trim().length > 0;
   const hasAnyRecentUsers = (stats.recentUsers?.length ?? 0) > 0;
 
@@ -375,6 +378,9 @@ export const UserStatsSection: React.FC<UserStatsSectionProps> = ({
           </p>
           <p className="text-xs text-muted tabular-nums">
             Thành viên · {stats.adminCount.toLocaleString('vi-VN')} Quản trị viên
+            {superAdminCount > 0
+              ? ` · ${superAdminCount.toLocaleString('vi-VN')} Quản trị cấp cao`
+              : ''}
           </p>
         </div>
       </div>
@@ -516,9 +522,11 @@ export const UserStatsSection: React.FC<UserStatsSectionProps> = ({
                             <span
                               className={[
                                 'inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium border',
-                                account.role === 'ADMIN'
-                                  ? 'border-secondary-strong bg-secondary text-primary'
-                                  : 'border-border bg-background text-foreground',
+                                account.role === 'SUPER_ADMIN'
+                                  ? 'border-primary/40 bg-secondary text-primary-active'
+                                  : account.role === 'ADMIN'
+                                    ? 'border-secondary-strong bg-secondary text-primary'
+                                    : 'border-border bg-background text-foreground',
                               ].join(' ')}
                             >
                               {ROLE_LABELS[account.role] ?? account.role}
@@ -615,7 +623,7 @@ export const UserStatsSection: React.FC<UserStatsSectionProps> = ({
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted">Tài khoản quản trị</span>
                   <span className="font-medium text-foreground tabular-nums">
-                    {stats.adminCount} ({adminPct}%)
+                    {stats.adminCount + superAdminCount} ({adminPct}%)
                   </span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-background overflow-hidden">

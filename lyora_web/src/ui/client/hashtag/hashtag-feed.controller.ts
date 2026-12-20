@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore } from '@/core';
 import { useCreateDirectConversationMutation } from '@/features/conversations';
 import { useAcceptedFriendsQuery } from '@/features/friends';
@@ -15,8 +15,10 @@ export type HashtagFeedSortOption = 'latest' | 'popular';
 
 export function useHashtagFeedController() {
   const { tag = '' } = useParams<{ tag: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.user);
+  const isAuthenticated = Boolean(currentUser);
   const [sortMode, setSortMode] = useState<HashtagFeedSortOption>('latest');
   const [appealTargetPost, setAppealTargetPost] = useState<Post | null>(null);
 
@@ -29,7 +31,7 @@ export function useHashtagFeedController() {
   }, [tag]);
 
   const detailQuery = useHashtagDetailQuery(decodedTag);
-  const friendsQuery = useAcceptedFriendsQuery();
+  const friendsQuery = useAcceptedFriendsQuery({ enabled: isAuthenticated });
   const createDirectConversationMutation = useCreateDirectConversationMutation();
   const createPostAppealMutation = useCreatePostAppealMutation();
 
@@ -86,6 +88,11 @@ export function useHashtagFeedController() {
 
   const handleComposeWithHashtag = () => {
     if (!displayName) return;
+    if (!isAuthenticated) {
+      toast.info('Vui lòng đăng nhập để đăng bài viết.');
+      navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+      return;
+    }
     navigate(`${ROUTES.CLIENT.ROOT}?composeTag=${encodeURIComponent(displayName)}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

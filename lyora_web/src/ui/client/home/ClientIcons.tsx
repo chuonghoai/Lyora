@@ -561,3 +561,43 @@ export const VolumeOffIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) =>
     <path strokeLinecap="round" strokeLinejoin="round" d="m16 9.5 5 5m0-5-5 5" />
   </svg>
 );
+
+export const GroupsCommunityIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <circle cx="9" cy="7" r="3" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 20v-1.5a4.5 4.5 0 0 1 9 0V20" />
+    <circle cx="16.5" cy="8.5" r="2.5" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M14.5 20v-1.2a3.8 3.8 0 0 1 6.5-2.6V20" />
+  </svg>
+);
+
+export const TrashIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12Z" />
+  </svg>
+);
+
+export const AlertTriangleIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+  </svg>
+);
+
+export const BanIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M5.64 5.64 18.36 18.36" />
+  </svg>
+);
+
+export const EyeOffIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.58 10.58A3 3 0 0 0 13.42 13.42M9.88 5.09A10.45 10.45 0 0 1 12 4.5c6 0 9.75 7.5 9.75 7.5a17.28 17.28 0 0 1-3.17 4.19M6.23 6.23A17.29 17.29 0 0 0 2.25 12s3.75 7.5 9.75 7.5a10.4 10.4 0 0 0 4.27-.91" />
+  </svg>
+);
+
+export const FlagIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} className={className} aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 21V4.5m0 0h11.25l-1.5 3.75 1.5 3.75H4.5" />
+  </svg>
+);

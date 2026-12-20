@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { isApiError, toast, useAuthStore } from '@/core';
+import { isAdminRole, isApiError, toast, useAuthStore } from '@/core';
 import {
   flagPostViolationSchema,
   hidePostModerationSchema,
@@ -30,6 +30,7 @@ import {
   useAdminUserDetailQuery,
   useClearUserAvatarViolationMutation,
   useClearUserCoverViolationMutation,
+  useDeleteUserMutation,
   useFlagUserAvatarViolationMutation,
   useFlagUserCoverViolationMutation,
   useLockUserMutation,
@@ -67,6 +68,7 @@ export function useAdminUserDetailController() {
     useState<AdminUserPostVisibilityFilter>('ALL');
   const [isLockModalOpen, setIsLockModalOpen] = useState(false);
   const [isUnlockConfirmOpen, setIsUnlockConfirmOpen] = useState(false);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [reactionsModal, setReactionsModal] =
     useState<AdminPostReactionsModalState | null>(null);
   const [sharesModal, setSharesModal] =
@@ -114,6 +116,7 @@ export function useAdminUserDetailController() {
 
   const lockMutation = useLockUserMutation();
   const unlockMutation = useUnlockUserMutation();
+  const deleteMutation = useDeleteUserMutation();
   const flagAvatarViolationMutation = useFlagUserAvatarViolationMutation();
   const clearAvatarViolationMutation = useClearUserAvatarViolationMutation();
   const flagCoverViolationMutation = useFlagUserCoverViolationMutation();
@@ -247,16 +250,25 @@ export function useAdminUserDetailController() {
     handleClosePostDetail,
   ]);
 
+  const isSuperAdmin = currentAdmin?.role === 'SUPER_ADMIN';
   const isSelfAccount = Boolean(
     user && currentAdmin?.id && user.id === currentAdmin.id,
   );
   const canMessageTarget = Boolean(
-    user && user.role === 'ADMIN' && user.isActive && !isSelfAccount,
+    user && isAdminRole(user.role) && user.isActive && !isSelfAccount,
   );
-  const canLockTarget = Boolean(
-    user && user.isActive && !isSelfAccount && user.role !== 'ADMIN',
+  const canManageTargetAccount = Boolean(
+    user &&
+      !isSelfAccount &&
+      user.role !== 'SUPER_ADMIN' &&
+      (user.role === 'CLIENT' || (user.role === 'ADMIN' && isSuperAdmin)),
   );
-  const canUnlockTarget = Boolean(user && !user.isActive);
+  const canLockTarget = Boolean(user && user.isActive && canManageTargetAccount);
+  const canUnlockTarget = Boolean(user && !user.isActive && canManageTargetAccount);
+  const canDeleteTarget = Boolean(
+    isSuperAdmin && user && !isSelfAccount && user.role !== 'SUPER_ADMIN',
+  );
+  const canModerateProfileMedia = canManageTargetAccount;
 
   const handleBackToList = () => {
     navigate(ROUTES.ADMIN.USERS);
@@ -342,8 +354,34 @@ export function useAdminUserDetailController() {
     }
   };
 
+  const handleOpenDeleteConfirm = () => {
+    if (!canDeleteTarget) return;
+    setIsDeleteConfirmOpen(true);
+  };
+
+  const handleCloseDeleteConfirm = () => {
+    if (deleteMutation.isPending) return;
+    setIsDeleteConfirmOpen(false);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!user || !canDeleteTarget) return;
+    try {
+      await deleteMutation.mutateAsync(user.id);
+      setIsDeleteConfirmOpen(false);
+      toast.success(`Đã xóa mềm và vô hiệu hóa tài khoản ${user.fullName}.`);
+      navigate(ROUTES.ADMIN.USERS, { replace: true });
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : 'Không thể xóa tài khoản lúc này. Vui lòng thử lại.',
+      );
+    }
+  };
+
   const handleFlagCoverViolation = () => {
-    if (!user) return;
+    if (!user || !canModerateProfileMedia) return;
     if (!user.coverUrl?.trim()) {
       toast.info('Người dùng hiện chưa có ảnh bìa để đánh dấu vi phạm.');
       return;
@@ -354,7 +392,7 @@ export function useAdminUserDetailController() {
   };
 
   const handleFlagAvatarViolation = () => {
-    if (!user) return;
+    if (!user || !canModerateProfileMedia) return;
     if (!user.avatarUrl?.trim()) {
       toast.info('Người dùng hiện chưa có ảnh đại diện để đánh dấu vi phạm.');
       return;
@@ -371,7 +409,7 @@ export function useAdminUserDetailController() {
   };
 
   const handleClearAvatarViolation = async () => {
-    if (!user || clearAvatarViolationMutation.isPending) return;
+    if (!user || !canModerateProfileMedia || clearAvatarViolationMutation.isPending) return;
     setViolationClearingKind('AVATAR');
     try {
       await clearAvatarViolationMutation.mutateAsync(user.id);
@@ -391,7 +429,7 @@ export function useAdminUserDetailController() {
   };
 
   const handleClearCoverViolation = async () => {
-    if (!user || clearCoverViolationMutation.isPending) return;
+    if (!user || !canModerateProfileMedia || clearCoverViolationMutation.isPending) return;
     setViolationClearingKind('COVER');
     try {
       await clearCoverViolationMutation.mutateAsync(user.id);
@@ -810,6 +848,8 @@ export function useAdminUserDetailController() {
     canMessageTarget,
     canLockTarget,
     canUnlockTarget,
+    canDeleteTarget,
+    canModerateProfileMedia,
     isLoadingUser: userQuery.isLoading,
     isUserError: userQuery.isError,
     isLoadingPosts: postsQuery.isLoading,
@@ -821,6 +861,8 @@ export function useAdminUserDetailController() {
     isLockingUser: lockMutation.isPending,
     isUnlockConfirmOpen,
     isUnlockingUser: unlockMutation.isPending,
+    isDeleteConfirmOpen,
+    isDeletingUser: deleteMutation.isPending,
     detailPostId,
     detailAppealsExpanded,
     detailPost: detailPostQuery.data ?? null,
@@ -869,6 +911,9 @@ export function useAdminUserDetailController() {
     handleOpenUnlockConfirm,
     handleCloseUnlockConfirm,
     handleConfirmUnlock,
+    handleOpenDeleteConfirm,
+    handleCloseDeleteConfirm,
+    handleConfirmDelete,
     handleFlagCoverViolation,
     handleFlagAvatarViolation,
     handleFlagPostViolation,

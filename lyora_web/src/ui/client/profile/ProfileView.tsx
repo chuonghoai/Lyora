@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { Button, ConfirmModal, ErrorState } from "@/core";
+import { Button, ConfirmModal, EmptyState, ErrorState } from "@/core";
 import {
   ViolationDetailModal,
   type ViolationModalTarget,
 } from "@/ui/shared/ViolationIndicators";
-import { ArrowLeftIcon } from "../home/ClientIcons";
+import { BlockUserFlowModals } from "@/ui/shared/BlockUserFlowModals";
+import { ArrowLeftIcon, BanIcon } from "../home/ClientIcons";
 import { MediaLightboxModal } from "../home/MediaLightboxModal";
 import { PostDetailModal } from "../home/PostDetailModal";
 import { PostEditModal } from "../home/PostEditModal";
@@ -89,7 +90,7 @@ export const ProfileView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          {!controller.isOwnProfile && (
+          {!controller.isOwnProfile && !controller.isGuest && (
             <Button
               type="button"
               variant="ghost"
@@ -113,38 +114,63 @@ export const ProfileView: React.FC = () => {
       />
 
       {/* Nội dung theo Tab */}
-      {controller.activeTab === "overview" && (
-        <ProfileOverviewSection controller={controller} />
-      )}
-      {controller.activeTab === "about" && (
-        <ProfileAboutSection controller={controller} />
-      )}
-      {controller.activeTab === "friends" && (
-        <ProfileFriendsSection controller={controller} />
-      )}
-      {controller.activeTab === "activity" && (
-        <ProfileActivitySection controller={controller} />
+      {controller.isBlockedByMe ? (
+        <section className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm">
+          <EmptyState
+            icon={<BanIcon className="h-6 w-6 text-error" />}
+            title={`Bạn đã chặn ${controller.profile.fullName}`}
+            description={
+              controller.profile.friendshipStatus === "FRIEND"
+                ? "Hai bạn hiện vẫn giữ trạng thái bạn bè, nhưng toàn bộ bài viết của hai người đều đang bị ẩn lẫn nhau và không thể nhắn tin trực tiếp."
+                : "Toàn bộ bài viết giữa hai người đang được ẩn hai chiều. Người này cũng không thể nhắn tin trực tiếp, xem trang cá nhân của bạn hoặc gửi lời mời kết bạn."
+            }
+            action={{
+              label: "Bỏ chặn người dùng",
+              onClick: controller.handleRequestUnblockProfileUser,
+              variant: "primary",
+            }}
+          />
+        </section>
+      ) : (
+        <>
+          {controller.activeTab === "overview" && (
+            <ProfileOverviewSection controller={controller} />
+          )}
+          {controller.activeTab === "about" && (
+            <ProfileAboutSection controller={controller} />
+          )}
+          {controller.activeTab === "friends" && (
+            <ProfileFriendsSection controller={controller} />
+          )}
+          {controller.activeTab === "activity" && controller.isOwnProfile && (
+            <ProfileActivitySection controller={controller} />
+          )}
+        </>
       )}
 
       {/* Modal Chỉnh sửa Hồ sơ cá nhân & Các Modal Tương tác Bài viết */}
-      <ProfileEditModal controller={controller} />
+      {!controller.isGuest && <ProfileEditModal controller={controller} />}
       <PostDetailModal controller={controller} />
-      <PostEditModal
-        post={controller.editingPost}
-        friends={controller.friends}
-        profileUser={controller.profileUser}
-        onClose={controller.handleCloseEditPost}
-        onOpenLightbox={controller.handleOpenLightbox}
-      />
+      {!controller.isGuest && (
+        <PostEditModal
+          post={controller.editingPost}
+          friends={controller.friends}
+          profileUser={controller.profileUser}
+          onClose={controller.handleCloseEditPost}
+          onOpenLightbox={controller.handleOpenLightbox}
+        />
+      )}
       <PostReactionsModal controller={controller} />
-      <SharePostModal
-        post={controller.shareTargetPost}
-        currentUser={controller.currentUser}
-        isSubmitting={controller.isSharingPost}
-        onClose={controller.handleCloseShareModal}
-        onShareToFeed={controller.handleShareToFeed}
-        onCopyLink={controller.handleCopyShareLink}
-      />
+      {!controller.isGuest && (
+        <SharePostModal
+          post={controller.shareTargetPost}
+          currentUser={controller.currentUser}
+          isSubmitting={controller.isSharingPost}
+          onClose={controller.handleCloseShareModal}
+          onShareToFeed={controller.handleShareToFeed}
+          onCopyLink={controller.handleCopyShareLink}
+        />
+      )}
       <PostSharesModal
         isOpen={Boolean(controller.sharesModalPostId)}
         shareCount={controller.sharesModalPost?.shareCount ?? 0}
@@ -158,12 +184,14 @@ export const ProfileView: React.FC = () => {
         onOpenUserProfile={controller.handleOpenUserProfile}
       />
       <MediaLightboxModal controller={controller} />
-      <PostAppealModal
-        post={controller.appealTargetPost}
-        isSubmitting={controller.isSubmittingAppeal}
-        onClose={controller.handleCloseAppealModal}
-        onSubmitAppeal={controller.handleSubmitPostAppeal}
-      />
+      {!controller.isGuest && (
+        <PostAppealModal
+          post={controller.appealTargetPost}
+          isSubmitting={controller.isSubmittingAppeal}
+          onClose={controller.handleCloseAppealModal}
+          onSubmitAppeal={controller.handleSubmitPostAppeal}
+        />
+      )}
 
       <ConfirmModal
         isOpen={Boolean(controller.unfriendTarget)}
@@ -204,6 +232,10 @@ export const ProfileView: React.FC = () => {
             : undefined
         }
       />
+
+      {!controller.isGuest && (
+        <BlockUserFlowModals controller={controller.blockFlow} />
+      )}
     </div>
   );
 };

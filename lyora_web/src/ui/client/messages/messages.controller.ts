@@ -22,6 +22,7 @@ import {
   type ConversationSummary,
   type ConversationType,
 } from '@/features/conversations';
+import { useBlockedUsersQuery } from '@/features/blocks';
 import { useInfiniteAcceptedFriendsQuery } from '@/features/friends';
 import {
   appendMessageToInfiniteCache,
@@ -50,6 +51,7 @@ import {
 import { useAiRealtimeChat } from '@/ui/shared/ai-chat';
 import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
 import type { ForwardTargetConversation } from '@/ui/shared/ChatForwardMessageModal';
+import { useBlockUserFlowController } from '@/ui/shared/useBlockUserFlowController';
 
 export type MessagesFilterType = 'ALL' | ConversationType | 'SUPPORT';
 export type MessagesActiveView = 'list' | 'detail';
@@ -134,6 +136,11 @@ export function useMessagesController() {
   );
 
   const friendsQuery = useConversationFriendsQuery();
+  const blockedUsersQuery = useBlockedUsersQuery(
+    { page: 1, limit: 100 },
+    { enabled: Boolean(currentUser) },
+  );
+  const blockFlow = useBlockUserFlowController();
 
   // Support Conversations Queries
   const supportConversationsQuery = useClientSupportConversationsQuery(
@@ -161,13 +168,95 @@ export function useMessagesController() {
         : null;
   const activeChatConversationId =
     selectedSupportConversationId ?? selectedConversationId;
+  const activeSocialConversation = activeConversationQuery.data ?? null;
+  const isActiveSocialDirectBlocked = Boolean(
+    !selectedSupportConversationId &&
+      activeSocialConversation?.type === 'DIRECT' &&
+      (activeSocialConversation.canSendMessage === false ||
+        activeSocialConversation.isBlockedByMe ||
+        activeSocialConversation.isBlockedByPartner),
+  );
   const isActiveChatLocked = selectedSupportConversationId
     ? Boolean(
         activeSupportConversationQuery.data?.isLocked ||
           (activeSupportConversationQuery.data &&
             !activeSupportConversationQuery.data.canSendMessage),
       )
-    : false;
+    : isActiveSocialDirectBlocked;
+
+  const blockedByMeUserIds = useMemo<ReadonlySet<string>>(() => {
+    const ids = new Set<string>();
+    for (const item of blockedUsersQuery.data?.items ?? []) {
+      if (item.user?.id) ids.add(item.user.id);
+    }
+    for (const member of activeSocialConversation?.members ?? []) {
+      if (member.isBlockedByMe && member.userId) {
+        ids.add(member.userId);
+      }
+    }
+    if (
+      activeSocialConversation?.type === 'DIRECT' &&
+      activeSocialConversation.isBlockedByMe
+    ) {
+      const partnerMember = activeSocialConversation.members?.find(
+        (m) => m.userId !== currentUser?.id,
+      );
+      if (partnerMember?.userId) {
+        ids.add(partnerMember.userId);
+      }
+    }
+    return ids;
+  }, [
+    blockedUsersQuery.data?.items,
+    activeSocialConversation,
+    currentUser?.id,
+  ]);
+
+  const activeDirectBlockState = useMemo(() => {
+    if (
+      selectedSupportConversationId ||
+      !activeSocialConversation ||
+      activeSocialConversation.type !== 'DIRECT'
+    ) {
+      return {
+        isBlocked: false,
+        isBlockedByMe: false,
+        isBlockedByPartner: false,
+        blockReason: null as string | null,
+        partnerId: null as string | null,
+        partnerName: '',
+      };
+    }
+
+    const partnerMember = activeSocialConversation.members?.find(
+      (m) => m.userId !== currentUser?.id,
+    );
+    const isBlockedByMe = Boolean(activeSocialConversation.isBlockedByMe);
+    const isBlockedByPartner = Boolean(
+      activeSocialConversation.isBlockedByPartner,
+    );
+    const isBlocked =
+      isBlockedByMe ||
+      isBlockedByPartner ||
+      activeSocialConversation.canSendMessage === false;
+    const fallbackReason = isBlockedByMe
+      ? 'Bạn đã chặn người dùng này. Hãy bỏ chặn nếu muốn tiếp tục nhắn tin.'
+      : isBlockedByPartner
+        ? 'Bạn không thể gửi tin nhắn cho người dùng này.'
+        : null;
+
+    return {
+      isBlocked,
+      isBlockedByMe,
+      isBlockedByPartner,
+      blockReason: activeSocialConversation.blockReason ?? fallbackReason,
+      partnerId: partnerMember?.userId ?? partnerMember?.user?.id ?? null,
+      partnerName:
+        partnerMember?.user?.fullName ||
+        activeSocialConversation.title ||
+        'Người dùng',
+    };
+  }, [selectedSupportConversationId, activeSocialConversation, currentUser?.id]);
 
   const handleOpenPostFromMessage = useCallback(
     (postId: string) => {
@@ -294,7 +383,7 @@ export function useMessagesController() {
   );
   const forwardFriendsQuery = useInfiniteAcceptedFriendsQuery(
     debouncedForwardSearch || undefined,
-    { enabled: isForwardModalOpen, limit: 15 },
+    { enabled: isForwardModalOpen, limit: 15, excludeBlocked: true },
   );
 
   const conversations = useMemo<ConversationSummary[]>(() => {
@@ -318,17 +407,24 @@ export function useMessagesController() {
   }, [forwardSupportConversationsQuery.data?.items, supportConversations]);
 
   const forwardTargets = useMemo<ForwardTargetConversation[]>(() => {
-    const socialTargets: ForwardTargetConversation[] = allKnownSocialConversations.map((c) => ({
-      id: c.id,
-      scope: 'SOCIAL',
-      kind: 'CONVERSATION',
-      title: c.title,
-      subtitle:
-        c.type === 'GROUP'
-          ? `Nhóm · ${c.memberCount ?? 0} thành viên`
-          : 'Hội thoại trực tiếp',
-      avatarUrl: c.avatarUrl ?? null,
-    }));
+    const socialTargets: ForwardTargetConversation[] = allKnownSocialConversations
+      .filter(
+        (c) =>
+          c.canSendMessage !== false &&
+          !c.isBlockedByMe &&
+          !c.isBlockedByPartner,
+      )
+      .map((c) => ({
+        id: c.id,
+        scope: 'SOCIAL',
+        kind: 'CONVERSATION',
+        title: c.title,
+        subtitle:
+          c.type === 'GROUP'
+            ? `Nhóm · ${c.memberCount ?? 0} thành viên`
+            : 'Hội thoại trực tiếp',
+        avatarUrl: c.avatarUrl ?? null,
+      }));
 
     const supportTargets: ForwardTargetConversation[] = allKnownSupportConversations
       .filter((c) => !c.isLocked && c.canSendMessage !== false)
@@ -1240,9 +1336,57 @@ export function useMessagesController() {
     void friendsQuery.refetch();
   }, [friendsQuery]);
 
+  const handleRequestBlockUser = useCallback(
+    (userId: string, fullName: string) => {
+      if (!userId || userId === currentUser?.id) return;
+      blockFlow.handleRequestBlockUser({
+        id: userId,
+        fullName: fullName.trim() || 'Thành viên Lyora',
+      });
+    },
+    [blockFlow, currentUser?.id],
+  );
+
+  const handleRequestUnblockUser = useCallback(
+    (userId: string, fullName: string) => {
+      if (!userId || userId === currentUser?.id) return;
+      blockFlow.handleRequestUnblockUser({
+        id: userId,
+        fullName: fullName.trim() || 'Thành viên Lyora',
+      });
+    },
+    [blockFlow, currentUser?.id],
+  );
+
+  const handleRequestBlockDirectPartner = useCallback(() => {
+    if (!activeDirectBlockState.partnerId) return;
+    handleRequestBlockUser(
+      activeDirectBlockState.partnerId,
+      activeDirectBlockState.partnerName,
+    );
+  }, [activeDirectBlockState, handleRequestBlockUser]);
+
+  const handleRequestUnblockDirectPartner = useCallback(() => {
+    if (!activeDirectBlockState.partnerId) return;
+    handleRequestUnblockUser(
+      activeDirectBlockState.partnerId,
+      activeDirectBlockState.partnerName,
+    );
+  }, [activeDirectBlockState, handleRequestUnblockUser]);
+
+  const visibleTypingUsers = useMemo(
+    () => chat.typingUsers.filter((u) => !blockedByMeUserIds.has(u.userId)),
+    [chat.typingUsers, blockedByMeUserIds],
+  );
+
   return {
     // Current User
     currentUser,
+    // Block state & flow
+    blockFlow,
+    blockedByMeUserIds,
+    isActiveChatLocked,
+    activeDirectBlockState,
     // Composer & Realtime Messages state
     composerText: chat.composerText,
     activeMessages,
@@ -1250,12 +1394,13 @@ export function useMessagesController() {
     isMessagesError: chat.isMessagesError,
     hasMoreOlderMessages: chat.hasMoreOlderMessages,
     isLoadingOlderMessages: chat.isLoadingOlderMessages,
-    typingUsers: chat.typingUsers,
+    typingUsers: visibleTypingUsers,
     pendingFiles: chat.pendingFiles,
     recordedAudio: chat.recordedAudio,
     pendingPost: chat.pendingPost,
     replyingMessage: chat.replyingMessage,
     forwardingMessage: chat.forwardingMessage,
+    reactionsModalMessage: chat.reactionsModalMessage,
     forwardTargets,
     extraForwardTargets,
     forwardSearch,
@@ -1279,6 +1424,10 @@ export function useMessagesController() {
     handleOpenForwardModal,
     handleCloseForwardModal,
     handleForwardMessageToTarget,
+    handleReactMessage: chat.handleReactMessage,
+    handleRemoveMessageReaction: chat.handleRemoveMessageReaction,
+    handleOpenMessageReactions: chat.handleOpenMessageReactions,
+    handleCloseMessageReactions: chat.handleCloseMessageReactions,
     handlePickFiles: chat.handlePickFiles,
     handleRemovePendingFile: chat.handleRemovePendingFile,
     handleStartRecording: chat.handleStartRecording,
@@ -1363,6 +1512,10 @@ export function useMessagesController() {
     handleRetrySupportConversations,
     handleRetryActiveSupportConversation,
     handleRetryFriends,
+    handleRequestBlockUser,
+    handleRequestUnblockUser,
+    handleRequestBlockDirectPartner,
+    handleRequestUnblockDirectPartner,
     // Group Management Actions
     handleOpenRenameGroupModal,
     handleCloseRenameGroupModal,

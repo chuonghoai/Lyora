@@ -85,6 +85,7 @@ export default function VideosView(): React.ReactElement {
         </div>
 
         {/* Bộ lọc phạm vi */}
+        {controller.isAuthenticated && (
         <div
           role="tablist"
           aria-label="Lọc danh sách video"
@@ -110,6 +111,7 @@ export default function VideosView(): React.ReactElement {
             );
           })}
         </div>
+        )}
 
         {/* Điều khiển phát & đăng video */}
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -190,14 +192,14 @@ export default function VideosView(): React.ReactElement {
           className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 text-xs sm:text-sm text-foreground"
         >
           <span>
-            Video từ liên kết chia sẻ không tồn tại, không chứa video hoặc bạn không có quyền xem.
+            Bài viết video không tồn tại hoặc đã bị xóa, không chứa video hoặc bạn không có quyền xem.
           </span>
           <button
             type="button"
             onClick={controller.handleClearDeepLink}
             className="font-semibold text-primary hover:underline cursor-pointer"
           >
-            Đóng thông báo
+            Xem danh sách video
           </button>
         </div>
       )}

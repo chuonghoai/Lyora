@@ -75,6 +75,8 @@ describe('RealtimeGateway', () => {
       'message.send',
       'message.typing.start',
       'message.typing.stop',
+      'message.react',
+      'message.reaction.remove',
       'ai.chat.send',
       'ai.chat.stop',
       'ai.chat.retry',

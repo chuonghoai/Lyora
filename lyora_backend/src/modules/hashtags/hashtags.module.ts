@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { BlocksModule } from '../blocks/blocks.module';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { Post } from '../posts/entities/post.entity';
 import { User } from '../users/entities/user.entity';
@@ -22,6 +23,7 @@ import { HashtagsService } from './hashtags.service';
       User,
       Friendship,
     ]),
+    BlocksModule,
   ],
   controllers: [HashtagsController, AdminHashtagsController],
   providers: [HashtagsService],

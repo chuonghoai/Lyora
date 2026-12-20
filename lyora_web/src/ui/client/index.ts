@@ -1,5 +1,7 @@
 export * from './ClientLayout';
 export * from './client-layout.controller';
+export * from './blocked-users/blocked-users.controller';
+export * from './blocked-users/BlockedUsersView';
 export * from './home/home.controller';
 export * from './home/post-feed.controller';
 export * from './home/HomeView';

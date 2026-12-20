@@ -1,12 +1,16 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
+import { BlocksModule } from '../blocks/blocks.module';
 import { Friendship } from '../friends/entities/friendship.entity';
+import { GroupMember } from '../groups/entities/group-member.entity';
+import { Group } from '../groups/entities/group.entity';
 import { HashtagsModule } from '../hashtags/hashtags.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { User } from '../users/entities/user.entity';
 import { AdminPostsController } from './admin-posts.controller';
 import { PostAppeal } from './entities/post-appeal.entity';
+import { PostBookmark } from './entities/post-bookmark.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
 import { PostFeedback } from './entities/post-feedback.entity';
@@ -33,12 +37,16 @@ import { PostTaggingService } from './services/post-tagging.service';
       PostCommentReaction,
       PostShare,
       PostAppeal,
+      PostBookmark,
       PostFeedback,
       PostModerationReview,
       User,
       Friendship,
+      Group,
+      GroupMember,
     ]),
     AiModule,
+    BlocksModule,
     HashtagsModule,
     NotificationsModule,
   ],

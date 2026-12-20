@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   isApiError,
   localStorageService,
@@ -16,6 +17,7 @@ import {
   useCreateCommentMutation,
   useCreatePostMutation,
   useDebouncedPostReaction,
+  useDeletePostMutation,
   useHidePostMutation,
   useInfinitePostsQuery,
   usePostReactionsQuery,
@@ -35,9 +37,15 @@ import {
   type PostVisibility,
   type ReactionType,
 } from '@/features/posts';
-import { getClientPostDetailPath, getClientProfilePath, ROUTES } from '@/routes/paths';
+import {
+  getClientGroupDetailPath,
+  getClientPostDetailPath,
+  getClientProfilePath,
+  ROUTES,
+} from '@/routes/paths';
 import { usePostAiAssistant } from './post-ai-assistant.controller';
 import type { ReactionsModalTarget } from './PostReactionsModal';
+import { useBlockUserFlowController } from '@/ui/shared/useBlockUserFlowController';
 
 export interface MediaLightboxState {
   items: PostMediaItem[];
@@ -85,6 +93,10 @@ export interface PostFeedProfileUser {
 
 export interface UsePostFeedControllerOptions {
   filter?: PostsFeedFilter;
+  groupId?: string;
+  groupName?: string;
+  groupRequirePostApproval?: boolean;
+  isGroupAdmin?: boolean;
   authorId?: string;
   search?: string;
   hashtag?: string;
@@ -118,9 +130,25 @@ function resolveAudioExtension(mimeType: string): string {
 }
 
 export function usePostFeedController(options: UsePostFeedControllerOptions) {
+  const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
-  const draftStorageKey = options.draftStorageKey ?? DEFAULT_COMPOSER_DRAFT_KEY;
+
+  const requireAuthForAction = useCallback(
+    (message = 'Vui lòng đăng nhập để tương tác với bài viết.'): boolean => {
+      if (currentUser) return true;
+      toast.info(message);
+      navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+      return false;
+    },
+    [currentUser, location, navigate],
+  );
+  const draftStorageKey =
+    options.draftStorageKey ??
+    (options.groupId
+      ? `${DEFAULT_COMPOSER_DRAFT_KEY}:group:${options.groupId}`
+      : DEFAULT_COMPOSER_DRAFT_KEY);
 
   const postsQuery = useInfinitePostsQuery(
     {
@@ -128,6 +156,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       search: options.search,
       hashtag: options.hashtag,
       filter: options.filter ?? 'all',
+      groupId: options.groupId,
       authorId: options.authorId,
       visibility: options.visibility,
       sort: options.sort,
@@ -136,6 +165,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   );
 
   const createPostMutation = useCreatePostMutation();
+  const deletePostMutation = useDeletePostMutation();
   const submitModerationReviewMutation = useSubmitPostModerationReviewMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
   const reactCommentMutation = useReactCommentMutation();
@@ -231,6 +261,27 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   } | null>(null);
   const [reactionsPopover, setReactionsPopover] = useState<ReactionsPopoverState | null>(null);
   const [lightbox, setLightbox] = useState<MediaLightboxState | null>(null);
+
+  const blockFlow = useBlockUserFlowController({
+    onBlocked: () => {
+      setDetailPostId(null);
+      setShareTargetPostId(null);
+      setReactionsPopover(null);
+      setSharesModalState(null);
+    },
+  });
+
+  const handleRequestBlockAuthor = useCallback(
+    (authorId: string, authorName: string) => {
+      if (!requireAuthForAction()) return;
+      if (!authorId || authorId === currentUser?.id) return;
+      blockFlow.handleRequestBlockUser({
+        id: authorId,
+        fullName: authorName.trim() || 'Thành viên Lyora',
+      });
+    },
+    [blockFlow, currentUser?.id, requireAuthForAction],
+  );
 
   const postReactionsQuery = usePostReactionsQuery(
     reactionsPopover && !reactionsPopover.commentId
@@ -361,7 +412,11 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
           setEditingPost(null);
         } else if (reactionsPopover) {
           setReactionsPopover(null);
-        } else if (!options.hasBlockingExternalModal && detailPostId) {
+        } else if (
+          !options.hasBlockingExternalModal &&
+          !blockFlow.hasOpenModal &&
+          detailPostId
+        ) {
           setDetailPostId(null);
         }
       } else if (lightbox && event.key === 'ArrowLeft') {
@@ -387,6 +442,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     sharesModalState,
     sharePostMutation.isPending,
     options.hasBlockingExternalModal,
+    blockFlow.hasOpenModal,
   ]);
 
   const handleRefreshFeed = useCallback(async () => {
@@ -407,8 +463,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   // Composer handlers
   const handleExpandComposer = useCallback(() => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để đăng bài viết.')) return;
     setIsComposerExpanded(true);
-  }, []);
+  }, [requireAuthForAction]);
 
   const handleCollapseComposer = () => {
     composerDragDepthRef.current = 0;
@@ -834,7 +891,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       }
 
       setComposerAiModerationBlock(null);
-      await createPostMutation.mutateAsync({
+      const createdPost = await createPostMutation.mutateAsync({
         content: validation.data.content,
         visibility: validation.data.visibility,
         media: finalMedia,
@@ -842,6 +899,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
           .map((user) => user.id)
           .filter((id) => UUID_V4_PATTERN.test(id)),
         mentions: composerMentions,
+        ...(options.groupId ? { groupId: options.groupId } : {}),
       });
 
       composerPendingFilesRef.current.clear();
@@ -860,7 +918,17 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       resetAiAssistant();
       setIsComposerExpanded(false);
 
-      toast.success('Đăng bài viết thành công!');
+      if (options.groupId) {
+        void queryClient.invalidateQueries({ queryKey: ['groups'] });
+      }
+
+      if (createdPost.groupApprovalStatus === 'PENDING') {
+        toast.info(
+          'Bài viết đã được gửi và đang chờ quản trị viên nhóm phê duyệt!',
+        );
+      } else {
+        toast.success('Đăng bài viết thành công!');
+      }
     } catch (err) {
       const blocked = parseAiModerationBlockError(err);
       if (blocked) {
@@ -922,6 +990,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   // Post interactions
   const handleReactPost = (postId: string, reactionType: ReactionType) => {
+    if (!requireAuthForAction()) return;
     debouncedReaction.react(postId, reactionType);
   };
 
@@ -930,6 +999,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     commentId: string,
     reactionType: ReactionType,
   ) => {
+    if (!requireAuthForAction()) return;
     try {
       await reactCommentMutation.mutateAsync({ postId, commentId, reactionType });
     } catch (err) {
@@ -976,6 +1046,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleToggleBookmark = async (postId: string) => {
+    if (!requireAuthForAction()) return;
     try {
       const updated = await bookmarkPostMutation.mutateAsync(postId);
       if (updated.isBookmarked) {
@@ -992,6 +1063,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleSharePost = (postId: string) => {
+    if (!requireAuthForAction()) return;
     setShareTargetPostId(postId);
   };
 
@@ -1054,6 +1126,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleHidePost = async (postId: string) => {
+    if (!requireAuthForAction()) return;
     setTemporarilyHiddenIds((prev) => ({ ...prev, [postId]: true }));
     if (detailPostId === postId) {
       setDetailPostId(null);
@@ -1129,7 +1202,31 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenGroup = (targetGroupId: string) => {
+    setDetailPostId(null);
+    setReactionsPopover(null);
+    navigate(getClientGroupDetailPath(targetGroupId));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    if (!requireAuthForAction()) return;
+    try {
+      await deletePostMutation.mutateAsync(postId);
+      if (detailPostId === postId) {
+        setDetailPostId(null);
+      }
+      toast.success('Đã xóa bài viết.');
+    } catch (err) {
+      const message = isApiError(err)
+        ? err.message
+        : 'Không thể xóa bài viết lúc này.';
+      toast.error(message);
+    }
+  };
+
   const handleOpenChatWithFriend = (friendId: string) => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để nhắn tin.')) return;
     setReactionsPopover(null);
     if (options.onOpenChatWithFriend) {
       options.onOpenChatWithFriend(friendId);
@@ -1220,6 +1317,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   };
 
   const handleFocusCommentInput = (postId: string, suffix: 'feed' | 'modal' = 'feed') => {
+    if (!requireAuthForAction()) return;
     setExpandedCommentsMap((prev) => ({ ...prev, [postId]: true }));
     const inputEl = document.getElementById(`comment-input-${suffix}-${postId}`);
     inputEl?.focus();
@@ -1230,6 +1328,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     comment: PostComment,
     suffix: 'feed' | 'modal' = 'feed',
   ) => {
+    if (!requireAuthForAction()) return;
     setReplyingComments((prev) => ({
       ...prev,
       [postId]: {
@@ -1250,6 +1349,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   const handleSubmitComment = async (postId: string, e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAuthForAction()) return;
     const rawValue = commentDrafts[postId] ?? '';
     const mediaItem = commentMediaDrafts[postId] ?? null;
     const replyTarget = replyingComments[postId] ?? null;
@@ -1343,6 +1443,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   return {
     currentUser,
+    isAuthenticated: Boolean(currentUser),
     profileUser: resolvedProfileUser,
     friends: options.friends,
     posts,
@@ -1402,7 +1503,13 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     isReactionsError: activeReactionsQuery.isError,
     isSubmittingComment: createCommentMutation.isPending || uploadMediaMutation.isPending,
     isHidingPost: hidePostMutation.isPending,
+    isDeletingPost: deletePostMutation.isPending,
+    groupId: options.groupId,
+    groupName: options.groupName,
+    groupRequirePostApproval: Boolean(options.groupRequirePostApproval),
+    isGroupAdmin: Boolean(options.isGroupAdmin),
     lightbox,
+    blockFlow,
 
     // Handlers
     handleRefreshFeed,
@@ -1459,6 +1566,8 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     handleOpenPostDetailPage,
     handleClosePostDetail,
     handleOpenUserProfile,
+    handleOpenGroup,
+    handleDeletePost,
     handleOpenChatWithFriend,
     handleCommentDraftChange,
     handlePickCommentMedia,
@@ -1474,6 +1583,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     handleCloseLightbox,
     handlePrevLightbox,
     handleNextLightbox,
+    handleRequestBlockAuthor,
   };
 }
 

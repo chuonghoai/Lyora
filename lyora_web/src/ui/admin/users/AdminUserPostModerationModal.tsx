@@ -90,7 +90,7 @@ export const AdminUserPostModerationModal: React.FC<
           ? 'Ẩn bài viết vi phạm'
           : isCommentMode
             ? 'Xác nhận gỡ bỏ bình luận'
-            : 'Xác nhận gỡ bỏ bài viết';
+            : 'Xác nhận xóa vĩnh viễn bài viết';
 
   const description = isFlagAvatarMode
     ? 'Ảnh đại diện của thành viên sẽ được gắn viền cảnh báo kèm biểu tượng dấu chấm than để xem lý do & bằng chứng, đồng thời hệ thống gửi thông báo realtime cho người dùng.'
@@ -102,7 +102,7 @@ export const AdminUserPostModerationModal: React.FC<
           ? 'Bài viết sẽ bị ẩn khỏi bảng tin cộng đồng ngay lập tức và hệ thống tự động gửi thông báo kèm lý do cho tác giả. Bạn vẫn có thể khôi phục bài viết sau này.'
           : isCommentMode
             ? 'Bình luận sẽ bị gỡ bỏ khỏi bài viết trên toàn hệ thống và tác giả bình luận sẽ nhận được thông báo từ Ban Quản Trị.'
-            : 'Bài viết sẽ bị gỡ bỏ khỏi danh sách hiển thị trên toàn hệ thống và tác giả sẽ nhận được thông báo từ Ban Quản Trị.';
+            : 'Bài viết sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu (không thể khôi phục) cùng các dữ liệu tương tác liên quan, và tác giả sẽ nhận được thông báo từ Ban Quản Trị.';
 
   const reasonLabel = isReasonRequired
     ? 'Lý do vi phạm (bắt buộc)'
@@ -123,7 +123,9 @@ export const AdminUserPostModerationModal: React.FC<
       ? 'Xác nhận đánh dấu vi phạm'
       : isHideMode
         ? 'Xác nhận ẩn bài'
-        : 'Xác nhận gỡ bỏ';
+        : isCommentMode
+          ? 'Xác nhận gỡ bỏ'
+          : 'Xóa vĩnh viễn';
 
   const mediaPreviewUrl = isFlagAvatarMode
     ? targetUser?.avatarUrl

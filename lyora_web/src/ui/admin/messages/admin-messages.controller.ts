@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
+import { isAdminRole, isApiError, toast, useAuthStore, useDebounce } from '@/core';
 import { useAiChatCacheActions } from '@/features/ai-chat';
 import {
   appendMessageToInfiniteCache,
@@ -261,7 +261,7 @@ export function useAdminMessagesController() {
       return stateDraftAdmin;
     }
     const fetched = draftAdminDetailQuery.data;
-    if (fetched && fetched.role === 'ADMIN' && fetched.isActive) {
+    if (fetched && isAdminRole(fetched.role) && fetched.isActive) {
       return {
         id: fetched.id,
         fullName: fetched.fullName,
@@ -1505,6 +1505,7 @@ export function useAdminMessagesController() {
     pendingPost: chat.pendingPost,
     replyingMessage: chat.replyingMessage,
     forwardingMessage: chat.forwardingMessage,
+    reactionsModalMessage: chat.reactionsModalMessage,
     forwardTargets,
     extraForwardTargets,
     forwardSearch,
@@ -1592,6 +1593,10 @@ export function useAdminMessagesController() {
     handleOpenForwardModal,
     handleCloseForwardModal,
     handleForwardMessageToTarget,
+    handleReactMessage: chat.handleReactMessage,
+    handleRemoveMessageReaction: chat.handleRemoveMessageReaction,
+    handleOpenMessageReactions: chat.handleOpenMessageReactions,
+    handleCloseMessageReactions: chat.handleCloseMessageReactions,
     handlePickFiles: chat.handlePickFiles,
     handleRemovePendingFile: chat.handleRemovePendingFile,
     handleStartRecording: chat.handleStartRecording,

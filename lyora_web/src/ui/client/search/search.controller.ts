@@ -1,17 +1,18 @@
 import { useMemo } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { isApiError, toast } from "@/core";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { isApiError, toast, useAuthStore } from "@/core";
 import {
   useAcceptFriendRequestMutation,
   useFriendSearchQuery,
   useRemoveFriendRequestMutation,
   useSendFriendRequestMutation,
 } from "@/features/friends";
+import { useGroupsQuery } from "@/features/groups";
 import { useHashtagSuggestionsQuery } from "@/features/hashtags";
 import { useInfinitePostsQuery } from "@/features/posts";
-import { getClientHashtagPath, ROUTES } from "@/routes/paths";
+import { getClientGroupDetailPath, getClientHashtagPath, ROUTES } from "@/routes/paths";
 
-export type SearchResultTab = "all" | "people" | "posts" | "hashtags" | "pages";
+export type SearchResultTab = "all" | "people" | "groups" | "posts" | "hashtags";
 
 function getErrorMessage(error: unknown): string {
   return isApiError(error)
@@ -20,8 +21,11 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function useSearchController() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const currentUser = useAuthStore((s) => s.user);
+  const isAuthenticated = Boolean(currentUser);
   const query = (searchParams.get("q") ?? "").trim();
   const isHashtagSearch = query.startsWith("#");
   const strippedHashtagQuery = isHashtagSearch
@@ -30,12 +34,16 @@ export function useSearchController() {
   const tabParam = searchParams.get("tab");
   const activeTab: SearchResultTab =
     tabParam === "people" ||
+    (tabParam === "groups" && isAuthenticated) ||
     tabParam === "posts" ||
-    tabParam === "hashtags" ||
-    tabParam === "pages"
+    tabParam === "hashtags"
       ? tabParam
       : "all";
   const peopleQuery = useFriendSearchQuery(isHashtagSearch ? "" : query);
+  const groupsQuery = useGroupsQuery(
+    { scope: "discover", search: isHashtagSearch ? "" : query, limit: 8 },
+    { enabled: isAuthenticated && !isHashtagSearch && query.length >= 2 },
+  );
   const hashtagSuggestionsQuery = useHashtagSuggestionsQuery(
     strippedHashtagQuery,
     12,
@@ -69,7 +77,15 @@ export function useSearchController() {
     });
   };
 
+  const requireAuth = (): boolean => {
+    if (isAuthenticated) return true;
+    toast.info("Vui lòng đăng nhập để tiếp tục.");
+    navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+    return false;
+  };
+
   const handleSendRequest = async (userId: string, fullName: string) => {
+    if (!requireAuth()) return;
     try {
       await sendRequestMutation.mutateAsync(userId);
       toast.success(`Đã gửi lời mời kết bạn đến ${fullName}.`);
@@ -79,6 +95,7 @@ export function useSearchController() {
   };
 
   const handleAcceptRequest = async (userId: string, fullName: string) => {
+    if (!requireAuth()) return;
     try {
       await acceptRequestMutation.mutateAsync(userId);
       toast.success(`Bạn và ${fullName} hiện là bạn bè.`);
@@ -92,6 +109,7 @@ export function useSearchController() {
     fullName: string,
     isIncoming: boolean,
   ) => {
+    if (!requireAuth()) return;
     try {
       await removeRequestMutation.mutateAsync(userId);
       toast.info(
@@ -105,10 +123,14 @@ export function useSearchController() {
   };
 
   const handleRetryPeople = () => void peopleQuery.refetch();
+  const handleRetryGroups = () => void groupsQuery.refetch();
   const handleRetryHashtags = () => void hashtagSuggestionsQuery.refetch();
   const handleRetryPosts = () => void postsQuery.refetch();
   const handleOpenHashtagPage = (tagName: string) => {
     navigate(getClientHashtagPath(tagName));
+  };
+  const handleOpenGroupPage = (groupId: string) => {
+    navigate(getClientGroupDetailPath(groupId));
   };
   const handleLoadMorePosts = () => {
     if (postsQuery.hasNextPage && !postsQuery.isFetchingNextPage) {
@@ -118,15 +140,19 @@ export function useSearchController() {
   const handleBackToFeed = () => navigate(ROUTES.CLIENT.ROOT);
 
   return {
+    isAuthenticated,
     query,
     isHashtagSearch,
     strippedHashtagQuery,
     activeTab,
     people: peopleQuery.data?.items ?? [],
+    groups: groupsQuery.data?.items ?? [],
     hashtags: hashtagSuggestionsQuery.data ?? [],
     posts,
     isLoadingPeople: peopleQuery.isFetching,
     isPeopleError: peopleQuery.isError,
+    isLoadingGroups: groupsQuery.isFetching,
+    isGroupsError: groupsQuery.isError,
     isLoadingHashtags: hashtagSuggestionsQuery.isFetching,
     isHashtagsError: hashtagSuggestionsQuery.isError,
     isLoadingPosts: postsQuery.isLoading,
@@ -142,9 +168,11 @@ export function useSearchController() {
     handleAcceptRequest,
     handleRemoveRequest,
     handleRetryPeople,
+    handleRetryGroups,
     handleRetryHashtags,
     handleRetryPosts,
     handleOpenHashtagPage,
+    handleOpenGroupPage,
     handleLoadMorePosts,
     handleBackToFeed,
   };

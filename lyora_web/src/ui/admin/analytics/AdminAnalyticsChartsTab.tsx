@@ -426,7 +426,12 @@ export const AdminAnalyticsChartsTab: React.FC<
                   <div className="flex flex-wrap gap-3 text-muted tabular-nums">
                     {chat.byRole.map((item) => (
                       <span key={item.role}>
-                        {item.role === 'ADMIN' ? 'Quản trị' : 'Thành viên'}:{' '}
+                        {item.role === 'SUPER_ADMIN'
+                          ? 'Quản trị cấp cao'
+                          : item.role === 'ADMIN'
+                            ? 'Quản trị viên'
+                            : 'Thành viên'}
+                        :{' '}
                         <strong className="text-foreground">
                           {item.count} ({item.sharePct}%)
                         </strong>

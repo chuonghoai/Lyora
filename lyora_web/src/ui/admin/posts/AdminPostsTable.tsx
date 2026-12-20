@@ -3,6 +3,7 @@ import {
   AppImage,
   Button,
   EmptyState,
+  isAdminRole,
   LoadingSpinner,
   formatDateTime,
 } from '@/core';
@@ -280,6 +281,11 @@ export const AdminPostsTable: React.FC<AdminPostsTableProps> = ({
                           <span className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] border border-border/80">
                             #{post.id.slice(0, 8)}
                           </span>
+                          {post.group && (
+                            <span className="inline-flex items-center gap-1 rounded bg-secondary/60 px-1.5 py-0.5 text-[11px] font-medium text-primary-active border border-secondary-strong/70">
+                              <span>Nhóm: {post.group.name}</span>
+                            </span>
+                          )}
                           {effectiveSharedPost && (
                             <span className="inline-flex items-center gap-1 rounded bg-secondary/60 px-1.5 py-0.5 text-[11px] font-medium text-primary-active border border-secondary-strong/70">
                               <ShareIcon className="w-3 h-3" />
@@ -324,9 +330,18 @@ export const AdminPostsTable: React.FC<AdminPostsTableProps> = ({
                           <p className="min-w-0 truncate text-sm font-medium text-foreground">
                             {post.author.fullName || 'Chưa cập nhật'}
                           </p>
-                          {post.author.role === 'ADMIN' && (
-                            <span className="shrink-0 rounded border border-secondary-strong bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-primary-active whitespace-nowrap">
-                              Quản trị
+                          {isAdminRole(post.author.role) && (
+                            <span
+                              className={[
+                                'shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap',
+                                String(post.author.role) === 'SUPER_ADMIN'
+                                  ? 'border-primary/40 bg-secondary text-primary-active'
+                                  : 'border-secondary-strong bg-secondary text-primary-active',
+                              ].join(' ')}
+                            >
+                              {String(post.author.role) === 'SUPER_ADMIN'
+                                ? 'Quản trị cấp cao'
+                                : 'Quản trị viên'}
                             </span>
                           )}
                         </div>

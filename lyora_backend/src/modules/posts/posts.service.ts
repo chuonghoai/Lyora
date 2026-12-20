@@ -20,10 +20,26 @@ import {
   SelectQueryBuilder,
 } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
-import { UserRole } from '../../common/enums/role.enum';
+import {
+  ADMIN_ROLES,
+  isAdminRole,
+  UserRole,
+} from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { UserBlocksService } from '../blocks/blocks.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
+import { GroupMember } from '../groups/entities/group-member.entity';
+import { Group } from '../groups/entities/group.entity';
+import {
+  GroupMemberRole,
+  GroupMemberStatus,
+  GroupPostApprovalStatus,
+  GroupPrivacy,
+} from '../groups/enums/group.enums';
+import { CommentMention } from '../hashtags/entities/comment-mention.entity';
+import { PostHashtag } from '../hashtags/entities/post-hashtag.entity';
+import { PostMention } from '../hashtags/entities/post-mention.entity';
 import { HashtagsService } from '../hashtags/hashtags.service';
 import type {
   MentionInputItem,
@@ -36,6 +52,7 @@ import { buildAvatarViolation } from '../users/dto/flag-profile-media-violation.
 import { User } from '../users/entities/user.entity';
 import { CreatePostCommentDto } from './dto/create-post-comment.dto';
 import { CreatePostDto } from './dto/create-post.dto';
+import { MyActivityQueryDto } from './dto/my-activity-query.dto';
 import { CreatePostAppealDto } from './dto/post-appeal.dto';
 import {
   PostCommentsQueryDto,
@@ -47,8 +64,10 @@ import { ReactPostDto } from './dto/react-post.dto';
 import { SharePostDto } from './dto/share-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PostAppeal } from './entities/post-appeal.entity';
+import { PostBookmark } from './entities/post-bookmark.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
+import { PostFeedback } from './entities/post-feedback.entity';
 import { PostModerationReview } from './entities/post-moderation-review.entity';
 import { PostReaction } from './entities/post-reaction.entity';
 import { PostShare } from './entities/post-share.entity';
@@ -80,8 +99,11 @@ import {
 } from './interfaces/post-moderation-review.interface';
 import type { PostMediaItem } from './interfaces/post-media.interface';
 import {
+  ActivityPostSummaryResponse,
+  MyActivityItemResponse,
   PostAppealSummaryResponse,
   PostCommentResponse,
+  PostGroupSummaryResponse,
   PostReactionUserResponse,
   PostResponse,
   PostShareUserResponse,
@@ -107,6 +129,117 @@ export interface PaginatedPostShares {
 export interface PaginatedPostComments {
   items: PostCommentResponse[];
   meta: PaginationMetaDto;
+}
+
+export interface PaginatedMyActivity {
+  items: MyActivityItemResponse[];
+  meta: PaginationMetaDto;
+}
+
+export function resolveSharedPostPreview(
+  post: Pick<Post, 'sharedPostId' | 'content' | 'media'>,
+  sharedPostMap: Map<string, SharedPostPreviewResponse>,
+): SharedPostPreviewResponse | null {
+  if (post.sharedPostId) {
+    return (
+      sharedPostMap.get(post.sharedPostId) ?? {
+        id: post.sharedPostId,
+        isUnavailable: true,
+      }
+    );
+  }
+  const hasContent = (post.content?.trim() ?? '').length > 0;
+  const hasMedia = Array.isArray(post.media) && post.media.length > 0;
+  if (!hasContent && !hasMedia) {
+    return { id: '', isUnavailable: true };
+  }
+  return null;
+}
+
+export async function hardDeletePostInTransaction(
+  manager: EntityManager,
+  post: Pick<Post, 'id' | 'groupId' | 'groupApprovalStatus'>,
+): Promise<void> {
+  // 1. Gỡ liên kết sharedPostId trên các bài chia sẻ lại (giữ lại bài chia sẻ)
+  await manager
+    .createQueryBuilder()
+    .update(Post)
+    .set({ sharedPostId: null })
+    .where('"sharedPostId" = :postId', { postId: post.id })
+    .execute();
+
+  // 2. Gỡ liên kết targetPostId / publishedPostId trên post_moderation_reviews
+  await manager
+    .createQueryBuilder()
+    .update(PostModerationReview)
+    .set({ targetPostId: null })
+    .where('"targetPostId" = :postId', { postId: post.id })
+    .execute();
+  await manager
+    .createQueryBuilder()
+    .update(PostModerationReview)
+    .set({ publishedPostId: null })
+    .where('"publishedPostId" = :postId', { postId: post.id })
+    .execute();
+
+  // 3. Gỡ liên kết sharedPostCopyId nếu bài bị xóa là bản sao chia sẻ lại
+  await manager
+    .createQueryBuilder()
+    .update(PostShare)
+    .set({ sharedPostCopyId: null })
+    .where('"sharedPostCopyId" = :postId', { postId: post.id })
+    .execute();
+
+  // 4. Gỡ liên kết shared_post_id trên messages & ai_messages (giữ shared_post_url để UI hiển thị trạng thái đã xóa)
+  await manager.query(
+    'UPDATE "messages" SET "shared_post_id" = NULL WHERE "shared_post_id" = $1',
+    [post.id],
+  );
+  await manager.query(
+    'UPDATE "ai_messages" SET "shared_post_id" = NULL WHERE "shared_post_id" = $1',
+    [post.id],
+  );
+
+  // 5. Xóa vĩnh viễn bình luận và các bản ghi con (comment_mentions, post_comment_reactions)
+  const commentRows =
+    (await manager.query<Array<{ id: string }>>(
+      'SELECT "id" FROM "post_comments" WHERE "postId" = $1',
+      [post.id],
+    )) ?? [];
+  const commentIds = commentRows.map((row) => row.id).filter(Boolean);
+  if (commentIds.length > 0) {
+    await manager.delete(CommentMention, { commentId: In(commentIds) });
+    await manager.delete(PostCommentReaction, { commentId: In(commentIds) });
+    await manager.query(
+      'UPDATE "post_comments" SET "parentId" = NULL WHERE "postId" = $1',
+      [post.id],
+    );
+    await manager.delete(PostComment, { postId: post.id });
+  }
+
+  // 6. Xóa vĩnh viễn toàn bộ bảng tương tác, hashtag, mention, feedback, khiếu nại
+  await manager.delete(PostReaction, { postId: post.id });
+  await manager.delete(PostShare, { postId: post.id });
+  await manager.delete(PostHashtag, { postId: post.id });
+  await manager.delete(PostMention, { postId: post.id });
+  await manager.delete(PostFeedback, { postId: post.id });
+  await manager.delete(PostAppeal, { postId: post.id });
+
+  // 7. Giảm bộ đếm bài viết của hội nhóm (nếu bài đã được duyệt)
+  if (
+    post.groupId &&
+    post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED
+  ) {
+    await manager
+      .createQueryBuilder()
+      .update(Group)
+      .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
+      .where('id = :groupId', { groupId: post.groupId })
+      .execute();
+  }
+
+  // 8. Xóa vĩnh viễn bản ghi bài viết khỏi bảng posts
+  await manager.delete(Post, { id: post.id });
 }
 
 const MAX_PREVIEW_COMMENTS_PER_POST = 20;
@@ -190,7 +323,29 @@ export class PostsService {
     private readonly postAiModerationService?: PostAiModerationService,
     @Optional()
     private readonly hashtagsService?: HashtagsService,
+    @Optional()
+    @InjectRepository(Group)
+    private readonly groupRepository?: Repository<Group>,
+    @Optional()
+    @InjectRepository(GroupMember)
+    private readonly groupMemberRepository?: Repository<GroupMember>,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
+    @Optional()
+    @InjectRepository(PostBookmark)
+    private readonly postBookmarkRepository?: Repository<PostBookmark>,
   ) {}
+
+  async hydratePostsForViewer(
+    posts: Post[],
+    currentUser?: AuthenticatedUser,
+  ): Promise<PostResponse[]> {
+    return this.toResponses(posts, currentUser);
+  }
+
+  async invalidateUserFeedSnapshot(userId: string): Promise<void> {
+    await this.invalidateFeedSnapshot(userId);
+  }
 
   async create(
     currentUser: AuthenticatedUser,
@@ -214,8 +369,55 @@ export class PostsService {
       currentUser.id,
     );
 
-    const visibility =
-      currentUser.role === UserRole.ADMIN
+    let targetGroup: Group | null = null;
+    let groupMemberRole: GroupMemberRole | null = null;
+    let groupApprovalStatus: GroupPostApprovalStatus | null = null;
+
+    if (dto.groupId) {
+      if (!this.groupRepository || !this.groupMemberRepository) {
+        throw new NotImplementedException(
+          'Tính năng hội nhóm hiện chưa sẵn sàng',
+        );
+      }
+      targetGroup = await this.groupRepository.findOne({
+        where: { id: dto.groupId },
+      });
+      if (!targetGroup) {
+        throw new NotFoundException('Không tìm thấy hội nhóm');
+      }
+      if (targetGroup.isLocked) {
+        throw new ForbiddenException(
+          'Hội nhóm hiện đang bị tạm khóa, không thể đăng bài viết mới',
+        );
+      }
+
+      const membership = await this.groupMemberRepository.findOne({
+        where: {
+          groupId: targetGroup.id,
+          userId: currentUser.id,
+          status: GroupMemberStatus.APPROVED,
+        },
+      });
+      if (!membership) {
+        throw new ForbiddenException(
+          'Bạn cần tham gia hội nhóm trước khi đăng bài viết',
+        );
+      }
+      groupMemberRole = membership.role;
+      const isGroupAdmin =
+        membership.role === GroupMemberRole.OWNER ||
+        membership.role === GroupMemberRole.ADMIN;
+      groupApprovalStatus =
+        targetGroup.requirePostApproval && !isGroupAdmin
+          ? GroupPostApprovalStatus.PENDING
+          : GroupPostApprovalStatus.APPROVED;
+    }
+
+    const visibility = targetGroup
+      ? targetGroup.privacy === GroupPrivacy.PRIVATE
+        ? PostVisibility.PRIVATE
+        : PostVisibility.PUBLIC
+      : isAdminRole(currentUser.role)
         ? PostVisibility.PUBLIC
         : (dto.visibility ?? PostVisibility.PUBLIC);
 
@@ -242,9 +444,21 @@ export class PostsService {
             visibility,
             media,
             taggedUserIds: taggedUserIds.length > 0 ? taggedUserIds : null,
+            groupId: targetGroup ? targetGroup.id : null,
+            groupApprovalStatus,
             ...resolveTopicFields(content),
           }),
         );
+
+        if (
+          targetGroup &&
+          groupApprovalStatus === GroupPostApprovalStatus.APPROVED
+        ) {
+          const groupRepo = manager
+            ? manager.getRepository(Group)
+            : this.groupRepository!;
+          await groupRepo.increment({ id: targetGroup.id }, 'postsCount', 1);
+        }
 
         const hashtags = this.hashtagsService
           ? await this.hashtagsService.syncPostHashtags(
@@ -300,6 +514,19 @@ export class PostsService {
       });
     }
 
+    if (
+      targetGroup &&
+      groupApprovalStatus === GroupPostApprovalStatus.PENDING
+    ) {
+      await this.notifyGroupAdminsAboutPendingPost({
+        group: targetGroup,
+        postId: created.id,
+        authorId: currentUser.id,
+        authorName: author?.fullName?.trim() || 'Thành viên nhóm',
+        content,
+      });
+    }
+
     if (!author) {
       const [response] = await this.toResponses(
         [await this.getPostOrThrow(created.id)],
@@ -334,6 +561,17 @@ export class PostsService {
         .filter((item): item is PostTaggedUserResponse => Boolean(item)),
       hashtags: syncedHashtags,
       mentions: loadedMentionsMap.get(created.id) ?? [],
+      group: targetGroup
+        ? {
+            id: targetGroup.id,
+            name: targetGroup.name,
+            avatarUrl: targetGroup.avatarUrl ?? null,
+            privacy: targetGroup.privacy,
+          }
+        : null,
+      groupApprovalStatus: created.groupApprovalStatus ?? null,
+      groupPinnedAt: null,
+      authorGroupRole: groupMemberRole,
       sharedPostId: null,
       sharedPost: null,
       moderationStatus: created.moderationStatus ?? PostModerationStatus.ACTIVE,
@@ -368,6 +606,12 @@ export class PostsService {
       );
     }
 
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+      throw new BadRequestException(
+        'Bài viết đã bị quản trị viên nhóm từ chối, không thể chỉnh sửa',
+      );
+    }
+
     const nextContent =
       dto.content !== undefined ? dto.content.trim() : post.content;
     const nextMedia = dto.media !== undefined ? dto.media : (post.media ?? []);
@@ -390,9 +634,10 @@ export class PostsService {
       );
     }
 
-    const nextVisibility =
-      dto.visibility !== undefined
-        ? currentUser.role === UserRole.ADMIN
+    const nextVisibility = post.groupId
+      ? post.visibility
+      : dto.visibility !== undefined
+        ? isAdminRole(currentUser.role)
           ? PostVisibility.PUBLIC
           : dto.visibility
         : post.visibility;
@@ -431,6 +676,44 @@ export class PostsService {
     post.taggedUserIds =
       nextTaggedUserIds.length > 0 ? nextTaggedUserIds : null;
 
+    let groupPendingAfterEdit: Group | null = null;
+    let decrementedGroupPostsCount = false;
+    if (post.groupId && this.groupRepository && this.groupMemberRepository) {
+      const group = await this.groupRepository.findOne({
+        where: { id: post.groupId },
+      });
+      if (!group) {
+        throw new NotFoundException('Không tìm thấy hội nhóm của bài viết');
+      }
+      if (group.isLocked) {
+        throw new ForbiddenException(
+          'Hội nhóm hiện đang bị tạm khóa, không thể chỉnh sửa bài viết',
+        );
+      }
+      const membership = await this.groupMemberRepository.findOne({
+        where: {
+          groupId: group.id,
+          userId: currentUser.id,
+          status: GroupMemberStatus.APPROVED,
+        },
+      });
+      const isGroupAdmin =
+        membership?.role === GroupMemberRole.OWNER ||
+        membership?.role === GroupMemberRole.ADMIN;
+      if (
+        group.requirePostApproval &&
+        !isGroupAdmin &&
+        (hasContentChanged || hasMediaChanged)
+      ) {
+        if (post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED) {
+          decrementedGroupPostsCount = true;
+        }
+        post.groupApprovalStatus = GroupPostApprovalStatus.PENDING;
+        post.groupPinnedAt = null;
+        groupPendingAfterEdit = group;
+      }
+    }
+
     // Nội dung đổi thì xếp lại vào hàng chờ gắn chủ đề AI.
     const topicFields = resolveTopicFields(nextContent, post.contentHash);
     if (topicFields) {
@@ -445,6 +728,17 @@ export class PostsService {
           ? manager.getRepository(Post)
           : this.postRepository;
         const savedPost = await postRepo.save(post);
+        if (decrementedGroupPostsCount && savedPost.groupId) {
+          const groupRepo = manager
+            ? manager.getRepository(Group)
+            : this.groupRepository!;
+          await groupRepo
+            .createQueryBuilder()
+            .update(Group)
+            .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
+            .where('id = :groupId', { groupId: savedPost.groupId })
+            .execute();
+        }
 
         if (this.hashtagsService) {
           await this.hashtagsService.syncPostHashtags(
@@ -485,6 +779,16 @@ export class PostsService {
       });
     }
 
+    if (groupPendingAfterEdit) {
+      await this.notifyGroupAdminsAboutPendingPost({
+        group: groupPendingAfterEdit,
+        postId: saved.id,
+        authorId: currentUser.id,
+        authorName: post.author?.fullName?.trim() || 'Thành viên nhóm',
+        content: nextContent,
+      });
+    }
+
     const [response] = await this.toResponses(
       [await this.getPostOrThrow(saved.id)],
       currentUser,
@@ -493,20 +797,63 @@ export class PostsService {
   }
 
   async findAllPaginated(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     query: PostQueryDto,
   ): Promise<PaginatedPosts> {
-    const { page, limit, filter } = query;
+    const { page, limit } = query;
+    const isGuest = !currentUser;
+    const filter = isGuest ? 'all' : query.filter;
+    const effectiveQuery: PostQueryDto = isGuest
+      ? {
+          ...query,
+          filter: 'all',
+          sort: query.sort === 'recommended' ? 'latest' : query.sort,
+        }
+      : query;
 
-    if (filter === 'saved') {
+    if (filter === 'saved' && !this.postBookmarkRepository) {
       throw new NotImplementedException(
         'Tính năng bài viết đã lưu hiện chưa được hỗ trợ trên hệ thống',
       );
     }
 
-    const friendIds = await this.getAcceptedFriendIds(currentUser.id);
+    if (query.groupId) {
+      await this.assertCanBrowseGroupPosts(currentUser, query.groupId);
+    }
+
+    const isAdmin = isAdminRole(currentUser?.role);
+    const [friendIds, joinedGroupIds, blockedUserIds] = currentUser
+      ? await Promise.all([
+          this.getAcceptedFriendIds(currentUser.id),
+          this.getApprovedGroupIds(currentUser.id),
+          !isAdmin && this.userBlocksService
+            ? this.userBlocksService.getAllBlockedRelationUserIds(
+                currentUser.id,
+              )
+            : Promise.resolve<string[]>([]),
+        ])
+      : [[], [], []];
+
+    if (
+      currentUser &&
+      query.authorId &&
+      !isAdmin &&
+      blockedUserIds.includes(query.authorId)
+    ) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(page, limit, 0),
+      };
+    }
 
     if (filter === 'friends' && friendIds.length === 0) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(page, limit, 0),
+      };
+    }
+
+    if (filter === 'groups' && joinedGroupIds.length === 0) {
       return {
         items: [],
         meta: new PaginationMetaDto(page, limit, 0),
@@ -528,19 +875,48 @@ export class PostsService {
       };
     }
 
-    if (await this.shouldUseRecommendedFeed(query)) {
-      return this.findRecommendedPaginated(currentUser, query, friendIds);
+    if (currentUser && (await this.shouldUseRecommendedFeed(effectiveQuery))) {
+      return this.findRecommendedPaginated(
+        currentUser,
+        effectiveQuery,
+        friendIds,
+        joinedGroupIds,
+        blockedUserIds,
+      );
     }
 
-    const qb = this.buildVisiblePostsQuery(currentUser, query, friendIds);
+    const qb = this.buildVisiblePostsQuery(
+      currentUser,
+      effectiveQuery,
+      friendIds,
+      joinedGroupIds,
+      blockedUserIds,
+    );
 
-    if (query.sort === 'popular') {
+    if (filter === 'saved') {
+      // Chỉ lấy bài người xem đã lưu, bài lưu gần nhất lên đầu.
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM "post_bookmarks" pbf WHERE pbf."postId" = post."id" AND pbf."userId" = :bookmarkOwnerId AND pbf."deletedAt" IS NULL)',
+        { bookmarkOwnerId: currentUser?.id },
+      )
+        .addSelect(
+          '(SELECT MAX(pbo."createdAt") FROM "post_bookmarks" pbo WHERE pbo."postId" = post."id" AND pbo."userId" = :bookmarkOwnerId AND pbo."deletedAt" IS NULL)',
+          'bookmarked_at',
+        )
+        .orderBy('bookmarked_at', 'DESC')
+        .addOrderBy('post.createdAt', 'DESC');
+    } else if (effectiveQuery.sort === 'popular') {
       qb.addSelect(
         '(post."reactionsCount" + post."commentsCount" * 2 + post."sharesCount" * 3)',
         'popularity_score',
       )
         .orderBy('popularity_score', 'DESC')
         .addOrderBy('post.createdAt', 'DESC');
+    } else if (query.groupId) {
+      qb.orderBy('post.groupPinnedAt', 'DESC', 'NULLS LAST').addOrderBy(
+        'post.createdAt',
+        'DESC',
+      );
     } else {
       qb.orderBy('post.createdAt', 'DESC');
     }
@@ -568,6 +944,7 @@ export class PostsService {
       !this.feedRankingService ||
       query.sort !== 'recommended' ||
       (filter !== 'all' && filter !== 'friends') ||
+      query.groupId ||
       query.authorId ||
       query.search?.trim() ||
       query.hashtag?.trim() ||
@@ -591,6 +968,8 @@ export class PostsService {
     currentUser: AuthenticatedUser,
     query: PostQueryDto,
     friendIds: string[],
+    joinedGroupIds: string[] = [],
+    blockedUserIds: string[] = [],
   ): Promise<PaginatedPosts> {
     const ranking = this.feedRankingService!;
     const { page, limit } = query;
@@ -611,11 +990,23 @@ export class PostsService {
         currentUser,
         query,
         friendIds,
+        joinedGroupIds,
+        blockedUserIds,
       )
+        .andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
+          { approvedRecommendedGroupStatus: GroupPostApprovalStatus.APPROVED },
+        )
         .andWhere('post.createdAt >= :feedSince', { feedSince: windowStart })
         .orderBy('post.createdAt', 'DESC')
         .take(FEED_CANDIDATE_LIMIT)
         .getMany();
+
+      const eligibleCandidates = candidates.filter(
+        (post) =>
+          !post.groupId ||
+          post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED,
+      );
 
       // Ranh giới giữa phần được xếp hạng và phần "mới nhất" phía sau.
       const olderThan =
@@ -626,13 +1017,23 @@ export class PostsService {
         currentUser,
         query,
         friendIds,
+        joinedGroupIds,
+        blockedUserIds,
       )
+        .andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
+          { approvedRecommendedGroupStatus: GroupPostApprovalStatus.APPROVED },
+        )
         .andWhere('post.createdAt < :feedOlderThan', {
           feedOlderThan: olderThan,
         })
         .getCount();
 
-      const ids = await ranking.rank(currentUser.id, friendIds, candidates);
+      const ids = await ranking.rank(
+        currentUser.id,
+        friendIds,
+        eligibleCandidates,
+      );
       snapshot = {
         ids,
         builtAt: Date.now(),
@@ -656,7 +1057,13 @@ export class PostsService {
         currentUser,
         query,
         friendIds,
+        joinedGroupIds,
+        blockedUserIds,
       )
+        .andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
+          { approvedRecommendedGroupStatus: GroupPostApprovalStatus.APPROVED },
+        )
         .andWhere('post.id IN (:...feedPageIds)', { feedPageIds: pageIds })
         .getMany();
       const byId = new Map(posts.map((post) => [post.id, post]));
@@ -674,7 +1081,13 @@ export class PostsService {
         currentUser,
         query,
         friendIds,
+        joinedGroupIds,
+        blockedUserIds,
       )
+        .andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedRecommendedGroupStatus)',
+          { approvedRecommendedGroupStatus: GroupPostApprovalStatus.APPROVED },
+        )
         .andWhere('post.createdAt < :feedOlderThan', {
           feedOlderThan: new Date(snapshot.olderThan),
         })
@@ -698,18 +1111,90 @@ export class PostsService {
 
   /** Điều kiện quyền xem + bộ lọc dùng chung cho bảng tin mới nhất và đề xuất. */
   private buildVisiblePostsQuery(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     query: PostQueryDto,
     friendIds: string[],
+    joinedGroupIds: string[] = [],
+    blockedUserIds: string[] = [],
   ): SelectQueryBuilder<Post> {
-    const { search, visibility, authorId, filter, mediaType } = query;
+    const { search, visibility, authorId, filter, mediaType, groupId } = query;
+    const isAdmin = isAdminRole(currentUser?.role);
 
     const qb = this.postRepository
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.author', 'author');
 
-    if (filter === 'mine') {
+    if (!currentUser) {
+      if (groupId) {
+        qb.where('post.groupId = :targetGroupId', {
+          targetGroupId: groupId,
+        }).andWhere('post.groupApprovalStatus = :approvedGroupPostStatus', {
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
+        });
+      } else if (this.groupRepository) {
+        qb.where(
+          new Brackets((guestScope) => {
+            guestScope
+              .where(
+                '(post.groupId IS NULL AND post.visibility = :publicVisibility)',
+                { publicVisibility: PostVisibility.PUBLIC },
+              )
+              .orWhere(
+                `(post.groupId IS NOT NULL AND post.groupApprovalStatus = :approvedGroupPostStatus AND EXISTS (
+                  SELECT 1 FROM "groups" gp
+                  WHERE gp."id" = post."groupId"
+                    AND gp."deletedAt" IS NULL
+                    AND gp."privacy" = :publicGroupPrivacy
+                    AND gp."isLocked" = false
+                ))`,
+                {
+                  approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
+                  publicGroupPrivacy: GroupPrivacy.PUBLIC,
+                },
+              );
+          }),
+        );
+      } else {
+        qb.where('post.visibility = :publicVisibility', {
+          publicVisibility: PostVisibility.PUBLIC,
+        });
+      }
+    } else if (groupId) {
+      qb.where('post.groupId = :targetGroupId', {
+        targetGroupId: groupId,
+      }).andWhere(
+        new Brackets((groupApprovalScope) => {
+          groupApprovalScope
+            .where('post.groupApprovalStatus = :approvedGroupPostStatus', {
+              approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
+            })
+            .orWhere(
+              '(post.groupApprovalStatus = :pendingGroupPostStatus AND post.authorId = :pendingAuthorId)',
+              {
+                pendingGroupPostStatus: GroupPostApprovalStatus.PENDING,
+                pendingAuthorId: currentUser.id,
+              },
+            );
+        }),
+      );
+    } else if (filter === 'groups') {
+      if (joinedGroupIds.length === 0) {
+        qb.where('1 = 0');
+      } else {
+        qb.where('post.groupId IN (:...joinedGroupIds)', {
+          joinedGroupIds,
+        }).andWhere('post.groupApprovalStatus = :approvedGroupPostStatus', {
+          approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
+        });
+      }
+    } else if (filter === 'mine') {
       qb.where('post.authorId = :me', { me: currentUser.id });
+      if (this.groupRepository) {
+        qb.andWhere(
+          '(post.groupId IS NULL OR post.groupApprovalStatus = :approvedGroupPostStatus)',
+          { approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED },
+        );
+      }
     } else if (filter === 'friends') {
       qb.where('post.authorId IN (:...friendIds)', { friendIds }).andWhere(
         'post.visibility IN (:...friendVisibilities)',
@@ -717,9 +1202,67 @@ export class PostsService {
           friendVisibilities: [PostVisibility.PUBLIC, PostVisibility.FRIENDS],
         },
       );
-    } else if (currentUser.role === UserRole.ADMIN && authorId) {
+      if (this.groupRepository) {
+        qb.andWhere('post.groupId IS NULL');
+      }
+    } else if (isAdmin && authorId) {
       // Quản trị viên xem toàn bộ bài viết của một người dùng cụ thể phục vụ kiểm duyệt
       qb.where('post.authorId = :authorId', { authorId });
+    } else if (this.groupRepository) {
+      qb.where(
+        new Brackets((visibleScope) => {
+          visibleScope
+            .where(
+              '(post.groupId IS NULL AND post.visibility = :publicVisibility)',
+              {
+                publicVisibility: PostVisibility.PUBLIC,
+              },
+            )
+            .orWhere('(post.groupId IS NULL AND post.authorId = :me)', {
+              me: currentUser.id,
+            });
+
+          if (friendIds.length > 0) {
+            visibleScope.orWhere(
+              '(post.groupId IS NULL AND post.visibility = :friendsVisibility AND post.authorId IN (:...friendIds))',
+              {
+                friendsVisibility: PostVisibility.FRIENDS,
+                friendIds,
+              },
+            );
+          }
+
+          if (authorId) {
+            // Trên trang cá nhân người dùng: hiện bài nhóm đã duyệt nếu nhóm công khai hoặc người xem đã tham gia nhóm
+            visibleScope.orWhere(
+              `(post.groupId IS NOT NULL AND post.groupApprovalStatus = :approvedGroupPostStatus AND EXISTS (
+                SELECT 1 FROM "groups" gp
+                WHERE gp."id" = post."groupId"
+                  AND gp."deletedAt" IS NULL
+                  AND (gp."privacy" = :publicGroupPrivacy${
+                    joinedGroupIds.length > 0
+                      ? ' OR gp."id" IN (:...joinedGroupIds)'
+                      : ''
+                  })
+              ))`,
+              {
+                approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
+                publicGroupPrivacy: GroupPrivacy.PUBLIC,
+                ...(joinedGroupIds.length > 0 ? { joinedGroupIds } : {}),
+              },
+            );
+          } else if (joinedGroupIds.length > 0) {
+            // Trên trang chủ Client: hiện bài đã duyệt từ các hội nhóm đã tham gia
+            visibleScope.orWhere(
+              '(post.groupId IN (:...joinedGroupIds) AND post.groupApprovalStatus = :approvedGroupPostStatus)',
+              {
+                joinedGroupIds,
+                approvedGroupPostStatus: GroupPostApprovalStatus.APPROVED,
+              },
+            );
+          }
+        }),
+      );
     } else {
       qb.where(
         new Brackets((visibleScope) => {
@@ -742,12 +1285,36 @@ export class PostsService {
       );
     }
 
-    const isAdminProfileView =
-      currentUser.role === UserRole.ADMIN && Boolean(authorId);
+    if (this.groupRepository) {
+      qb.andWhere(
+        currentUser
+          ? '(post.groupId IS NULL OR EXISTS (SELECT 1 FROM "groups" grp WHERE grp."id" = post."groupId" AND grp."deletedAt" IS NULL))'
+          : '(post.groupId IS NULL OR EXISTS (SELECT 1 FROM "groups" grp WHERE grp."id" = post."groupId" AND grp."deletedAt" IS NULL AND grp."privacy" = :guestPublicGroupPrivacy AND grp."isLocked" = false))',
+        currentUser ? {} : { guestPublicGroupPrivacy: GroupPrivacy.PUBLIC },
+      );
+    }
+
+    qb.andWhere(
+      '(post.groupApprovalStatus IS NULL OR post.groupApprovalStatus != :rejectedGroupPostStatus)',
+      { rejectedGroupPostStatus: GroupPostApprovalStatus.REJECTED },
+    );
+
+    const isAdminProfileView = isAdmin && Boolean(authorId);
+
+    // Ẩn toàn bộ bài viết của người có quan hệ chặn 2 chiều (ngoại trừ Admin kiểm duyệt)
+    if (currentUser && !isAdmin && blockedUserIds.length > 0) {
+      qb.andWhere('post.authorId NOT IN (:...blockedAuthorIds)', {
+        blockedAuthorIds: blockedUserIds,
+      });
+    }
 
     // Bài người xem đã bấm "Ẩn bài viết này" không hiện lại trên bảng tin/tìm kiếm/video.
     // Trang cá nhân (có authorId) và bài của chính mình vẫn hiện đầy đủ.
-    if ((filter === 'all' || filter === 'friends' || !filter) && !authorId) {
+    if (
+      currentUser &&
+      (filter === 'all' || filter === 'friends' || !filter) &&
+      !authorId
+    ) {
       qb.andWhere(
         `post.id NOT IN (SELECT feedback."postId" FROM "post_feedback" feedback WHERE feedback."userId" = :feedbackViewerId AND feedback."type" = :feedbackHideType AND feedback."deletedAt" IS NULL)`,
         {
@@ -758,17 +1325,23 @@ export class PostsService {
     }
 
     if (!isAdminProfileView) {
-      qb.andWhere(
-        new Brackets((moderationScope) => {
-          moderationScope
-            .where('post.moderationStatus = :activeModerationStatus', {
-              activeModerationStatus: PostModerationStatus.ACTIVE,
-            })
-            .orWhere('post.authorId = :moderationOwnerId', {
-              moderationOwnerId: currentUser.id,
-            });
-        }),
-      );
+      if (currentUser) {
+        qb.andWhere(
+          new Brackets((moderationScope) => {
+            moderationScope
+              .where('post.moderationStatus = :activeModerationStatus', {
+                activeModerationStatus: PostModerationStatus.ACTIVE,
+              })
+              .orWhere('post.authorId = :moderationOwnerId', {
+                moderationOwnerId: currentUser.id,
+              });
+          }),
+        );
+      } else {
+        qb.andWhere('post.moderationStatus = :activeModerationStatus', {
+          activeModerationStatus: PostModerationStatus.ACTIVE,
+        });
+      }
     }
 
     if (visibility) {
@@ -810,8 +1383,221 @@ export class PostsService {
     return qb;
   }
 
-  async findOne(
+  async getMyActivity(
     currentUser: AuthenticatedUser,
+    query: MyActivityQueryDto,
+  ): Promise<PaginatedMyActivity> {
+    const page = query.page ?? 1;
+    const limit = Math.min(Math.max(query.limit ?? 15, 1), 50);
+    const isAdmin = isAdminRole(currentUser.role);
+
+    const [friendIds, joinedGroupIds, blockedUserIds] = await Promise.all([
+      this.getAcceptedFriendIds(currentUser.id),
+      this.getApprovedGroupIds(currentUser.id),
+      !isAdmin && this.userBlocksService
+        ? this.userBlocksService.getAllBlockedRelationUserIds(currentUser.id)
+        : Promise.resolve<string[]>([]),
+    ]);
+
+    const applyVisibility = <T extends object>(qb: SelectQueryBuilder<T>) => {
+      if (isAdmin) return qb;
+
+      qb.andWhere(
+        new Brackets((modScope) => {
+          modScope
+            .where('post.moderationStatus = :activityActiveStatus', {
+              activityActiveStatus: PostModerationStatus.ACTIVE,
+            })
+            .orWhere('post.authorId = :activityViewerId', {
+              activityViewerId: currentUser.id,
+            });
+        }),
+      );
+
+      if (blockedUserIds.length > 0) {
+        qb.andWhere('post.authorId NOT IN (:...activityBlockedUserIds)', {
+          activityBlockedUserIds: blockedUserIds,
+        });
+      }
+
+      qb.andWhere(
+        new Brackets((visScope) => {
+          visScope.where(
+            '(post.groupId IS NULL AND (post.visibility = :activityPublicVis OR post.authorId = :activityViewerId))',
+            {
+              activityPublicVis: PostVisibility.PUBLIC,
+              activityViewerId: currentUser.id,
+            },
+          );
+
+          if (friendIds.length > 0) {
+            visScope.orWhere(
+              '(post.groupId IS NULL AND post.visibility = :activityFriendsVis AND post.authorId IN (:...activityFriendIds))',
+              {
+                activityFriendsVis: PostVisibility.FRIENDS,
+                activityFriendIds: friendIds,
+              },
+            );
+          }
+
+          if (this.groupRepository) {
+            visScope.orWhere(
+              `(post.groupId IS NOT NULL
+                AND (post.groupApprovalStatus = :activityApprovedGroupStatus OR post.authorId = :activityViewerId)
+                AND EXISTS (
+                  SELECT 1 FROM "groups" gp
+                  WHERE gp."id" = post."groupId"
+                    AND gp."deletedAt" IS NULL
+                    AND (gp."privacy" = :activityPublicGroupPrivacy${
+                      joinedGroupIds.length > 0
+                        ? ' OR gp."id" IN (:...activityJoinedGroupIds)'
+                        : ''
+                    })
+                ))`,
+              {
+                activityApprovedGroupStatus: GroupPostApprovalStatus.APPROVED,
+                activityViewerId: currentUser.id,
+                activityPublicGroupPrivacy: GroupPrivacy.PUBLIC,
+                ...(joinedGroupIds.length > 0
+                  ? { activityJoinedGroupIds: joinedGroupIds }
+                  : {}),
+              },
+            );
+          }
+        }),
+      );
+
+      return qb;
+    };
+
+    const toPostSummary = (post: Post): ActivityPostSummaryResponse => {
+      const firstMedia =
+        Array.isArray(post.media) && post.media.length > 0
+          ? post.media[0]
+          : null;
+      return {
+        id: post.id,
+        content: post.content,
+        author: {
+          id: post.author?.id ?? post.authorId,
+          fullName: post.author?.fullName ?? 'Người dùng Lyora',
+          avatarUrl: post.author?.avatarUrl ?? null,
+        },
+        visibility: post.visibility,
+        mediaPreviewUrl: firstMedia?.url ?? null,
+        mediaType: firstMedia?.type ?? null,
+        reactionsCount: post.reactionsCount ?? 0,
+        commentsCount: post.commentsCount ?? 0,
+        sharesCount: post.sharesCount ?? 0,
+        createdAt: post.createdAt.toISOString(),
+      };
+    };
+
+    if (query.type === 'reacted') {
+      const qb = this.postReactionRepository
+        .createQueryBuilder('reaction')
+        .innerJoinAndSelect('reaction.post', 'post')
+        .leftJoinAndSelect('post.author', 'author')
+        .where('reaction.userId = :viewerId', { viewerId: currentUser.id });
+      applyVisibility(qb);
+      const [rows, totalItems] = await qb
+        .orderBy('reaction.createdAt', 'DESC')
+        .addOrderBy('reaction.id', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount();
+
+      const items: MyActivityItemResponse[] = rows.map((row) => ({
+        id: row.id,
+        type: 'REACTED',
+        reactionType: row.type,
+        createdAt: row.createdAt.toISOString(),
+        post: toPostSummary(row.post),
+      }));
+      return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
+    }
+
+    if (query.type === 'commented') {
+      const qb = this.postCommentRepository
+        .createQueryBuilder('comment')
+        .innerJoinAndSelect('comment.post', 'post')
+        .leftJoinAndSelect('post.author', 'author')
+        .where('comment.authorId = :viewerId', { viewerId: currentUser.id });
+      applyVisibility(qb);
+      const [rows, totalItems] = await qb
+        .orderBy('comment.createdAt', 'DESC')
+        .addOrderBy('comment.id', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount();
+
+      const items: MyActivityItemResponse[] = rows.map((row) => ({
+        id: row.id,
+        type: 'COMMENTED',
+        commentId: row.id,
+        commentContent: row.content,
+        createdAt: row.createdAt.toISOString(),
+        post: toPostSummary(row.post),
+      }));
+      return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
+    }
+
+    if (query.type === 'saved') {
+      if (!this.postBookmarkRepository) {
+        return { items: [], meta: new PaginationMetaDto(page, limit, 0) };
+      }
+      const qb = this.postBookmarkRepository
+        .createQueryBuilder('bookmark')
+        .innerJoinAndSelect('bookmark.post', 'post')
+        .leftJoinAndSelect('post.author', 'author')
+        .where('bookmark.userId = :viewerId', { viewerId: currentUser.id });
+      applyVisibility(qb);
+      const [rows, totalItems] = await qb
+        .orderBy('bookmark.createdAt', 'DESC')
+        .addOrderBy('bookmark.id', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount();
+
+      const items: MyActivityItemResponse[] = rows.map((row) => ({
+        id: row.id,
+        type: 'SAVED',
+        createdAt: row.createdAt.toISOString(),
+        post: toPostSummary(row.post),
+      }));
+      return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
+    }
+
+    if (!this.postShareRepository) {
+      return { items: [], meta: new PaginationMetaDto(page, limit, 0) };
+    }
+
+    const qb = this.postShareRepository
+      .createQueryBuilder('share')
+      .innerJoinAndSelect('share.post', 'post')
+      .leftJoinAndSelect('post.author', 'author')
+      .where('share.userId = :viewerId', { viewerId: currentUser.id });
+    applyVisibility(qb);
+    const [rows, totalItems] = await qb
+      .orderBy('share.createdAt', 'DESC')
+      .addOrderBy('share.id', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const items: MyActivityItemResponse[] = rows.map((row) => ({
+      id: row.id,
+      type: 'SHARED',
+      shareMode: row.shareMode ?? PostShareMode.LINK,
+      sharedPostCopyId: row.sharedPostCopyId ?? null,
+      createdAt: row.createdAt.toISOString(),
+      post: toPostSummary(row.post),
+    }));
+    return { items, meta: new PaginationMetaDto(page, limit, totalItems) };
+  }
+
+  async findOne(
+    currentUser: AuthenticatedUser | undefined,
     id: string,
   ): Promise<PostResponse> {
     const post = await this.assertCanViewPost(currentUser, id);
@@ -820,7 +1606,7 @@ export class PostsService {
   }
 
   async getPostComments(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     postId: string,
     query: PostCommentsQueryDto,
   ): Promise<PaginatedPostComments> {
@@ -848,7 +1634,7 @@ export class PostsService {
     const combined = [...rootComments, ...replies];
     const commentIds = combined.map((comment) => comment.id);
     const [commentReactionsSummary, commentMentionsMap] = await Promise.all([
-      this.getCommentReactionsSummary(commentIds, currentUser.id),
+      this.getCommentReactionsSummary(commentIds, currentUser?.id),
       this.hashtagsService
         ? this.hashtagsService.loadMentionsByCommentIds(commentIds)
         : Promise.resolve(new Map<string, MentionResponseItem[]>()),
@@ -928,7 +1714,7 @@ export class PostsService {
     if (this.notificationsService) {
       const admins = await this.userRepository.find({
         select: { id: true },
-        where: { role: UserRole.ADMIN, isActive: true },
+        where: { role: In([...ADMIN_ROLES]), isActive: true },
       });
       const appellantName = post.author?.fullName?.trim() || currentUser.email;
       const excerpt = summarizeAppealPostExcerpt(post.content);
@@ -973,6 +1759,16 @@ export class PostsService {
     if (post.moderationStatus === PostModerationStatus.HIDDEN) {
       throw new BadRequestException(
         'Không thể bày tỏ cảm xúc với bài viết đang bị ẩn',
+      );
+    }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.PENDING) {
+      throw new BadRequestException(
+        'Bài viết đang chờ quản trị viên nhóm duyệt, chưa thể tương tác',
+      );
+    }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+      throw new BadRequestException(
+        'Bài viết đã bị quản trị viên nhóm từ chối, chưa thể tương tác',
       );
     }
 
@@ -1133,6 +1929,16 @@ export class PostsService {
     if (post.moderationStatus === PostModerationStatus.HIDDEN) {
       throw new BadRequestException(
         'Không thể bình luận vào bài viết đang bị ẩn',
+      );
+    }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.PENDING) {
+      throw new BadRequestException(
+        'Bài viết đang chờ quản trị viên nhóm duyệt, chưa thể bình luận',
+      );
+    }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+      throw new BadRequestException(
+        'Bài viết đã bị quản trị viên nhóm từ chối, không thể bình luận',
       );
     }
 
@@ -1422,7 +2228,7 @@ export class PostsService {
   }
 
   async getCommentReactions(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     postId: string,
     commentId: string,
     query: PostReactionsQueryDto,
@@ -1461,13 +2267,13 @@ export class PostsService {
         take: limit,
       });
 
-    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostReactionUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
         id: row.user?.id ?? row.userId,
         fullName: row.user?.fullName ?? 'Người dùng Lyora',
-        ...(isAdmin || row.userId === currentUser.id
+        ...(isAdmin || (currentUser && row.userId === currentUser.id)
           ? { email: row.user?.email }
           : {}),
         avatarUrl: row.user?.avatarUrl ?? null,
@@ -1490,6 +2296,16 @@ export class PostsService {
     const post = await this.assertCanViewPost(currentUser, postId);
     if (post.moderationStatus === PostModerationStatus.HIDDEN) {
       throw new BadRequestException('Không thể chia sẻ bài viết đang bị ẩn');
+    }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.PENDING) {
+      throw new BadRequestException(
+        'Bài viết đang chờ quản trị viên nhóm duyệt, chưa thể chia sẻ',
+      );
+    }
+    if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+      throw new BadRequestException(
+        'Không thể chia sẻ bài viết đã bị từ chối trong nhóm',
+      );
     }
 
     const mode = dto?.mode ?? PostShareMode.LINK;
@@ -1517,7 +2333,16 @@ export class PostsService {
         }
       }
 
-      if (targetPost.visibility === PostVisibility.PRIVATE) {
+      if (targetPost.groupId && this.groupRepository) {
+        const targetGroup = await this.groupRepository.findOne({
+          where: { id: targetPost.groupId },
+        });
+        if (targetGroup && targetGroup.privacy === GroupPrivacy.PRIVATE) {
+          throw new BadRequestException(
+            'Không thể chia sẻ bài viết từ nhóm riêng tư lên bảng tin cá nhân',
+          );
+        }
+      } else if (targetPost.visibility === PostVisibility.PRIVATE) {
         throw new BadRequestException(
           'Không thể chia sẻ bài viết ở chế độ Chỉ mình tôi lên bảng tin',
         );
@@ -1527,10 +2352,9 @@ export class PostsService {
       if (repostContent.length > 0 && this.hashtagsService) {
         await this.hashtagsService.assertNoBlockedHashtags(repostContent);
       }
-      const repostVisibility =
-        currentUser.role === UserRole.ADMIN
-          ? PostVisibility.PUBLIC
-          : (dto?.visibility ?? PostVisibility.PUBLIC);
+      const repostVisibility = isAdminRole(currentUser.role)
+        ? PostVisibility.PUBLIC
+        : (dto?.visibility ?? PostVisibility.PUBLIC);
 
       if (repostContent.length > 0) {
         await this.enforceAiPostModeration({
@@ -1662,7 +2486,7 @@ export class PostsService {
   }
 
   async getPostReactions(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     postId: string,
     query: PostReactionsQueryDto,
   ): Promise<PaginatedPostReactions> {
@@ -1681,13 +2505,13 @@ export class PostsService {
       take: limit,
     });
 
-    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostReactionUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
         id: row.user?.id ?? row.userId,
         fullName: row.user?.fullName ?? 'Người dùng Lyora',
-        ...(isAdmin || row.userId === currentUser.id
+        ...(isAdmin || (currentUser && row.userId === currentUser.id)
           ? { email: row.user?.email }
           : {}),
         avatarUrl: row.user?.avatarUrl ?? null,
@@ -1703,7 +2527,7 @@ export class PostsService {
   }
 
   async getPostShares(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     postId: string,
     query: PostSharesQueryDto,
   ): Promise<PaginatedPostShares> {
@@ -1726,13 +2550,13 @@ export class PostsService {
       take: limit,
     });
 
-    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostShareUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
         id: row.user?.id ?? row.userId,
         fullName: row.user?.fullName ?? 'Người dùng Lyora',
-        ...(isAdmin || row.userId === currentUser.id
+        ...(isAdmin || (currentUser && row.userId === currentUser.id)
           ? { email: row.user?.email }
           : {}),
         avatarUrl: row.user?.avatarUrl ?? null,
@@ -1748,17 +2572,110 @@ export class PostsService {
   }
 
   private async assertCanViewPost(
-    currentUser: AuthenticatedUser,
+    currentUser: AuthenticatedUser | undefined,
     id: string,
   ): Promise<Post> {
     const post = await this.getPostOrThrow(id);
     const isHidden = post.moderationStatus === PostModerationStatus.HIDDEN;
+
+    if (!currentUser) {
+      if (isHidden) {
+        throw new NotFoundException(
+          'Bài viết không tồn tại hoặc bạn không có quyền xem',
+        );
+      }
+      if (post.groupId) {
+        if (!this.groupRepository) {
+          throw new NotFoundException(
+            'Bài viết không tồn tại hoặc bạn không có quyền xem',
+          );
+        }
+        const group = await this.groupRepository.findOne({
+          where: { id: post.groupId },
+        });
+        if (
+          !group ||
+          group.privacy !== GroupPrivacy.PUBLIC ||
+          group.isLocked ||
+          post.groupApprovalStatus !== GroupPostApprovalStatus.APPROVED
+        ) {
+          throw new NotFoundException(
+            'Bài viết không tồn tại hoặc bạn không có quyền xem',
+          );
+        }
+        return post;
+      }
+      if (post.visibility !== PostVisibility.PUBLIC) {
+        throw new NotFoundException(
+          'Bài viết không tồn tại hoặc bạn không có quyền xem',
+        );
+      }
+      return post;
+    }
+
+    const isAdmin = isAdminRole(currentUser.role);
+    if (isHidden && post.authorId !== currentUser.id && !isAdmin) {
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+    }
+
     if (
-      isHidden &&
+      !isAdmin &&
       post.authorId !== currentUser.id &&
-      currentUser.role !== UserRole.ADMIN
+      this.userBlocksService &&
+      (await this.userBlocksService.isAnyBlockedBetween(
+        currentUser.id,
+        post.authorId,
+      ))
     ) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+    }
+
+    if (post.groupId) {
+      if (!this.groupRepository || !this.groupMemberRepository) {
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+      }
+      const group = await this.groupRepository.findOne({
+        where: { id: post.groupId },
+      });
+      if (!group) {
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+      }
+
+      if (post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED) {
+        if (post.authorId !== currentUser.id) {
+          throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+        }
+        return post;
+      }
+
+      if (isAdmin) {
+        return post;
+      }
+
+      const membership = await this.groupMemberRepository.findOne({
+        where: {
+          groupId: group.id,
+          userId: currentUser.id,
+          status: GroupMemberStatus.APPROVED,
+        },
+      });
+      const isGroupAdmin =
+        membership?.role === GroupMemberRole.OWNER ||
+        membership?.role === GroupMemberRole.ADMIN;
+
+      if (group.privacy === GroupPrivacy.PRIVATE && !membership) {
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+      }
+
+      if (
+        post.groupApprovalStatus === GroupPostApprovalStatus.PENDING &&
+        post.authorId !== currentUser.id &&
+        !isGroupAdmin
+      ) {
+        throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
+      }
+
+      return post;
     }
 
     const isFriendVisible =
@@ -1768,37 +2685,88 @@ export class PostsService {
     const canView =
       post.visibility === PostVisibility.PUBLIC ||
       post.authorId === currentUser.id ||
-      currentUser.role === UserRole.ADMIN ||
+      isAdmin ||
       isFriendVisible;
 
     if (!canView) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
     return post;
   }
 
+  async hardDeletePost(
+    post: Pick<Post, 'id' | 'authorId' | 'groupId' | 'groupApprovalStatus'>,
+  ): Promise<void> {
+    if (this.dataSource && typeof this.dataSource.transaction === 'function') {
+      await this.dataSource.transaction(async (manager) => {
+        await hardDeletePostInTransaction(manager, post);
+      });
+    } else {
+      await this.postRepository.delete({ id: post.id });
+      if (
+        post.groupId &&
+        post.groupApprovalStatus === GroupPostApprovalStatus.APPROVED &&
+        this.groupRepository
+      ) {
+        await this.groupRepository
+          .createQueryBuilder()
+          .update(Group)
+          .set({ postsCount: () => 'GREATEST("postsCount" - 1, 0)' })
+          .where('id = :groupId', { groupId: post.groupId })
+          .execute();
+      }
+    }
+
+    if (this.hashtagsService) {
+      await this.hashtagsService.invalidateTrendingCache();
+    }
+    await this.invalidateFeedSnapshot(post.authorId);
+  }
+
   async remove(currentUser: AuthenticatedUser, id: string): Promise<void> {
     const post = await this.getPostOrThrow(id);
+    const isAdmin = isAdminRole(currentUser.role);
+
+    let canRemoveAsGroupAdmin = false;
+    if (
+      post.groupId &&
+      post.authorId !== currentUser.id &&
+      !isAdmin &&
+      this.groupMemberRepository
+    ) {
+      const membership = await this.groupMemberRepository.findOne({
+        where: {
+          groupId: post.groupId,
+          userId: currentUser.id,
+          status: GroupMemberStatus.APPROVED,
+        },
+      });
+      canRemoveAsGroupAdmin =
+        membership?.role === GroupMemberRole.OWNER ||
+        membership?.role === GroupMemberRole.ADMIN;
+    }
 
     if (
       post.authorId !== currentUser.id &&
-      currentUser.role !== UserRole.ADMIN
+      !isAdmin &&
+      !canRemoveAsGroupAdmin
     ) {
       throw new ForbiddenException('Bạn không có quyền xóa bài viết này');
     }
-    await this.postRepository.softDelete(post.id);
-    if (this.hashtagsService) {
-      await this.hashtagsService.invalidateTrendingCache();
+
+    await this.hardDeletePost(post);
+    if (currentUser.id !== post.authorId) {
+      await this.invalidateFeedSnapshot(currentUser.id);
     }
   }
 
   private async getPostOrThrow(id: string): Promise<Post> {
     if (!isUUID(id, '4')) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
     const post = await this.postRepository.findOne({ where: { id } });
     if (!post) {
-      throw new NotFoundException('Không tìm thấy bài viết');
+      throw new NotFoundException('Bài viết không tồn tại hoặc đã bị xóa');
     }
     return post;
   }
@@ -1912,7 +2880,7 @@ export class PostsService {
         }),
         this.userRepository.find({
           select: { id: true },
-          where: { role: UserRole.ADMIN, isActive: true },
+          where: { role: In([...ADMIN_ROLES]), isActive: true },
         }),
       ]);
       const authorName =
@@ -2112,6 +3080,44 @@ export class PostsService {
     return { hidden: true };
   }
 
+  /** Lưu / bỏ lưu bài viết (bấm lần nữa để bỏ lưu). Trả về bài viết sau khi cập nhật. */
+  async toggleBookmark(
+    currentUser: AuthenticatedUser,
+    postId: string,
+  ): Promise<PostResponse> {
+    if (!this.postBookmarkRepository) {
+      throw new NotImplementedException(
+        'Tính năng lưu bài viết hiện chưa sẵn sàng',
+      );
+    }
+    const post = await this.assertCanViewPost(currentUser, postId);
+    const existing = await this.postBookmarkRepository.findOne({
+      where: { userId: currentUser.id, postId: post.id },
+    });
+
+    if (existing) {
+      await this.postBookmarkRepository.delete({
+        userId: currentUser.id,
+        postId: post.id,
+      });
+    } else {
+      try {
+        await this.postBookmarkRepository.insert({
+          userId: currentUser.id,
+          postId: post.id,
+        });
+      } catch (error) {
+        // Bấm 2 lần liên tiếp: bản ghi đã có thì coi như đã lưu.
+        if ((error as { code?: string }).code !== '23505') {
+          throw error;
+        }
+      }
+    }
+
+    const [response] = await this.toResponses([post], currentUser);
+    return response;
+  }
+
   async unhidePostFromFeed(
     currentUser: AuthenticatedUser,
     postId: string,
@@ -2191,18 +3197,20 @@ export class PostsService {
 
   private async toResponses(
     posts: Post[],
-    currentUser: AuthenticatedUser,
+    currentUser?: AuthenticatedUser,
   ): Promise<PostResponse[]> {
     if (posts.length === 0) {
       return [];
     }
 
-    const currentUserId = currentUser.id;
-    const isAdmin = currentUser.role === UserRole.ADMIN;
+    const currentUserId = currentUser?.id ?? null;
+    const isAdmin = isAdminRole(currentUser?.role);
     const postIds = posts.map((post) => post.id);
     const moderationPostIds = isAdmin
       ? postIds
-      : posts.filter((p) => p.authorId === currentUserId).map((p) => p.id);
+      : currentUserId
+        ? posts.filter((p) => p.authorId === currentUserId).map((p) => p.id)
+        : [];
     const allTaggedUserIds = [
       ...new Set(posts.flatMap((post) => post.taggedUserIds ?? [])),
     ];
@@ -2213,9 +3221,18 @@ export class PostsService {
           .filter((id): id is string => Boolean(id)),
       ),
     ];
+    const postGroupIds = [
+      ...new Set(
+        posts
+          .map((post) => post.groupId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
     const allPostIdsForSocialMeta = [
       ...new Set([...postIds, ...sharedPostIds]),
     ];
+
+    const bookmarkMetaPromise = this.loadBookmarkMeta(postIds, currentUserId);
 
     const useAggregateReactionQuery =
       typeof this.postReactionRepository.createQueryBuilder === 'function';
@@ -2230,6 +3247,8 @@ export class PostsService {
       loadedSharedPosts,
       hashtagsByPost,
       mentionsByPost,
+      loadedGroups,
+      loadedGroupMembers,
     ] = await Promise.all([
       useAggregateReactionQuery
         ? this.postReactionRepository
@@ -2246,7 +3265,7 @@ export class PostsService {
               count: string;
             }>()
         : Promise.resolve(null),
-      useAggregateReactionQuery
+      useAggregateReactionQuery && currentUserId
         ? this.postReactionRepository.find({
             select: { postId: true, type: true },
             where: { postId: In(postIds), userId: currentUserId },
@@ -2286,23 +3305,72 @@ export class PostsService {
       this.hashtagsService
         ? this.hashtagsService.loadMentionsByPostIds(allPostIdsForSocialMeta)
         : Promise.resolve(new Map<string, MentionResponseItem[]>()),
+      this.groupRepository && postGroupIds.length > 0
+        ? this.groupRepository.find({
+            select: { id: true, name: true, avatarUrl: true, privacy: true },
+            where: { id: In(postGroupIds) },
+          })
+        : Promise.resolve([]),
+      this.groupMemberRepository && postGroupIds.length > 0
+        ? this.groupMemberRepository.find({
+            select: { groupId: true, userId: true, role: true },
+            where: {
+              groupId: In(postGroupIds),
+              userId: In([...new Set(posts.map((p) => p.authorId))]),
+              status: GroupMemberStatus.APPROVED,
+            },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const groupSummaryMap = new Map<string, PostGroupSummaryResponse>(
+      loadedGroups.map((group) => [
+        group.id,
+        {
+          id: group.id,
+          name: group.name,
+          avatarUrl: group.avatarUrl ?? null,
+          privacy: group.privacy,
+        },
+      ]),
+    );
+    const authorGroupRoleMap = new Map<string, GroupMemberRole>(
+      loadedGroupMembers.map((member) => [
+        `${member.groupId}:${member.userId}`,
+        member.role,
+      ]),
+    );
 
     const comments = [...rawComments].reverse();
 
     const needFriendLookup =
+      Boolean(currentUserId) &&
       !isAdmin &&
       loadedSharedPosts.some(
         (orig) =>
           orig.visibility === PostVisibility.FRIENDS &&
           orig.authorId !== currentUserId,
       );
-    const acceptedFriendIdSet = needFriendLookup
-      ? new Set(await this.getAcceptedFriendIds(currentUserId))
-      : new Set<string>();
+    const [acceptedFriendIdSet, blockedAuthorIdSet] = await Promise.all([
+      needFriendLookup && currentUserId
+        ? this.getAcceptedFriendIds(currentUserId).then((ids) => new Set(ids))
+        : Promise.resolve(new Set<string>()),
+      currentUserId &&
+      !isAdmin &&
+      loadedSharedPosts.length > 0 &&
+      this.userBlocksService
+        ? this.userBlocksService
+            .getAllBlockedRelationUserIds(currentUserId)
+            .then((ids) => new Set(ids))
+        : Promise.resolve(new Set<string>()),
+    ]);
 
     const sharedPostMap = new Map<string, SharedPostPreviewResponse>();
     for (const orig of loadedSharedPosts) {
+      const isBlockedOrig =
+        !isAdmin &&
+        orig.authorId !== currentUserId &&
+        blockedAuthorIdSet.has(orig.authorId);
       const isHiddenOrig =
         (orig.moderationStatus ?? PostModerationStatus.ACTIVE) ===
         PostModerationStatus.HIDDEN;
@@ -2315,7 +3383,15 @@ export class PostsService {
         (orig.visibility === PostVisibility.FRIENDS &&
           acceptedFriendIdSet.has(orig.authorId));
 
-      if (!canSeeHiddenOrig || !canSeeVisibilityOrig) {
+      const isPendingOrRejectedOrig =
+        orig.groupApprovalStatus === GroupPostApprovalStatus.PENDING ||
+        orig.groupApprovalStatus === GroupPostApprovalStatus.REJECTED;
+      if (
+        isBlockedOrig ||
+        !canSeeHiddenOrig ||
+        !canSeeVisibilityOrig ||
+        isPendingOrRejectedOrig
+      ) {
         sharedPostMap.set(orig.id, {
           id: orig.id,
           isUnavailable: true,
@@ -2425,7 +3501,7 @@ export class PostsService {
     const [commentReactionsSummary, commentMentionsMap] = await Promise.all([
       this.getCommentReactionsSummary(
         comments.map((comment) => comment.id),
-        currentUserId,
+        currentUserId ?? undefined,
       ),
       this.hashtagsService && comments.length > 0
         ? this.hashtagsService.loadMentionsByCommentIds(
@@ -2466,6 +3542,8 @@ export class PostsService {
       commentsByPost.set(comment.postId, list);
     }
 
+    const bookmarkMeta = await bookmarkMetaPromise;
+
     return posts.map((post) => {
       const postComments = commentsByPost.get(post.id) ?? [];
       const breakdown =
@@ -2475,9 +3553,7 @@ export class PostsService {
       const commentCount = Math.max(postComments.length, post.commentsCount);
 
       const canViewModeration = isAdmin || post.authorId === currentUserId;
-      const moderationStatus =
-        post.moderationStatus ?? PostModerationStatus.ACTIVE;
-
+      const resolvedSharedPost = resolveSharedPostPreview(post, sharedPostMap);
       return {
         id: post.id,
         author: {
@@ -2498,14 +3574,31 @@ export class PostsService {
           .filter((item): item is PostTaggedUserResponse => Boolean(item)),
         hashtags: hashtagsByPost.get(post.id) ?? [],
         mentions: mentionsByPost.get(post.id) ?? [],
-        sharedPostId: post.sharedPostId ?? null,
-        sharedPost: post.sharedPostId
-          ? (sharedPostMap.get(post.sharedPostId) ?? {
-              id: post.sharedPostId,
-              isUnavailable: true,
-            })
+        group: post.groupId
+          ? (groupSummaryMap.get(post.groupId) ?? null)
           : null,
-        moderationStatus,
+        groupApprovalStatus: post.groupApprovalStatus ?? null,
+        groupRejectionReason:
+          post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED &&
+          post.authorId === currentUserId
+            ? (post.groupRejectionReason ?? null)
+            : null,
+        groupReviewedAt:
+          post.groupApprovalStatus === GroupPostApprovalStatus.REJECTED &&
+          post.authorId === currentUserId &&
+          post.groupReviewedAt
+            ? post.groupReviewedAt.toISOString()
+            : null,
+        groupPinnedAt: post.groupPinnedAt
+          ? post.groupPinnedAt.toISOString()
+          : null,
+        authorGroupRole: post.groupId
+          ? (authorGroupRoleMap.get(`${post.groupId}:${post.authorId}`) ?? null)
+          : null,
+        sharedPostId: post.sharedPostId ?? null,
+        sharedPost: resolvedSharedPost,
+        isSharedPostUnavailable: Boolean(resolvedSharedPost?.isUnavailable),
+        moderationStatus: post.moderationStatus ?? PostModerationStatus.ACTIVE,
         violationFlag:
           post.isViolationFlagged && post.violationReason
             ? {
@@ -2531,17 +3624,58 @@ export class PostsService {
         commentCount,
         comments: postComments,
         shareCount: post.sharesCount,
-        bookmarkCount: 0,
-        isBookmarked: false,
+        bookmarkCount: bookmarkMeta.counts.get(post.id) ?? 0,
+        isBookmarked: bookmarkMeta.mine.has(post.id),
         createdAt: post.createdAt.toISOString(),
         updatedAt: post.updatedAt.toISOString(),
       };
     });
   }
 
+  private async loadBookmarkMeta(
+    postIds: string[],
+    viewerId: string | null,
+  ): Promise<{ counts: Map<string, number>; mine: Set<string> }> {
+    const counts = new Map<string, number>();
+    const mine = new Set<string>();
+    if (
+      !this.postBookmarkRepository ||
+      postIds.length === 0 ||
+      typeof this.postBookmarkRepository.createQueryBuilder !== 'function'
+    ) {
+      return { counts, mine };
+    }
+
+    const [countRows, viewerRows] = await Promise.all([
+      this.postBookmarkRepository
+        .createQueryBuilder('bookmark')
+        .select('bookmark.postId', 'postId')
+        .addSelect('COUNT(*)', 'count')
+        .where('bookmark.postId IN (:...postIds)', { postIds })
+        .groupBy('bookmark.postId')
+        .getRawMany<{ postId: string; count: string }>(),
+      viewerId
+        ? this.postBookmarkRepository
+            .createQueryBuilder('bookmark')
+            .select('bookmark.postId', 'postId')
+            .where('bookmark.postId IN (:...postIds)', { postIds })
+            .andWhere('bookmark.userId = :viewerId', { viewerId })
+            .getRawMany<{ postId: string }>()
+        : Promise.resolve<{ postId: string }[]>([]),
+    ]);
+
+    for (const row of countRows) {
+      counts.set(row.postId, Number(row.count) || 0);
+    }
+    for (const row of viewerRows) {
+      mine.add(row.postId);
+    }
+    return { counts, mine };
+  }
+
   private async getCommentReactionsSummary(
     commentIds: string[],
-    currentUserId: string,
+    currentUserId?: string,
   ): Promise<{
     breakdownByComment: Map<string, Record<PostReactionType, number>>;
     totalByComment: Map<string, number>;
@@ -2572,10 +3706,12 @@ export class PostsService {
           type: PostReactionType;
           count: string;
         }>(),
-      this.postCommentReactionRepository.find({
-        select: { commentId: true, type: true },
-        where: { commentId: In(commentIds), userId: currentUserId },
-      }),
+      currentUserId
+        ? this.postCommentReactionRepository.find({
+            select: { commentId: true, type: true },
+            where: { commentId: In(commentIds), userId: currentUserId },
+          })
+        : Promise.resolve([]),
     ]);
 
     for (const row of groupedRows) {
@@ -2605,11 +3741,24 @@ export class PostsService {
     if (candidateIds.length === 0 || visibility === PostVisibility.PRIVATE) {
       return [];
     }
+    const blockedSet = this.userBlocksService
+      ? new Set(
+          await this.userBlocksService.getAllBlockedRelationUserIds(
+            postAuthorId,
+          ),
+        )
+      : new Set<string>();
+    const nonBlockedCandidates = candidateIds.filter(
+      (uid) => !blockedSet.has(uid),
+    );
+    if (nonBlockedCandidates.length === 0) {
+      return [];
+    }
     if (visibility === PostVisibility.PUBLIC) {
-      return candidateIds;
+      return nonBlockedCandidates;
     }
     const friendIds = new Set(await this.getAcceptedFriendIds(postAuthorId));
-    return candidateIds.filter(
+    return nonBlockedCandidates.filter(
       (uid) => uid === postAuthorId || friendIds.has(uid),
     );
   }
@@ -2651,6 +3800,110 @@ export class PostsService {
     } catch (err) {
       this.logger.warn(
         `Không thể gửi thông báo nhắc đến trong bài viết: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  private async assertCanBrowseGroupPosts(
+    currentUser: AuthenticatedUser | undefined,
+    groupId: string,
+  ): Promise<void> {
+    if (!this.groupRepository || !this.groupMemberRepository) {
+      throw new NotImplementedException(
+        'Tính năng hội nhóm hiện chưa sẵn sàng',
+      );
+    }
+    const group = await this.groupRepository.findOne({
+      where: { id: groupId },
+    });
+    if (!group) {
+      throw new NotFoundException('Không tìm thấy hội nhóm');
+    }
+    if (!currentUser) {
+      if (group.privacy === GroupPrivacy.PRIVATE) {
+        throw new ForbiddenException(
+          'Đây là nhóm riêng tư. Vui lòng tham gia nhóm để xem bài viết.',
+        );
+      }
+      if (group.isLocked) {
+        throw new ForbiddenException('Hội nhóm này hiện đang bị tạm khóa.');
+      }
+      return;
+    }
+    if (
+      group.privacy === GroupPrivacy.PRIVATE &&
+      !isAdminRole(currentUser.role)
+    ) {
+      const membership = await this.groupMemberRepository.findOne({
+        where: {
+          groupId: group.id,
+          userId: currentUser.id,
+          status: GroupMemberStatus.APPROVED,
+        },
+      });
+      if (!membership) {
+        throw new ForbiddenException(
+          'Đây là nhóm riêng tư. Vui lòng tham gia nhóm để xem bài viết.',
+        );
+      }
+    }
+  }
+
+  private async getApprovedGroupIds(userId: string): Promise<string[]> {
+    if (!this.groupMemberRepository) {
+      return [];
+    }
+    const rows = await this.groupMemberRepository.find({
+      select: { groupId: true },
+      where: { userId, status: GroupMemberStatus.APPROVED },
+    });
+    return rows.map((row) => row.groupId);
+  }
+
+  private async notifyGroupAdminsAboutPendingPost(params: {
+    group: Group;
+    postId: string;
+    authorId: string;
+    authorName: string;
+    content: string;
+  }): Promise<void> {
+    if (!this.notificationsService || !this.groupMemberRepository) {
+      return;
+    }
+    const adminMembers = await this.groupMemberRepository.find({
+      select: { userId: true },
+      where: {
+        groupId: params.group.id,
+        status: GroupMemberStatus.APPROVED,
+        role: In([GroupMemberRole.OWNER, GroupMemberRole.ADMIN]),
+      },
+    });
+    const recipients = [
+      ...new Set(
+        adminMembers
+          .map((m) => m.userId)
+          .filter((uid) => uid !== params.authorId),
+      ),
+    ];
+    if (recipients.length === 0) return;
+
+    const excerpt = summarizeAppealPostExcerpt(params.content);
+    try {
+      await Promise.all(
+        recipients.map((recipientId) =>
+          this.notificationsService!.createGroupNotice({
+            recipientId,
+            actorId: params.authorId,
+            type: NotificationType.GROUP_POST_PENDING,
+            title: `${params.authorName} đã gửi bài viết mới chờ duyệt trong nhóm ${params.group.name}`,
+            description: `Nội dung: ${excerpt}`,
+            targetPath: `/groups/${params.group.id}?tab=pending-posts`,
+          }),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi thông báo bài viết chờ duyệt trong nhóm: ${(err as Error).message}`,
       );
     }
   }

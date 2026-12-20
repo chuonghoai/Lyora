@@ -3,6 +3,13 @@ import type { PostMediaItem, PostVisibility } from '@/features/posts';
 
 export type MessageConversationScope = 'SOCIAL' | 'SUPPORT';
 export type MessageType = 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
+export type MessageReactionType =
+  | 'LIKE'
+  | 'LOVE'
+  | 'HAHA'
+  | 'WOW'
+  | 'SAD'
+  | 'ANGRY';
 export type ConversationMediaFilter = 'ALL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
 export type MessageDeliveryStatus = 'SENDING' | 'SENT' | 'FAILED';
 export type ChatConversationTypeTag =
@@ -59,6 +66,47 @@ export interface MessageSharedPostPreview {
   media?: PostMediaItem[];
 }
 
+export type MessageReactionBreakdown = Record<MessageReactionType, number>;
+
+export interface MessageReactorSummary {
+  userId: string;
+  fullName: string;
+  avatarUrl: string | null;
+  role: UserRole;
+  totalCount: number;
+  lastReactionType: MessageReactionType;
+  lastReactedAt: string;
+  breakdown: Partial<Record<MessageReactionType, number>>;
+}
+
+export interface MessageReactionSummary {
+  totalCount: number;
+  breakdown: MessageReactionBreakdown;
+  topTypes: MessageReactionType[];
+  reactors: MessageReactorSummary[];
+}
+
+export interface MessageReactionUpdatedEvent {
+  scope: MessageConversationScope;
+  conversationId: string;
+  messageId: string;
+  actorId: string;
+  actorName: string;
+  action: 'ADD' | 'REMOVE';
+  reactionType: MessageReactionType | null;
+  reactions: MessageReactionSummary;
+}
+
+export interface ReactMessageRealtimePayload {
+  messageId: string;
+  type: MessageReactionType;
+}
+
+export interface RemoveMessageReactionRealtimePayload {
+  messageId: string;
+  type?: MessageReactionType;
+}
+
 export interface ChatMessage {
   id: string;
   scope: MessageConversationScope;
@@ -74,6 +122,7 @@ export interface ChatMessage {
   sharedPost: MessageSharedPostPreview | null;
   replyToMessageId?: string | null;
   replyTo?: MessageReplyPreview | null;
+  reactions?: MessageReactionSummary;
   clientMessageId: string | null;
   createdAt: string;
   updatedAt: string;

@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Patch, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Req,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -6,6 +15,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AuthService } from './auth.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import {
   ResetPasswordDto,
   VerifyForgotPasswordOtpDto,
@@ -15,6 +25,7 @@ import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { extractRequestSessionMeta } from './utils/session-device.util';
 
 @Controller('auth')
 export class AuthController {
@@ -32,16 +43,16 @@ export class AuthController {
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   @Post('register')
   @ResponseMessage('Đăng ký tài khoản thành công')
-  async register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  async register(@Body() dto: RegisterDto, @Req() req: Request) {
+    return this.authService.register(dto, extractRequestSessionMeta(req));
   }
 
   @Public()
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   @Post('login')
   @ResponseMessage('Đăng nhập thành công')
-  async login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  async login(@Body() dto: LoginDto, @Req() req: Request) {
+    return this.authService.login(dto, extractRequestSessionMeta(req));
   }
 
   @Public()
@@ -71,8 +82,8 @@ export class AuthController {
   @Public()
   @Post('refresh')
   @ResponseMessage('Làm mới phiên đăng nhập thành công')
-  async refresh(@Body() dto: RefreshTokenDto) {
-    return this.authService.refreshTokens(dto);
+  async refresh(@Body() dto: RefreshTokenDto, @Req() req: Request) {
+    return this.authService.refreshTokens(dto, extractRequestSessionMeta(req));
   }
 
   @Post('logout')
@@ -98,5 +109,36 @@ export class AuthController {
     @Body() dto: UpdateProfileDto,
   ) {
     return this.authService.updateProfile(user.id, dto);
+  }
+
+  @Throttle({ default: { ttl: 60000, limit: 10 } })
+  @Patch('change-password')
+  @ResponseMessage('Đổi mật khẩu thành công')
+  async changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.authService.changePassword(user, dto);
+  }
+
+  @Get('sessions')
+  @ResponseMessage('Lấy danh sách phiên đăng nhập thành công')
+  async getSessions(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.getSessions(user.id, user.sessionId);
+  }
+
+  @Delete('sessions')
+  @ResponseMessage('Đã đăng xuất khỏi tất cả các thiết bị khác')
+  async revokeOtherSessions(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.revokeOtherSessions(user);
+  }
+
+  @Delete('sessions/:sessionId')
+  @ResponseMessage('Đã thu hồi phiên đăng nhập thành công')
+  async revokeSession(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('sessionId') sessionId: string,
+  ) {
+    return this.authService.revokeSession(user, sessionId);
   }
 }

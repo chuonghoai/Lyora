@@ -38,7 +38,9 @@ export const ProfileFriendsSection: React.FC<ProfileFriendsSectionProps> = ({
           <p className="text-xs sm:text-sm text-muted tabular-nums">
             {controller.isOwnProfile
               ? `${controller.friendsTabCounts.all} bạn bè hiện tại · Nhấn vào từng thẻ để xem hồ sơ chi tiết`
-              : `${controller.friendsTabCounts.all} bạn bè · ${controller.friendsTabCounts.mutual} bạn chung`}
+              : controller.isGuest
+                ? `${controller.friendsTabCounts.all} bạn bè hiển thị`
+                : `${controller.friendsTabCounts.all} bạn bè · ${controller.friendsTabCounts.mutual} bạn chung`}
           </p>
         </div>
 
@@ -99,7 +101,7 @@ export const ProfileFriendsSection: React.FC<ProfileFriendsSectionProps> = ({
               </span>
             </button>
           </>
-        ) : (
+        ) : !controller.isGuest ? (
           <button
             type="button"
             onClick={() => controller.handleSelectFriendsFilter("MUTUAL")}
@@ -114,7 +116,7 @@ export const ProfileFriendsSection: React.FC<ProfileFriendsSectionProps> = ({
               ({controller.friendsTabCounts.mutual})
             </span>
           </button>
-        )}
+        ) : null}
       </div>
 
       {/* Lưới thẻ bạn bè */}
@@ -175,7 +177,7 @@ export const ProfileFriendsSection: React.FC<ProfileFriendsSectionProps> = ({
                         {initial}
                       </span>
                     )}
-                    {friend.isOnline && (
+                    {!controller.isGuest && friend.isOnline && (
                       <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-success ring-2 ring-card" />
                     )}
                   </span>
@@ -293,6 +295,17 @@ export const ProfileFriendsSection: React.FC<ProfileFriendsSectionProps> = ({
                     >
                       <ClockIcon className="w-3.5 h-3.5 text-info" />
                       <span>Hủy lời mời</span>
+                    </Button>
+                  ) : controller.isGuest ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() =>
+                        controller.handleOpenUserProfile(friend.id)
+                      }
+                      className="h-8 px-3 py-1 text-xs"
+                    >
+                      Xem hồ sơ
                     </Button>
                   ) : (
                     <Button

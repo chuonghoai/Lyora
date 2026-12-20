@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { Repository } from 'typeorm';
@@ -35,6 +37,7 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
       find: jest.fn(),
       findOne: jest.fn(),
       save: jest.fn(),
+      softDelete: jest.fn().mockResolvedValue(undefined),
       update: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -80,7 +83,8 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     const mockQueryBuilder = createAggregateBuilderMock({
       totalUsers: '25',
       clientCount: '22',
-      adminCount: '3',
+      adminCount: '2',
+      superAdminCount: '1',
       activeCount: '22',
       inactiveCount: '3',
       newUsersToday: '4',
@@ -110,7 +114,8 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     expect(mockQueryBuilder.getRawOne).toHaveBeenCalledTimes(1);
     expect(stats.totalUsers).toBe(25);
     expect(stats.clientCount).toBe(22);
-    expect(stats.adminCount).toBe(3);
+    expect(stats.adminCount).toBe(2);
+    expect(stats.superAdminCount).toBe(1);
     expect(stats.activeCount).toBe(22);
     expect(stats.inactiveCount).toBe(3);
     expect(stats.newUsersToday).toBe(4);
@@ -406,10 +411,11 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     };
 
     const summaryQbMock = createAggregateBuilderMock({
-      allCount: '12',
+      allCount: '13',
       clientCount: '10',
       adminCount: '2',
-      activeCount: '11',
+      superAdminCount: '1',
+      activeCount: '12',
       lockedCount: '1',
       onlineCount: '4',
     });
@@ -441,10 +447,11 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     );
     expect(listQbMock.andWhere).toHaveBeenCalledWith('user.isOnline = true');
     expect(result.summary).toEqual({
-      all: 12,
+      all: 13,
       client: 10,
       admin: 2,
-      active: 11,
+      superAdmin: 1,
+      active: 12,
       locked: 1,
       online: 4,
     });
@@ -512,7 +519,7 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
       usersService.lockUser(adminUser, targetId, {
         reason: 'Không hợp lệ khóa admin',
       }),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toThrow(ForbiddenException);
 
     (userRepository.findOne as jest.Mock).mockResolvedValueOnce({
       id: targetId,
@@ -551,7 +558,12 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
       Promise.resolve(u),
     );
 
-    const unlocked = await usersService.unlockUser(targetId);
+    const adminUser = {
+      id: selfId,
+      email: 'admin@lyora.vn',
+      role: UserRole.ADMIN,
+    };
+    const unlocked = await usersService.unlockUser(adminUser, targetId);
 
     expect(unlocked.isActive).toBe(true);
     expect(unlocked.lockReason).toBeNull();
@@ -605,12 +617,20 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
       });
     (userRepository.save as jest.Mock).mockResolvedValueOnce({ id: targetId });
 
-    const created = await usersService.createUser({
-      email: '  NewAdmin@Lyora.VN  ',
-      password: 'Password123',
-      fullName: '  Quản Trị Mới  ',
-      role: UserRole.ADMIN,
-    });
+    const superAdminUser = {
+      id: selfId,
+      email: 'superadmin@lyora.vn',
+      role: UserRole.SUPER_ADMIN,
+    };
+    const created = await usersService.createUser(
+      {
+        email: '  NewAdmin@Lyora.VN  ',
+        password: 'Password123',
+        fullName: '  Quản Trị Mới  ',
+        role: UserRole.ADMIN,
+      },
+      superAdminUser,
+    );
 
     expect(createdArg.email).toBe('newadmin@lyora.vn');
     expect(createdArg.fullName).toBe('Quản Trị Mới');
@@ -636,6 +656,100 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
         role: UserRole.CLIENT,
       }),
     ).rejects.toThrow(ConflictException);
+
+    await expect(
+      usersService.createUser(
+        {
+          email: 'sa@lyora.vn',
+          password: 'Password123',
+          fullName: 'Super Admin',
+          role: UserRole.SUPER_ADMIN,
+        },
+        superAdminUser,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      usersService.createUser(
+        {
+          email: 'a2@lyora.vn',
+          password: 'Password123',
+          fullName: 'Admin 2',
+          role: UserRole.ADMIN,
+        },
+        { id: selfId, email: 'admin@lyora.vn', role: UserRole.ADMIN },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('deleteUser enforces role hierarchy and soft-deletes ADMIN for SUPER_ADMIN', async () => {
+    const superAdmin = {
+      id: selfId,
+      email: 'superadmin@lyora.vn',
+      role: UserRole.SUPER_ADMIN,
+    };
+
+    await expect(usersService.deleteUser(superAdmin, selfId)).rejects.toThrow(
+      BadRequestException,
+    );
+
+    (userRepository.findOne as jest.Mock).mockResolvedValueOnce({
+      id: targetId,
+      role: UserRole.SUPER_ADMIN,
+      isActive: true,
+    });
+    await expect(usersService.deleteUser(superAdmin, targetId)).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    (userRepository.findOne as jest.Mock).mockResolvedValueOnce({
+      id: targetId,
+      role: UserRole.ADMIN,
+      isActive: true,
+      isOnline: true,
+    });
+    (userRepository.save as jest.Mock).mockImplementationOnce((u) =>
+      Promise.resolve(u),
+    );
+
+    const res = await usersService.deleteUser(superAdmin, targetId);
+    expect(res).toEqual({ deleted: true, id: targetId });
+    expect(userRepository.softDelete).toHaveBeenCalledWith(targetId);
+    expect(redisServiceMock.revokeAllUserSessions).toHaveBeenCalledWith(
+      targetId,
+    );
+  });
+
+  it('getPublicProfile supports unauthenticated guest viewing and rejects "me" with 401', async () => {
+    await expect(
+      usersService.getPublicProfile(undefined, 'me'),
+    ).rejects.toThrow(UnauthorizedException);
+
+    (userRepository.findOne as jest.Mock).mockResolvedValueOnce({
+      id: targetId,
+      email: 'secret@lyora.vn',
+      phoneNumber: '0909123456',
+      fullName: 'Nguyễn Minh Anh',
+      role: UserRole.CLIENT,
+      bio: 'Bio công khai',
+      isActive: true,
+      isOnline: true,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    (friendshipRepository.createQueryBuilder as jest.Mock).mockReturnValueOnce(
+      createFriendshipQbMock({ many: [] }),
+    );
+
+    const profile = await usersService.getPublicProfile(undefined, targetId);
+    expect(profile.email).toBeNull();
+    expect(profile.phoneNumber).toBeNull();
+    expect(profile.isOnline).toBe(false);
+    expect(profile.friendshipStatus).toBe('NONE');
+    expect(profile.mutualFriendsCount).toBe(0);
+    expect(profile.blockStatus).toEqual({
+      isBlockedByMe: false,
+      isBlockedByTarget: false,
+    });
   });
 
   it('flags and clears avatar/cover violations, notifies user realtime, and auto-clears when profile media changes', async () => {
@@ -764,5 +878,84 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
       targetId,
     );
     expect(cleared.avatarViolation).toBeNull();
+  });
+
+  it('cho phép người chặn (A) xem khung hồ sơ cơ bản của B kèm blockStatus nhưng chặn B xem hồ sơ của A (404)', async () => {
+    const viewerId = '11111111-1111-4111-8111-111111111111';
+    const targetId = '22222222-2222-4222-8222-222222222222';
+    const userBlocksMock = {
+      getBlockStatus: jest.fn(),
+    };
+
+    const serviceWithBlocks = new UsersService(
+      userRepository as Repository<User>,
+      friendshipRepository as Repository<Friendship>,
+      undefined,
+      undefined,
+      userBlocksMock as never,
+    );
+
+    const targetUser = {
+      id: targetId,
+      email: 'target@lyora.vn',
+      fullName: 'Người Bị Chặn',
+      role: UserRole.CLIENT,
+      bio: 'Bio riêng tư',
+      location: 'Hà Nội',
+      isActive: true,
+      isOnline: true,
+      createdAt: new Date('2026-11-01T00:00:00.000Z'),
+    } as User;
+
+    // 1. A (người chặn) xem hồ sơ B -> trả khung cơ bản + blockStatus.isBlockedByMe = true, ẩn isOnline/bio/friendsPreview
+    (userRepository.findOne as jest.Mock).mockResolvedValueOnce(targetUser);
+    userBlocksMock.getBlockStatus.mockResolvedValueOnce({
+      isBlockedByMe: true,
+      isBlockedByTarget: false,
+      isAnyBlocked: true,
+    });
+    (friendshipRepository.createQueryBuilder as jest.Mock).mockReturnValueOnce(
+      createFriendshipQbMock({
+        one: {
+          userId: viewerId,
+          friendId: targetId,
+          status: FriendshipStatus.ACCEPTED,
+        } as Friendship,
+      }),
+    );
+
+    const profileForBlocker = await serviceWithBlocks.getPublicProfile(
+      { id: viewerId, email: 'a@lyora.vn', role: UserRole.CLIENT },
+      targetId,
+    );
+
+    expect(profileForBlocker.id).toBe(targetId);
+    expect(profileForBlocker.fullName).toBe('Người Bị Chặn');
+    expect(profileForBlocker.blockStatus).toEqual({
+      isBlockedByMe: true,
+      isBlockedByTarget: false,
+    });
+    expect(profileForBlocker.friendshipStatus).toBe('FRIEND');
+    expect(profileForBlocker.isOnline).toBe(false);
+    expect(profileForBlocker.bio).toBeNull();
+    expect(profileForBlocker.friendsPreview).toEqual([]);
+
+    // 2. B (người bị chặn) xem hồ sơ A -> ném NotFoundException (404)
+    (userRepository.findOne as jest.Mock).mockResolvedValueOnce({
+      ...targetUser,
+      id: viewerId,
+    });
+    userBlocksMock.getBlockStatus.mockResolvedValueOnce({
+      isBlockedByMe: false,
+      isBlockedByTarget: true,
+      isAnyBlocked: true,
+    });
+
+    await expect(
+      serviceWithBlocks.getPublicProfile(
+        { id: targetId, email: 'b@lyora.vn', role: UserRole.CLIENT },
+        viewerId,
+      ),
+    ).rejects.toThrow(NotFoundException);
   });
 });

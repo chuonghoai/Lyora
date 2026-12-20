@@ -9,6 +9,7 @@ interface AuthShellProps {
   children: React.ReactNode;
   progress?: React.ReactNode;
   footer: React.ReactNode;
+  brandTo?: string;
 }
 
 export const AuthShell: React.FC<AuthShellProps> = ({
@@ -17,16 +18,19 @@ export const AuthShell: React.FC<AuthShellProps> = ({
   children,
   progress,
   footer,
+  brandTo = ROUTES.AUTH.LOGIN,
 }) => {
+  const brandAriaLabel = brandTo === ROUTES.CLIENT.ROOT ? 'Trang chủ Lyora' : 'Lyora';
+
   return (
     <main className="min-h-dvh bg-background px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[minmax(0,0.9fr)_minmax(30rem,1.1fr)] lg:p-0">
       <section className="relative hidden overflow-hidden border-r border-border bg-secondary px-12 py-16 text-foreground lg:flex lg:flex-col lg:justify-between">
         <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full border border-secondary-strong" />
         <div className="pointer-events-none absolute -bottom-32 -left-16 h-96 w-96 rounded-full bg-secondary-strong/25" />
         <Link
-          to={ROUTES.AUTH.LOGIN}
+          to={brandTo}
           className="relative inline-flex w-fit items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
-          aria-label="Lyora"
+          aria-label={brandAriaLabel}
         >
           <span className="grid h-12 w-12 place-items-center rounded-xl border border-border bg-card p-1.5 shadow-sm">
             <img src={webIconSymbol} alt="" className="h-full w-full" />
@@ -49,9 +53,9 @@ export const AuthShell: React.FC<AuthShellProps> = ({
       <section className="flex min-h-full items-center justify-center lg:px-12 xl:px-20">
         <div className="w-full max-w-[30rem]">
           <Link
-            to={ROUTES.AUTH.LOGIN}
+            to={brandTo}
             className="mb-10 inline-flex items-center gap-3 rounded-xl lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
-            aria-label="Lyora"
+            aria-label={brandAriaLabel}
           >
             <span className="grid h-11 w-11 place-items-center rounded-xl border border-border bg-card p-1.5 shadow-sm">
               <img src={webIconSymbol} alt="" className="h-full w-full" />

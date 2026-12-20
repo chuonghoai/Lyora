@@ -16,7 +16,7 @@ import { validate } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import { Brackets, DataSource, In, IsNull, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
-import { UserRole } from '../../common/enums/role.enum';
+import { isAdminRole, UserRole } from '../../common/enums/role.enum';
 import { AiService } from '../ai/ai.service';
 import {
   AiActorRole,
@@ -139,7 +139,7 @@ export function buildAiLastMessagePreview(
 }
 
 function getAssistantRoleLabel(role: UserRole): string {
-  return role === UserRole.ADMIN ? 'Trợ lý Quản trị' : 'Trợ lý Lyora';
+  return isAdminRole(role) ? 'Trợ lý Quản trị' : 'Trợ lý Lyora';
 }
 
 @Injectable()
@@ -348,7 +348,10 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
           duration: null,
           sharedPost: row.sharedPostId
             ? { id: row.sharedPostId, isUnavailable: true }
-            : null,
+            : {
+                id: extractPostIdFromLinkInput(row.sharedPostUrl) ?? '',
+                isUnavailable: true,
+              },
           createdAt,
           senderRole: row.senderRole,
         });
@@ -731,11 +734,22 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
     }
 
     let preloadedPostPreview: MessageSharedPostPreview | null = null;
-    if (userMessage.type === AiMessageType.POST && userMessage.sharedPostId) {
-      preloadedPostPreview = await this.messagesService.resolvePostPreview(
-        user,
-        userMessage.sharedPostId,
-      );
+    if (userMessage.type === AiMessageType.POST) {
+      if (userMessage.sharedPostId) {
+        const previewMap = await this.messagesService.resolvePostPreviewsMap(
+          user,
+          [userMessage.sharedPostId],
+        );
+        preloadedPostPreview = previewMap.get(userMessage.sharedPostId) ?? {
+          id: userMessage.sharedPostId,
+          isUnavailable: true,
+        };
+      } else {
+        preloadedPostPreview = {
+          id: extractPostIdFromLinkInput(userMessage.sharedPostUrl) ?? '',
+          isUnavailable: true,
+        };
+      }
     }
 
     const streamId = randomUUID();
@@ -809,8 +823,9 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
     let resolvedUsage: AiTokenUsage | undefined;
     let blockedBySafety = false;
     let flushTimer: NodeJS.Timeout | null = null;
-    const actorRole =
-      user.role === UserRole.ADMIN ? AiActorRole.ADMIN : AiActorRole.CLIENT;
+    const actorRole = isAdminRole(user.role)
+      ? AiActorRole.ADMIN
+      : AiActorRole.CLIENT;
     const hasMedia =
       userMessage.type === AiMessageType.IMAGE ||
       userMessage.type === AiMessageType.AUDIO ||
@@ -1389,11 +1404,16 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
 
     return messages.map((msg) => {
       const sharedPost =
-        msg.type === AiMessageType.POST && msg.sharedPostId
-          ? (postPreviewMap.get(msg.sharedPostId) ?? {
-              id: msg.sharedPostId,
-              isUnavailable: true,
-            })
+        msg.type === AiMessageType.POST
+          ? msg.sharedPostId
+            ? (postPreviewMap.get(msg.sharedPostId) ?? {
+                id: msg.sharedPostId,
+                isUnavailable: true,
+              })
+            : {
+                id: extractPostIdFromLinkInput(msg.sharedPostUrl) ?? '',
+                isUnavailable: true,
+              }
           : null;
 
       let replyTo: AiChatReplyPreview | null = null;
@@ -1404,11 +1424,16 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
             ? target.attachments
             : [];
           const replySharedPost =
-            target.type === AiMessageType.POST && target.sharedPostId
-              ? (postPreviewMap.get(target.sharedPostId) ?? {
-                  id: target.sharedPostId,
-                  isUnavailable: true,
-                })
+            target.type === AiMessageType.POST
+              ? target.sharedPostId
+                ? (postPreviewMap.get(target.sharedPostId) ?? {
+                    id: target.sharedPostId,
+                    isUnavailable: true,
+                  })
+                : {
+                    id: extractPostIdFromLinkInput(target.sharedPostUrl) ?? '',
+                    isUnavailable: true,
+                  }
               : null;
 
           replyTo = {

@@ -11,7 +11,7 @@ import {
 } from './PostCard';
 
 export interface SharedPostEmbedCardProps {
-  sharedPost: SharedPostPreview;
+  sharedPost?: SharedPostPreview | null;
   onOpenPost?: (postId: string) => void;
   onOpenUserProfile?: (userId: string) => void;
   onOpenLightbox?: (items: PostMediaItem[], index: number) => void;
@@ -124,11 +124,11 @@ export const SharedPostEmbedCard: React.FC<SharedPostEmbedCardProps> = ({
   onOpenLightbox,
   compact = false,
 }) => {
-  if (sharedPost.isUnavailable) {
+  if (!sharedPost || sharedPost.isUnavailable) {
     return (
       <div
         role="note"
-        aria-label="Bài viết gốc hiện không khả dụng"
+        aria-label="Bài viết gốc không tồn tại hoặc đã bị xóa"
         className="rounded-xl border border-border bg-background/60 p-3.5 flex items-start gap-2.5 text-xs text-muted"
       >
         <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted">
@@ -136,10 +136,10 @@ export const SharedPostEmbedCard: React.FC<SharedPostEmbedCardProps> = ({
         </span>
         <div className="min-w-0 space-y-0.5">
           <p className="font-semibold text-foreground">
-            Bài viết gốc hiện không khả dụng
+            Bài viết gốc không tồn tại hoặc đã bị xóa
           </p>
           <p className="leading-relaxed">
-            Nội dung này có thể đã bị xóa, bị ẩn hoặc tác giả đã thay đổi quyền riêng tư.
+            Nội dung này có thể đã bị xóa vĩnh viễn, bị ẩn hoặc tác giả đã thay đổi quyền riêng tư.
           </p>
         </div>
       </div>

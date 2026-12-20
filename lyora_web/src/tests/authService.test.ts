@@ -66,6 +66,22 @@ describe('AuthService (Data Layer)', () => {
         data: { loggedOut: true },
       }),
       getMe: vi.fn(),
+      changePassword: vi.fn().mockResolvedValue({
+        success: true,
+        data: { changed: true, revokedOtherSessionsCount: 0 },
+      }),
+      getSessions: vi.fn().mockResolvedValue({
+        success: true,
+        data: [],
+      }),
+      revokeSession: vi.fn().mockResolvedValue({
+        success: true,
+        data: { revoked: true },
+      }),
+      revokeOtherSessions: vi.fn().mockResolvedValue({
+        success: true,
+        data: { revokedCount: 2 },
+      }),
     };
 
     authService = new AuthService(mockRepository);
@@ -254,5 +270,54 @@ describe('AuthService (Data Layer)', () => {
     const nextSession = await authService.refreshSession();
     expect(mockRepository.refreshToken).toHaveBeenCalledTimes(2);
     expect(nextSession?.accessToken).toBe('refreshed_2');
+  });
+
+  it('should change password via changePassword()', async () => {
+    vi.mocked(mockRepository.changePassword!).mockResolvedValueOnce({
+      success: true,
+      data: { changed: true, revokedOtherSessionsCount: 3 },
+    });
+
+    const res = await authService.changePassword({
+      currentPassword: 'oldPassword',
+      newPassword: 'newPassword123',
+      revokeOtherSessions: true,
+    });
+
+    expect(res).toEqual({ changed: true, revokedOtherSessionsCount: 3 });
+    expect(mockRepository.changePassword).toHaveBeenCalledWith({
+      currentPassword: 'oldPassword',
+      newPassword: 'newPassword123',
+      revokeOtherSessions: true,
+    });
+  });
+
+  it('should fetch and revoke user sessions', async () => {
+    const mockSessions = [
+      {
+        sessionId: 'sess-1',
+        isCurrent: true,
+        deviceLabel: 'Chrome trên Windows',
+        browser: 'Chrome',
+        os: 'Windows',
+        ipMasked: '192.168.1.***',
+        userAgent: 'Mozilla/5.0',
+        createdAt: '2026-12-17T08:00:00Z',
+        lastActiveAt: '2026-12-17T09:00:00Z',
+      },
+    ];
+    vi.mocked(mockRepository.getSessions!).mockResolvedValueOnce({
+      success: true,
+      data: mockSessions,
+    });
+
+    const sessions = await authService.getSessions();
+    expect(sessions).toEqual(mockSessions);
+
+    await authService.revokeSession('sess-2');
+    expect(mockRepository.revokeSession).toHaveBeenCalledWith('sess-2');
+
+    const revoked = await authService.revokeOtherSessions();
+    expect(revoked).toEqual({ revokedCount: 2 });
   });
 });

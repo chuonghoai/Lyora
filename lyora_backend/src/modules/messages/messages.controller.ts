@@ -1,6 +1,8 @@
 import {
   BadRequestException,
+  Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -22,7 +24,11 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
 import { GetConversationMediaQueryDto } from './dto/get-conversation-media-query.dto';
 import { GetMessagesQueryDto } from './dto/get-messages-query.dto';
-import { MessageConversationScope } from './enums/message.enums';
+import { ReactMessageBodyDto } from './dto/react-message.dto';
+import {
+  MessageConversationScope,
+  MessageReactionType,
+} from './enums/message.enums';
 import {
   isAllowedMessageMimeType,
   MAX_MESSAGE_UPLOAD_FILE_SIZE,
@@ -95,6 +101,61 @@ export class MessagesController {
     return this.messagesService.resolvePostPreview(
       { id: currentUser.id, role: currentUser.role },
       postId,
+    );
+  }
+
+  @Get(':messageId/reactions')
+  @ResponseMessage('Lấy danh sách cảm xúc tin nhắn thành công')
+  async getMessageReactions(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('messageId', VietnameseParseUUIDPipe) messageId: string,
+  ) {
+    return this.messagesService.getMessageReactions(
+      { id: currentUser.id, role: currentUser.role },
+      messageId,
+    );
+  }
+
+  @Post(':messageId/reactions')
+  @Throttle({ default: { limit: 60, ttl: 10000 } })
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Thả cảm xúc tin nhắn thành công')
+  async reactToMessage(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('messageId', VietnameseParseUUIDPipe) messageId: string,
+    @Body() dto: ReactMessageBodyDto,
+  ) {
+    return this.messagesService.reactToMessage(
+      { id: currentUser.id, role: currentUser.role },
+      messageId,
+      dto.type,
+    );
+  }
+
+  @Delete(':messageId/reactions')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã gỡ cảm xúc tin nhắn')
+  async removeMessageReaction(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('messageId', VietnameseParseUUIDPipe) messageId: string,
+    @Query('type') rawType?: string,
+  ) {
+    let parsedType: MessageReactionType | undefined;
+    if (rawType && rawType.trim().length > 0) {
+      const normalized = rawType.trim().toUpperCase();
+      if (
+        !Object.values(MessageReactionType).includes(
+          normalized as MessageReactionType,
+        )
+      ) {
+        throw new BadRequestException('Loại cảm xúc cần gỡ không hợp lệ');
+      }
+      parsedType = normalized as MessageReactionType;
+    }
+    return this.messagesService.removeMessageReaction(
+      { id: currentUser.id, role: currentUser.role },
+      messageId,
+      parsedType,
     );
   }
 

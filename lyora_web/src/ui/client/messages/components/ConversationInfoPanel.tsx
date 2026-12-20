@@ -52,6 +52,9 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
       onOpenUserProfile={controller?.handleOpenUserProfile}
       onOpenLightbox={controller?.handleOpenLightbox}
       onOpenPost={controller?.handleOpenPostFromMessage}
+      isBlockedByMe={Boolean(conversation.isBlockedByMe)}
+      onBlockUser={controller?.handleRequestBlockUser}
+      onUnblockUser={controller?.handleRequestUnblockUser}
     />
   );
 };

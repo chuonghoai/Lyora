@@ -31,6 +31,7 @@ export interface AdminUsersSummaryCountsDto {
   all: number;
   client: number;
   admin: number;
+  superAdmin: number;
   active: number;
   locked: number;
   online: number;

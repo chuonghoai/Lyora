@@ -122,9 +122,89 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Liên hệ hỗ trợ từ quản trị",
     searchKeywords: "lien he ho tro tu quan tri support outreach initiated admin",
   },
+  GROUP_JOIN_REQUEST: {
+    labelVi: "Yêu cầu gia nhập nhóm",
+    searchKeywords: "hoi nhom yeu cau gia nhap xin vao nhom cho duyet group join request",
+  },
+  GROUP_JOIN_APPROVED: {
+    labelVi: "Được duyệt vào hội nhóm",
+    searchKeywords: "hoi nhom duoc duyet chap nhan gia nhap group join approved",
+  },
+  GROUP_JOIN_REJECTED: {
+    labelVi: "Từ chối gia nhập nhóm",
+    searchKeywords: "hoi nhom tu choi gia nhap group join rejected",
+  },
+  GROUP_INVITATION: {
+    labelVi: "Lời mời vào hội nhóm",
+    searchKeywords: "loi moi tham gia hoi nhom group invitation",
+  },
+  GROUP_POST_PENDING: {
+    labelVi: "Bài viết chờ duyệt trong nhóm",
+    searchKeywords: "bai viet cho duyet kiem duyet trong hoi nhom group post pending",
+  },
+  GROUP_POST_APPROVED: {
+    labelVi: "Bài viết trong nhóm đã duyệt",
+    searchKeywords: "bai viet trong hoi nhom da duoc duyet group post approved",
+  },
+  GROUP_POST_REJECTED: {
+    labelVi: "Bài viết trong nhóm bị từ chối",
+    searchKeywords: "bai viet trong hoi nhom bi tu choi ly do group post rejected",
+  },
+  GROUP_ROLE_UPDATED: {
+    labelVi: "Cập nhật vai trò nhóm",
+    searchKeywords: "cap nhat vai tro quan tri vien hoi nhom group role updated",
+  },
+  GROUP_MEMBER_REMOVED: {
+    labelVi: "Rời khỏi danh sách nhóm",
+    searchKeywords: "xoa khoi hoi nhom group member removed",
+  },
+  GROUP_LOCKED: {
+    labelVi: "Hội nhóm bị tạm khóa",
+    searchKeywords: "hoi nhom bi tam khoa group locked",
+  },
+  GROUP_UNLOCKED: {
+    labelVi: "Hội nhóm được mở khóa",
+    searchKeywords: "hoi nhom duoc mo khoa group unlocked",
+  },
+  GROUP_REMOVED: {
+    labelVi: "Hội nhóm đã giải tán",
+    searchKeywords: "hoi nhom da giai tan xoa group removed",
+  },
+  GROUP_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm hội nhóm",
+    searchKeywords: "vi pham hoi nhom canh bao group violation flagged",
+  },
+  GROUP_AVATAR_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm ảnh đại diện nhóm",
+    searchKeywords: "vi pham anh dai dien hoi nhom group avatar violation flagged",
+  },
+  GROUP_COVER_VIOLATION_FLAGGED: {
+    labelVi: "Vi phạm ảnh bìa nhóm",
+    searchKeywords: "vi pham anh bia hoi nhom group cover violation flagged",
+  },
+  REPORT_RESOLVED: {
+    labelVi: "Báo cáo đã được xử lý",
+    searchKeywords: "bao cao vi pham da duoc xu ly ket qua report resolved",
+  },
+  REPORT_DISMISSED: {
+    labelVi: "Báo cáo đã được xem xét",
+    searchKeywords: "bao cao vi pham khong vi pham bo qua report dismissed",
+  },
+  ACCOUNT_WARNED: {
+    labelVi: "Cảnh cáo vi phạm",
+    searchKeywords: "canh cao tai khoan vi pham tieu chuan cong dong account warned warning",
+  },
+  ACCOUNT_APPEAL_APPROVED: {
+    labelVi: "Khiếu nại tài khoản được chấp nhận",
+    searchKeywords: "khieu nai tai khoan duoc chap nhan mo khoa account appeal approved",
+  },
 };
 
 const USER_RELATED_TYPES = new Set<NotificationKind>([
+  "ACCOUNT_WARNED",
+  "ACCOUNT_APPEAL_APPROVED",
+  "REPORT_RESOLVED",
+  "REPORT_DISMISSED",
   "AVATAR_VIOLATION_FLAGGED",
   "COVER_VIOLATION_FLAGGED",
   "FRIEND_REQUEST",
@@ -271,6 +351,22 @@ export function resolveAdminNotificationRoute(
       };
     }
 
+    if (/^\/admin\/groups\/[^/]+$/.test(pathname)) {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Chi tiết hội nhóm",
+      };
+    }
+
+    if (pathname === "/admin/groups") {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel: "Quản lý hội nhóm",
+      };
+    }
+
     if (pathname === "/admin/messages") {
       return {
         targetPath: rawPath,
@@ -372,6 +468,29 @@ export function resolveAdminNotificationRoute(
       targetPath: "/admin/posts",
       isSystemFixed: false,
       destinationLabel: "Quản lý bài viết",
+    };
+  }
+
+  if (
+    notification.type.startsWith("GROUP_") ||
+    pathname === "/groups" ||
+    pathname.startsWith("/groups/")
+  ) {
+    const groupMatch = pathname.match(/^\/groups\/([^/]+)$/);
+    if (groupMatch) {
+      const groupId = safeDecodePathSegment(groupMatch[1]).trim();
+      if (groupId) {
+        return {
+          targetPath: `/admin/groups/${encodeURIComponent(groupId)}`,
+          isSystemFixed: false,
+          destinationLabel: "Chi tiết hội nhóm",
+        };
+      }
+    }
+    return {
+      targetPath: "/admin/groups",
+      isSystemFixed: false,
+      destinationLabel: "Quản lý hội nhóm",
     };
   }
 

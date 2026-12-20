@@ -106,10 +106,11 @@ export function applyNotificationReadUpdate(
   );
 }
 
-export function useNotificationsQuery() {
+export function useNotificationsQuery(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: notificationsKeys.mine(),
     queryFn: () => notificationsService.getMine(),
+    enabled: options?.enabled ?? true,
     staleTime: 60_000,
   });
 }

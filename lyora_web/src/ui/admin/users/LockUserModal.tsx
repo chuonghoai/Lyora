@@ -144,7 +144,11 @@ export const LockUserModal: React.FC<LockUserModalProps> = ({
                 <p className="text-xs text-muted truncate">{user.email}</p>
               </div>
               <span className="shrink-0 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs font-medium text-foreground">
-                {user.role === 'ADMIN' ? 'Quản trị' : 'Người dùng'}
+                {user.role === 'SUPER_ADMIN'
+                  ? 'Quản trị cấp cao'
+                  : user.role === 'ADMIN'
+                    ? 'Quản trị viên'
+                    : 'Người dùng'}
               </span>
             </div>
 

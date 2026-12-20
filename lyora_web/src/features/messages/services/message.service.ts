@@ -1,3 +1,4 @@
+import { webSocketService, type UserRole } from '@/core';
 import { messageRepository, type IMessageRepository } from '../repositories/message.repository';
 import type {
   ChatMessage,
@@ -6,13 +7,212 @@ import type {
   LastMessageSummary,
   MessageAttachment,
   MessageConversationScope,
+  MessageReactionBreakdown,
+  MessageReactionSummary,
+  MessageReactionType,
+  MessageReactionUpdatedEvent,
+  MessageReactorSummary,
   MessageReadEvent,
   MessageSharedPostPreview,
   MessageUnreadSummary,
   PaginatedConversationMedia,
   PaginatedMessages,
+  ReactMessageRealtimePayload,
+  RemoveMessageReactionRealtimePayload,
   SendMessageRealtimePayload,
 } from '../types/message.types';
+
+export const MAX_MESSAGE_REACTION_COUNT_PER_TYPE = 50;
+
+export const MESSAGE_REACTION_TYPES: readonly MessageReactionType[] = [
+  'LIKE',
+  'LOVE',
+  'HAHA',
+  'WOW',
+  'SAD',
+  'ANGRY',
+];
+
+export function createEmptyMessageReactionBreakdown(): MessageReactionBreakdown {
+  return {
+    LIKE: 0,
+    LOVE: 0,
+    HAHA: 0,
+    WOW: 0,
+    SAD: 0,
+    ANGRY: 0,
+  };
+}
+
+export function createEmptyMessageReactionSummary(): MessageReactionSummary {
+  return {
+    totalCount: 0,
+    breakdown: createEmptyMessageReactionBreakdown(),
+    topTypes: [],
+    reactors: [],
+  };
+}
+
+function recomputeMessageReactionSummary(
+  reactors: MessageReactorSummary[],
+): MessageReactionSummary {
+  const breakdown = createEmptyMessageReactionBreakdown();
+  let totalCount = 0;
+
+  const normalizedReactors = reactors
+    .map((reactor) => {
+      const nextBreakdown: Partial<Record<MessageReactionType, number>> = {};
+      let reactorTotal = 0;
+      for (const type of MESSAGE_REACTION_TYPES) {
+        const count = Math.min(
+          MAX_MESSAGE_REACTION_COUNT_PER_TYPE,
+          Math.max(0, Math.floor(reactor.breakdown[type] ?? 0)),
+        );
+        if (count > 0) {
+          nextBreakdown[type] = count;
+          breakdown[type] += count;
+          reactorTotal += count;
+        }
+      }
+      if (reactorTotal <= 0) return null;
+      totalCount += reactorTotal;
+      const fallbackType =
+        (nextBreakdown[reactor.lastReactionType]
+          ? reactor.lastReactionType
+          : MESSAGE_REACTION_TYPES.find((t) => Boolean(nextBreakdown[t]))) ??
+        'LOVE';
+      return {
+        ...reactor,
+        totalCount: reactorTotal,
+        lastReactionType: fallbackType,
+        breakdown: nextBreakdown,
+      };
+    })
+    .filter((item): item is MessageReactorSummary => item !== null)
+    .sort((a, b) => b.lastReactedAt.localeCompare(a.lastReactedAt));
+
+  const topTypes = MESSAGE_REACTION_TYPES.filter((t) => breakdown[t] > 0)
+    .sort((a, b) => breakdown[b] - breakdown[a])
+    .slice(0, 3);
+
+  return {
+    totalCount,
+    breakdown,
+    topTypes,
+    reactors: normalizedReactors,
+  };
+}
+
+export function getMyMessageReactionState(
+  summary: MessageReactionSummary | undefined,
+  currentUserId: string | null | undefined,
+): {
+  hasReacted: boolean;
+  myTotalCount: number;
+  myLastReactionType: MessageReactionType | null;
+  myBreakdown: Partial<Record<MessageReactionType, number>>;
+} {
+  if (!summary || !currentUserId) {
+    return {
+      hasReacted: false,
+      myTotalCount: 0,
+      myLastReactionType: null,
+      myBreakdown: {},
+    };
+  }
+  const mine = summary.reactors.find((r) => r.userId === currentUserId);
+  if (!mine || mine.totalCount <= 0) {
+    return {
+      hasReacted: false,
+      myTotalCount: 0,
+      myLastReactionType: null,
+      myBreakdown: {},
+    };
+  }
+  return {
+    hasReacted: true,
+    myTotalCount: mine.totalCount,
+    myLastReactionType: mine.lastReactionType,
+    myBreakdown: mine.breakdown,
+  };
+}
+
+export function applyOptimisticMessageReaction(
+  summary: MessageReactionSummary | undefined,
+  actor: {
+    id: string;
+    fullName: string;
+    avatarUrl: string | null;
+    role: UserRole;
+  },
+  type: MessageReactionType,
+): MessageReactionSummary {
+  const baseReactors = summary?.reactors ?? [];
+  const nowIso = new Date().toISOString();
+  const existingIdx = baseReactors.findIndex((r) => r.userId === actor.id);
+
+  let nextReactors: MessageReactorSummary[];
+  if (existingIdx === -1) {
+    const newReactor: MessageReactorSummary = {
+      userId: actor.id,
+      fullName: actor.fullName || 'Bạn',
+      avatarUrl: actor.avatarUrl ?? null,
+      role: actor.role,
+      totalCount: 1,
+      lastReactionType: type,
+      lastReactedAt: nowIso,
+      breakdown: { [type]: 1 },
+    };
+    nextReactors = [newReactor, ...baseReactors];
+  } else {
+    nextReactors = baseReactors.map((reactor, idx) => {
+      if (idx !== existingIdx) return reactor;
+      const prevCount = reactor.breakdown[type] ?? 0;
+      const nextCount = Math.min(
+        MAX_MESSAGE_REACTION_COUNT_PER_TYPE,
+        prevCount + 1,
+      );
+      return {
+        ...reactor,
+        fullName: actor.fullName || reactor.fullName,
+        avatarUrl: actor.avatarUrl ?? reactor.avatarUrl,
+        lastReactionType: type,
+        lastReactedAt: nowIso,
+        breakdown: {
+          ...reactor.breakdown,
+          [type]: nextCount,
+        },
+      };
+    });
+  }
+
+  return recomputeMessageReactionSummary(nextReactors);
+}
+
+export function applyOptimisticMessageReactionRemove(
+  summary: MessageReactionSummary | undefined,
+  actorId: string,
+  type?: MessageReactionType,
+): MessageReactionSummary {
+  if (!summary || summary.reactors.length === 0) {
+    return createEmptyMessageReactionSummary();
+  }
+
+  const nextReactors = summary.reactors
+    .map((reactor) => {
+      if (reactor.userId !== actorId) return reactor;
+      if (!type) return null;
+      const nextBreakdown = { ...reactor.breakdown };
+      delete nextBreakdown[type];
+      return {
+        ...reactor,
+        breakdown: nextBreakdown,
+      };
+    })
+    .filter((item): item is MessageReactorSummary => item !== null);
+
+  return recomputeMessageReactionSummary(nextReactors);
+}
 
 export function formatLastMessagePreview(message: ChatMessage): string {
   const trimmed = message.content?.trim() ?? '';
@@ -157,6 +357,43 @@ export class MessageService {
 
   sendMessageRealtime(payload: SendMessageRealtimePayload): Promise<ChatMessage> {
     return this.repo.sendMessageRealtime(payload);
+  }
+
+  async getMessageReactions(messageId: string): Promise<MessageReactionSummary> {
+    const response = await this.repo.getMessageReactions(messageId);
+    return response.data ?? createEmptyMessageReactionSummary();
+  }
+
+  async reactMessageRealtime(
+    payload: ReactMessageRealtimePayload,
+  ): Promise<MessageReactionUpdatedEvent> {
+    if (webSocketService.getStatus() === 'CONNECTED') {
+      return this.repo.reactMessageRealtime(payload);
+    }
+    const response = await this.repo.reactMessageRest(
+      payload.messageId,
+      payload.type,
+    );
+    if (!response.data) {
+      throw new Error('Không thể thả cảm xúc cho tin nhắn');
+    }
+    return response.data;
+  }
+
+  async removeMessageReactionRealtime(
+    payload: RemoveMessageReactionRealtimePayload,
+  ): Promise<MessageReactionUpdatedEvent> {
+    if (webSocketService.getStatus() === 'CONNECTED') {
+      return this.repo.removeMessageReactionRealtime(payload);
+    }
+    const response = await this.repo.removeMessageReactionRest(
+      payload.messageId,
+      payload.type,
+    );
+    if (!response.data) {
+      throw new Error('Không thể gỡ cảm xúc của tin nhắn');
+    }
+    return response.data;
   }
 
   emitTypingStart(

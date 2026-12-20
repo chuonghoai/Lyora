@@ -1,0 +1,56 @@
+import { apiClient, CORE_CONSTANTS, type ApiResponse } from '@/core';
+import type {
+  BlockActionResult,
+  BlockedUsersQueryParams,
+  BlockStatus,
+  PaginatedBlockedUsers,
+  UnblockActionResult,
+} from '../types/block.types';
+
+export interface IBlockRepository {
+  getBlockedUsers(
+    params?: BlockedUsersQueryParams,
+  ): Promise<ApiResponse<PaginatedBlockedUsers>>;
+  getBlockStatus(userId: string): Promise<ApiResponse<BlockStatus>>;
+  blockUser(userId: string): Promise<ApiResponse<BlockActionResult>>;
+  unblockUser(userId: string): Promise<ApiResponse<UnblockActionResult>>;
+}
+
+export class BlockRepository implements IBlockRepository {
+  async getBlockedUsers(
+    params: BlockedUsersQueryParams = {},
+  ): Promise<ApiResponse<PaginatedBlockedUsers>> {
+    return apiClient.get<
+      ApiResponse<PaginatedBlockedUsers>,
+      ApiResponse<PaginatedBlockedUsers>
+    >(CORE_CONSTANTS.API_ENDPOINTS.BLOCKS, {
+      params: {
+        page: params.page ?? 1,
+        limit: params.limit ?? 20,
+        ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+      },
+    });
+  }
+
+  async getBlockStatus(userId: string): Promise<ApiResponse<BlockStatus>> {
+    return apiClient.get<ApiResponse<BlockStatus>, ApiResponse<BlockStatus>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.BLOCKS}/status/${encodeURIComponent(userId)}`,
+    );
+  }
+
+  async blockUser(userId: string): Promise<ApiResponse<BlockActionResult>> {
+    return apiClient.post<
+      ApiResponse<BlockActionResult>,
+      ApiResponse<BlockActionResult>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.BLOCKS}/${encodeURIComponent(userId)}`);
+  }
+
+  async unblockUser(userId: string): Promise<ApiResponse<UnblockActionResult>> {
+    return apiClient.delete<
+      ApiResponse<UnblockActionResult>,
+      ApiResponse<UnblockActionResult>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.BLOCKS}/${encodeURIComponent(userId)}`);
+  }
+}
+
+export const blockRepository = new BlockRepository();

@@ -39,7 +39,7 @@ export const AdminModerationModal: React.FC<AdminModerationModalProps> = ({
               id="admin-moderation-modal-title"
               className="text-base font-semibold text-foreground"
             >
-              {isHideMode ? 'Ẩn bài viết vi phạm' : 'Xác nhận gỡ bỏ bài viết'}
+              {isHideMode ? 'Ẩn bài viết vi phạm' : 'Xác nhận xóa vĩnh viễn bài viết'}
             </h1>
             {target && (
               <p className="text-xs text-muted truncate">
@@ -93,7 +93,7 @@ export const AdminModerationModal: React.FC<AdminModerationModalProps> = ({
           <p className="text-xs text-muted leading-relaxed">
             {isHideMode
               ? 'Bài viết sẽ bị ẩn khỏi bảng tin cộng đồng ngay lập tức và hệ thống tự động gửi thông báo kèm lý do cho tác giả. Bạn vẫn có thể khôi phục bài viết sau này.'
-              : 'Bài viết sẽ bị gỡ bỏ khỏi danh sách hiển thị trên toàn hệ thống và tác giả sẽ nhận được thông báo từ Ban Quản Trị.'}
+              : 'Bài viết sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu (không thể khôi phục) cùng các dữ liệu tương tác liên quan, và tác giả sẽ nhận được thông báo từ Ban Quản Trị.'}
           </p>
 
           <div className="space-y-2">
@@ -173,7 +173,7 @@ export const AdminModerationModal: React.FC<AdminModerationModalProps> = ({
               variant={isHideMode ? 'primary' : 'danger'}
               isLoading={controller.isModeratingPost}
             >
-              {isHideMode ? 'Xác nhận ẩn bài' : 'Xác nhận gỡ bỏ'}
+              {isHideMode ? 'Xác nhận ẩn bài' : 'Xóa vĩnh viễn'}
             </Button>
           </div>
         </form>

@@ -21,6 +21,7 @@ Hệ thống được thiết lập sẵn hai tài khoản đăng nhập bắt b
 
 | Vai trò (Role) | Email | Mật khẩu mẫu | Phân quyền Backend thực tế | Trạng thái | Mục đích sử dụng |
 | :--- | :--- | :--- | :--- | :---: | :--- |
+| **Super Admin** | `superadmin@gmail.com` | `123456` | `UserRole.SUPER_ADMIN` (`SUPER_ADMIN`) | Hoạt động (`isActive: true`) | Đăng nhập Trung Tâm Quản Trị (`/admin`), toàn quyền quản trị hệ thống và tài khoản Quản trị viên |
 | **Admin** | `admin@gmail.com` | `123456` | `UserRole.ADMIN` (`ADMIN`) | Hoạt động (`isActive: true`) | Đăng nhập Trung Tâm Quản Trị (`/admin`), quản trị và kiểm duyệt cộng đồng |
 | **User** | `user@gmail.com` | `123456` | `UserRole.CLIENT` (`CLIENT`) | Hoạt động (`isActive: true`) | Đăng nhập Cổng Người Dùng (`/`), tương tác bài viết, kết bạn và nhắn tin |
 
@@ -49,7 +50,7 @@ Danh mục toàn bộ các file seed dữ liệu hiện có trong thư mục `ly
 
 | STT | Seed File | Tên Bảng (Table) | Mô tả dữ liệu | Số bản ghi | Trạng thái |
 | :---: | :--- | :--- | :--- | :---: | :---: |
-| 1 | `users.seed.ts` | `users` | Tài khoản người dùng hệ thống (`ADMIN`, `CLIENT`, `INACTIVE`, bạn bè và stranger) | 7 | Complete |
+| 1 | `users.seed.ts` | `users` | Tài khoản người dùng hệ thống (`SUPER_ADMIN`, `ADMIN`, `CLIENT`, `INACTIVE`, bạn bè và stranger) | 8 | Complete |
 | 2 | `friendships.seed.ts` | `friendships` | Quan hệ bạn bè `ACCEPTED` giữa `user@gmail.com` và `friend1..3` | 3 | Complete |
 | 3 | `conversations.seed.ts` | `conversations` | Cuộc hội thoại mẫu (2 hội thoại `DIRECT` 1-1, 1 hội thoại `GROUP`) | 3 | Complete |
 | 4 | `conversations.seed.ts` | `conversation_members` | Thành viên tham gia các hội thoại (`OWNER` cho trưởng nhóm, `MEMBER` cho thành viên & chat 1-1) | 8 | Complete |

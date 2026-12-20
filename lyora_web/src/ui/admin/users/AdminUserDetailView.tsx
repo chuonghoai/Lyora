@@ -28,6 +28,7 @@ import {
   PhoneIcon,
   RefreshIcon,
   ShareIcon,
+  TrashIcon,
   UnlockIcon,
   UsersIcon,
 } from '../components/AdminIcons';
@@ -177,37 +178,39 @@ export const AdminUserDetailView: React.FC = () => {
             />
           )}
 
-          <div className="absolute right-4 bottom-4 flex flex-wrap items-center gap-2 z-20">
-            {user.coverViolation && (
+          {ctrl.canModerateProfileMedia && (
+            <div className="absolute right-4 bottom-4 flex flex-wrap items-center gap-2 z-20">
+              {user.coverViolation && (
+                <button
+                  type="button"
+                  disabled={ctrl.isModeratingPost}
+                  onClick={() => void ctrl.handleClearCoverViolation()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-primary shadow-sm hover:bg-background transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <span>Gỡ vi phạm ảnh bìa</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                disabled={ctrl.isModeratingPost}
-                onClick={() => void ctrl.handleClearCoverViolation()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-primary shadow-sm hover:bg-background transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                disabled={!user.coverUrl || ctrl.isModeratingPost}
+                onClick={ctrl.handleFlagCoverViolation}
+                title={
+                  user.coverUrl
+                    ? 'Đánh dấu vi phạm ảnh bìa'
+                    : 'Người dùng chưa có ảnh bìa'
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground shadow-sm hover:bg-background hover:text-warning transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
-                <span>Gỡ vi phạm ảnh bìa</span>
+                <FlagIcon className="w-3.5 h-3.5 text-warning" />
+                <span>
+                  {user.coverViolation
+                    ? 'Cập nhật vi phạm ảnh bìa'
+                    : 'Đánh dấu vi phạm ảnh bìa'}
+                </span>
               </button>
-            )}
-
-            <button
-              type="button"
-              disabled={!user.coverUrl || ctrl.isModeratingPost}
-              onClick={ctrl.handleFlagCoverViolation}
-              title={
-                user.coverUrl
-                  ? 'Đánh dấu vi phạm ảnh bìa'
-                  : 'Người dùng chưa có ảnh bìa'
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground shadow-sm hover:bg-background hover:text-warning transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              <FlagIcon className="w-3.5 h-3.5 text-warning" />
-              <span>
-                {user.coverViolation
-                  ? 'Cập nhật vi phạm ảnh bìa'
-                  : 'Đánh dấu vi phạm ảnh bìa'}
-              </span>
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="p-5 sm:p-6 space-y-5">
@@ -264,37 +267,39 @@ export const AdminUserDetailView: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={!user.avatarUrl || ctrl.isModeratingPost}
-                    onClick={ctrl.handleFlagAvatarViolation}
-                    title={
-                      user.avatarUrl
-                        ? 'Đánh dấu vi phạm ảnh đại diện'
-                        : 'Người dùng chưa có ảnh đại diện'
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:text-warning hover:border-warning/40 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <FlagIcon className="w-3 h-3 text-warning" />
-                    <span>
-                      {user.avatarViolation
-                        ? 'Cập nhật vi phạm avatar'
-                        : 'Vi phạm ảnh đại diện'}
-                    </span>
-                  </button>
-
-                  {user.avatarViolation && (
+                {ctrl.canModerateProfileMedia && (
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
                     <button
                       type="button"
-                      disabled={ctrl.isModeratingPost}
-                      onClick={() => void ctrl.handleClearAvatarViolation()}
-                      className="inline-flex items-center rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-primary hover:bg-secondary/50 transition-colors cursor-pointer disabled:opacity-50"
+                      disabled={!user.avatarUrl || ctrl.isModeratingPost}
+                      onClick={ctrl.handleFlagAvatarViolation}
+                      title={
+                        user.avatarUrl
+                          ? 'Đánh dấu vi phạm ảnh đại diện'
+                          : 'Người dùng chưa có ảnh đại diện'
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:text-warning hover:border-warning/40 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      Gỡ vi phạm
+                      <FlagIcon className="w-3 h-3 text-warning" />
+                      <span>
+                        {user.avatarViolation
+                          ? 'Cập nhật vi phạm avatar'
+                          : 'Vi phạm ảnh đại diện'}
+                      </span>
                     </button>
-                  )}
-                </div>
+
+                    {user.avatarViolation && (
+                      <button
+                        type="button"
+                        disabled={ctrl.isModeratingPost}
+                        onClick={() => void ctrl.handleClearAvatarViolation()}
+                        className="inline-flex items-center rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-primary hover:bg-secondary/50 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        Gỡ vi phạm
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="min-w-0 space-y-2 pt-1">
@@ -305,12 +310,18 @@ export const AdminUserDetailView: React.FC = () => {
                   <span
                     className={[
                       'inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium border',
-                      user.role === 'ADMIN'
-                        ? 'border-secondary-strong bg-secondary text-primary'
-                        : 'border-border bg-background text-foreground',
+                      user.role === 'SUPER_ADMIN'
+                        ? 'border-primary/40 bg-secondary text-primary-active'
+                        : user.role === 'ADMIN'
+                          ? 'border-secondary-strong bg-secondary text-primary'
+                          : 'border-border bg-background text-foreground',
                     ].join(' ')}
                   >
-                    {user.role === 'ADMIN' ? 'Quản trị' : 'Người dùng'}
+                    {user.role === 'SUPER_ADMIN'
+                      ? 'Quản trị cấp cao'
+                      : user.role === 'ADMIN'
+                        ? 'Quản trị viên'
+                        : 'Người dùng'}
                   </span>
                 </div>
 
@@ -387,11 +398,25 @@ export const AdminUserDetailView: React.FC = () => {
                 </Button>
               )}
 
-              {!ctrl.canLockTarget && !ctrl.canUnlockTarget && (
+              {ctrl.canDeleteTarget && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={ctrl.handleOpenDeleteConfirm}
+                  className="gap-1.5 border-error/40 text-error hover:bg-error/10"
+                >
+                  <TrashIcon className="w-4 h-4" />
+                  <span>Xóa tài khoản</span>
+                </Button>
+              )}
+
+              {!ctrl.canLockTarget && !ctrl.canUnlockTarget && !ctrl.canDeleteTarget && (
                 <span className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-muted">
                   {ctrl.isSelfAccount
                     ? 'Tài khoản quản trị hiện tại của bạn'
-                    : 'Không thể khóa tài khoản quản trị viên'}
+                    : user.role === 'SUPER_ADMIN'
+                      ? 'Tài khoản Quản trị cấp cao được bảo vệ'
+                      : 'Chỉ Quản trị cấp cao mới có thể khóa hoặc xóa Quản trị viên'}
                 </span>
               )}
             </div>
@@ -849,6 +874,19 @@ export const AdminUserDetailView: React.FC = () => {
         onCancel={ctrl.handleCloseUnlockConfirm}
       />
 
+      {/* Delete User Confirm Modal */}
+      <ConfirmModal
+        isOpen={ctrl.isDeleteConfirmOpen}
+        title={`Xóa tài khoản ${displayName}?`}
+        description="Hành động này sẽ xóa mềm và vô hiệu hóa tài khoản khỏi hệ thống, đồng thời thu hồi toàn bộ phiên đăng nhập đang tồn tại trên mọi thiết bị."
+        confirmLabel="Xác nhận xóa tài khoản"
+        cancelLabel="Hủy"
+        variant="danger"
+        isLoading={ctrl.isDeletingUser}
+        onConfirm={() => void ctrl.handleConfirmDelete()}
+        onCancel={ctrl.handleCloseDeleteConfirm}
+      />
+
       {/* Post Reactions Modal */}
       <AdminPostReactionsModal
         post={ctrl.reactionsModalPost}
@@ -974,7 +1012,8 @@ export const AdminUserDetailView: React.FC = () => {
         target={ctrl.violationDetailTarget}
         onClose={ctrl.handleCloseViolationDetail}
         primaryAction={
-          ctrl.violationDetailTarget
+          ctrl.violationDetailTarget &&
+          (ctrl.violationDetailTarget.kind === 'POST' || ctrl.canModerateProfileMedia)
             ? {
                 label: 'Gỡ đánh dấu vi phạm',
                 variant: 'outline',
@@ -986,7 +1025,7 @@ export const AdminUserDetailView: React.FC = () => {
                     void ctrl.handleClearAvatarViolation();
                   } else if (target.kind === 'COVER') {
                     void ctrl.handleClearCoverViolation();
-                  } else if (target.postId) {
+                  } else if (target.kind === 'POST' && target.postId) {
                     void ctrl.handleUnflagPostViolation(target.postId);
                   }
                 },

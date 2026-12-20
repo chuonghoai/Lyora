@@ -31,3 +31,5 @@ export * from './ai/admin-ai.controller';
 export * from './ai/AdminAiView';
 export * from './analytics/admin-analytics.controller';
 export * from './analytics/AdminAnalyticsView';
+export * from './profile/admin-profile.controller';
+export * from './profile/AdminProfileView';

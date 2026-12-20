@@ -1,6 +1,11 @@
 import { UserRole } from '../../../common/enums/role.enum';
 import type { ProfileMediaViolationDto } from './flag-profile-media-violation.dto';
 
+export interface ProfileBlockStatusDto {
+  isBlockedByMe: boolean;
+  isBlockedByTarget: boolean;
+}
+
 export type PublicProfileFriendshipStatus =
   'SELF' | 'FRIEND' | 'REQUEST_SENT' | 'REQUEST_RECEIVED' | 'NONE';
 
@@ -36,6 +41,7 @@ export interface PublicProfileResponseDto {
   isOnline: boolean;
   createdAt: Date;
   friendshipStatus: PublicProfileFriendshipStatus;
+  blockStatus?: ProfileBlockStatusDto;
   friendsCount: number;
   mutualFriendsCount: number;
   friendsPreview: ProfileFriendPreviewDto[];

@@ -25,6 +25,7 @@ import {
   type NearbyRadiusOption,
 } from '@/features/friends';
 import { getClientProfilePath, ROUTES } from '@/routes/paths';
+import { useBlockUserFlowController } from '@/ui/shared/useBlockUserFlowController';
 
 const SUGGESTIONS_PAGE_SIZE = 12;
 
@@ -77,6 +78,7 @@ export function useFriendsController() {
   const restoreSuggestionMutation = useRestoreFriendSuggestionMutation();
   const updateNearbyLocationMutation = useUpdateNearbyLocationMutation();
   const clearNearbyLocationMutation = useClearNearbyLocationMutation();
+  const blockFlow = useBlockUserFlowController();
 
   const suggestions = useMemo<FriendSuggestionItem[]>(() => {
     const pages = suggestionsQuery.data?.pages ?? [];
@@ -272,6 +274,10 @@ export function useFriendsController() {
     setLastDismissed(null);
   };
 
+  const handleNavigateBlockedUsers = () => {
+    navigate(ROUTES.CLIENT.BLOCKED_USERS);
+  };
+
   const handleSendRequest = async (userId: string, fullName: string) => {
     try {
       await sendRequestMutation.mutateAsync(userId);
@@ -375,12 +381,14 @@ export function useFriendsController() {
     isMutating,
     isUnfriending: unfriendMutation.isPending,
     unfriendTarget,
+    blockFlow,
     handleSearchChange,
     handleClearSearch,
     handleSelectSuggestionMode,
     handleChangeRadius,
     handleOpenProfile,
     handleOpenMyProfile,
+    handleNavigateBlockedUsers,
     handleRefreshSuggestions,
     handleLoadMoreSuggestions,
     handleRetrySuggestions,

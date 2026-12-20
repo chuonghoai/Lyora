@@ -6,11 +6,15 @@ import {
   type UserProfile,
 } from '@/core';
 import type {
+  ChangePasswordPayload,
+  ChangePasswordResponse,
   LoginCredentials,
   OtpSentResponse,
   RegisterCredentials,
   ResetPasswordPayload,
+  RevokeOtherSessionsResponse,
   SendOtpPayload,
+  UserSessionItem,
   VerifyForgotOtpPayload,
   VerifyForgotOtpResponse,
 } from '../types/auth.types';
@@ -25,6 +29,10 @@ export interface IAuthRepository {
   refreshToken(refreshToken: string): Promise<ApiResponse<LoginResponseData>>;
   logout(): Promise<ApiResponse<{ loggedOut: boolean }>>;
   getMe(): Promise<ApiResponse<UserProfile>>;
+  changePassword?(payload: ChangePasswordPayload): Promise<ApiResponse<ChangePasswordResponse>>;
+  getSessions?(): Promise<ApiResponse<UserSessionItem[]>>;
+  revokeSession?(sessionId: string): Promise<ApiResponse<{ revoked?: boolean }>>;
+  revokeOtherSessions?(): Promise<ApiResponse<RevokeOtherSessionsResponse>>;
 }
 
 export class AuthRepository implements IAuthRepository {
@@ -89,6 +97,35 @@ export class AuthRepository implements IAuthRepository {
     return apiClient.get<ApiResponse<UserProfile>, ApiResponse<UserProfile>>(
       CORE_CONSTANTS.API_ENDPOINTS.AUTH_ME,
     );
+  }
+
+  async changePassword(
+    payload: ChangePasswordPayload,
+  ): Promise<ApiResponse<ChangePasswordResponse>> {
+    return apiClient.patch<
+      ApiResponse<ChangePasswordResponse>,
+      ApiResponse<ChangePasswordResponse>
+    >(CORE_CONSTANTS.API_ENDPOINTS.AUTH_CHANGE_PASSWORD, payload);
+  }
+
+  async getSessions(): Promise<ApiResponse<UserSessionItem[]>> {
+    return apiClient.get<ApiResponse<UserSessionItem[]>, ApiResponse<UserSessionItem[]>>(
+      CORE_CONSTANTS.API_ENDPOINTS.AUTH_SESSIONS,
+    );
+  }
+
+  async revokeSession(sessionId: string): Promise<ApiResponse<{ revoked?: boolean }>> {
+    return apiClient.delete<
+      ApiResponse<{ revoked?: boolean }>,
+      ApiResponse<{ revoked?: boolean }>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.AUTH_SESSIONS}/${encodeURIComponent(sessionId)}`);
+  }
+
+  async revokeOtherSessions(): Promise<ApiResponse<RevokeOtherSessionsResponse>> {
+    return apiClient.delete<
+      ApiResponse<RevokeOtherSessionsResponse>,
+      ApiResponse<RevokeOtherSessionsResponse>
+    >(CORE_CONSTANTS.API_ENDPOINTS.AUTH_SESSIONS);
   }
 }
 

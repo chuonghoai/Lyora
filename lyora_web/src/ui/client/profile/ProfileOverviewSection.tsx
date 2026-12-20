@@ -10,21 +10,22 @@ import {
 } from '@/core';
 import {
   AcademicCapIcon,
-  AtSignIcon,
-  BookmarkIcon,
   BriefcaseIcon,
   CalendarIcon,
   ChevronRightIcon,
+  CommentIcon,
   EditIcon,
   GlobeIcon,
   HeartIcon,
   HomePinIcon,
+  BookmarkIcon,
   LinkIcon,
   LockIcon,
   MailIcon,
   MapPinIcon,
   PhoneIcon,
   RefreshIcon,
+  ShareIcon,
   UserCheckIcon,
   UsersIcon,
 } from '../home/ClientIcons';
@@ -175,62 +176,72 @@ export const ProfileOverviewSection: React.FC<ProfileOverviewSectionProps> = ({
           </div>
           <div className="p-3.5">
             <p className="text-xs font-medium text-muted">
-              {controller.isOwnProfile ? 'Lời mời mới' : 'Bạn chung'}
+              {controller.isOwnProfile
+                ? 'Lời mời mới'
+                : controller.isGuest
+                  ? 'Bài viết'
+                  : 'Bạn chung'}
             </p>
             <p className="mt-1 text-lg font-bold text-primary tabular-nums">
               {controller.isOwnProfile
                 ? controller.friendsTabCounts.incomingRequests
-                : profile.mutualFriendsCount}
+                : controller.isGuest
+                  ? controller.totalItems
+                  : profile.mutualFriendsCount}
             </p>
           </div>
           <div className="p-3.5">
-            <p className="text-xs font-medium text-muted">Trạng thái</p>
+            <p className="text-xs font-medium text-muted">
+              {controller.isGuest ? 'Hiển thị' : 'Trạng thái'}
+            </p>
             <p
               className={`mt-1 text-xs sm:text-sm font-semibold ${
-                profile.isOnline ? 'text-success' : 'text-muted'
+                controller.isGuest
+                  ? 'text-foreground'
+                  : profile.isOnline
+                    ? 'text-success'
+                    : 'text-muted'
               }`}
             >
-              {profile.isOnline ? 'Trực tuyến' : 'Ngoại tuyến'}
+              {controller.isGuest
+                ? 'Công khai'
+                : profile.isOnline
+                  ? 'Trực tuyến'
+                  : 'Ngoại tuyến'}
             </p>
           </div>
         </section>
 
-        {/* Gôm 3 nút (Được chia sẻ / gắn thẻ, Yêu thích, Bài viết đã lưu) vào 1 chỗ */}
-        <section
-          aria-label={
-            controller.isOwnProfile
-              ? 'Dấu ấn cá nhân và bài viết đã lưu'
-              : 'Bài viết được gắn thẻ'
-          }
-          className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                {controller.isOwnProfile ? 'Dấu ấn & Đã lưu' : 'Hoạt động được gắn thẻ'}
-              </h2>
-              <p className="text-[11px] text-muted">
-                {controller.isOwnProfile
-                  ? 'Chia sẻ/gắn thẻ, bài viết yêu thích và đã lưu'
-                  : `Các bài công khai có gắn thẻ ${profile.fullName}`}
-              </p>
+        {/* Truy cập nhanh lịch sử tương tác (chỉ hiển thị với chính chủ hồ sơ) */}
+        {controller.isOwnProfile && (
+          <section
+            aria-label="Lịch sử tương tác cá nhân"
+            className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Lịch sử tương tác
+                </h2>
+                <p className="text-[11px] text-muted">
+                  Bình luận, yêu thích, đã chia sẻ và đã lưu của bạn
+                </p>
+              </div>
             </div>
-          </div>
 
-          {controller.isOwnProfile ? (
             <div
               role="group"
-              aria-label="Truy cập nhanh dấu ấn và lưu trữ"
+              aria-label="Truy cập nhanh lịch sử tương tác"
               className="rounded-xl border border-border bg-background/50 divide-y divide-border overflow-hidden"
             >
               <button
                 type="button"
-                onClick={() => controller.handleOpenActivityTab('tagged')}
+                onClick={() => controller.handleOpenActivityTab('commented')}
                 className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-semibold text-foreground hover:bg-card hover:text-primary transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2 min-w-0">
-                  <AtSignIcon className="w-4 h-4 text-primary shrink-0" />
-                  <span className="truncate">Được chia sẻ / Gắn thẻ</span>
+                  <CommentIcon className="w-4 h-4 text-primary shrink-0" />
+                  <span className="truncate">Bình luận</span>
                 </span>
                 <span className="inline-flex items-center gap-1 shrink-0 text-muted">
                   <ChevronRightIcon className="w-3.5 h-3.5" />
@@ -244,7 +255,21 @@ export const ProfileOverviewSection: React.FC<ProfileOverviewSectionProps> = ({
               >
                 <span className="inline-flex items-center gap-2 min-w-0">
                   <HeartIcon className="w-4 h-4 text-accent shrink-0" />
-                  <span className="truncate">Bài viết yêu thích</span>
+                  <span className="truncate">Yêu thích</span>
+                </span>
+                <span className="inline-flex items-center gap-1 shrink-0 text-muted">
+                  <ChevronRightIcon className="w-3.5 h-3.5" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => controller.handleOpenActivityTab('shared')}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-semibold text-foreground hover:bg-card hover:text-primary transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <ShareIcon className="w-4 h-4 text-primary shrink-0" />
+                  <span className="truncate">Đã chia sẻ</span>
                 </span>
                 <span className="inline-flex items-center gap-1 shrink-0 text-muted">
                   <ChevronRightIcon className="w-3.5 h-3.5" />
@@ -265,22 +290,8 @@ export const ProfileOverviewSection: React.FC<ProfileOverviewSectionProps> = ({
                 </span>
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => controller.handleOpenActivityTab('tagged')}
-              className="w-full flex items-center justify-between gap-2 rounded-xl border border-border bg-background/50 px-3 py-2.5 text-xs font-semibold text-foreground hover:bg-card hover:text-primary transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <AtSignIcon className="w-4 h-4 text-primary shrink-0" />
-                <span className="truncate">Xem bài được gắn thẻ</span>
-              </span>
-              <span className="inline-flex items-center gap-1 shrink-0 text-muted">
-                <ChevronRightIcon className="w-3.5 h-3.5" />
-              </span>
-            </button>
-          )}
-        </section>
+          </section>
+        )}
       </aside>
 
       {/* VÙNG GIỮA CHÍNH: Nơi viết bài viết (với hồ sơ của mình) & Danh sách bài viết đã đăng */}
@@ -301,29 +312,33 @@ export const ProfileOverviewSection: React.FC<ProfileOverviewSectionProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => controller.handleSelectProfileVisibilityFilter('ALL')}
-              className={`rounded-full px-3 py-1 text-xs font-medium border transition-colors cursor-pointer ${
-                controller.profileVisibilityFilter === 'ALL'
-                  ? 'border-primary bg-secondary text-primary-active font-semibold'
-                  : 'border-border bg-card text-muted hover:text-foreground'
-              }`}
-            >
-              Tất cả
-            </button>
-            <button
-              type="button"
-              onClick={() => controller.handleSelectProfileVisibilityFilter('PUBLIC')}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium border transition-colors cursor-pointer ${
-                controller.profileVisibilityFilter === 'PUBLIC'
-                  ? 'border-primary bg-secondary text-primary-active font-semibold'
-                  : 'border-border bg-card text-muted hover:text-foreground'
-              }`}
-            >
-              <GlobeIcon className="w-3.5 h-3.5" />
-              <span>Công khai</span>
-            </button>
+            {!controller.isGuest && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => controller.handleSelectProfileVisibilityFilter('ALL')}
+                  className={`rounded-full px-3 py-1 text-xs font-medium border transition-colors cursor-pointer ${
+                    controller.profileVisibilityFilter === 'ALL'
+                      ? 'border-primary bg-secondary text-primary-active font-semibold'
+                      : 'border-border bg-card text-muted hover:text-foreground'
+                  }`}
+                >
+                  Tất cả
+                </button>
+                <button
+                  type="button"
+                  onClick={() => controller.handleSelectProfileVisibilityFilter('PUBLIC')}
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium border transition-colors cursor-pointer ${
+                    controller.profileVisibilityFilter === 'PUBLIC'
+                      ? 'border-primary bg-secondary text-primary-active font-semibold'
+                      : 'border-border bg-card text-muted hover:text-foreground'
+                  }`}
+                >
+                  <GlobeIcon className="w-3.5 h-3.5" />
+                  <span>Công khai</span>
+                </button>
+              </>
+            )}
             {controller.isOwnProfile && (
               <>
                 <button
@@ -466,7 +481,7 @@ export const ProfileOverviewSection: React.FC<ProfileOverviewSectionProps> = ({
               <h2 className="text-base font-semibold text-foreground">Bạn bè</h2>
               <p className="text-xs text-muted tabular-nums">
                 {profile.friendsCount} người bạn
-                {!controller.isOwnProfile && profile.mutualFriendsCount > 0
+                {!controller.isOwnProfile && !controller.isGuest && profile.mutualFriendsCount > 0
                   ? ` · ${profile.mutualFriendsCount} bạn chung`
                   : ''}
               </p>
@@ -524,7 +539,7 @@ export const ProfileOverviewSection: React.FC<ProfileOverviewSectionProps> = ({
                               {friendInitial}
                             </span>
                           )}
-                          {friend.isOnline && (
+                          {!controller.isGuest && friend.isOnline && (
                             <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-success ring-2 ring-card" />
                           )}
                         </span>

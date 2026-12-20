@@ -19,10 +19,14 @@ export class PostQueryDto extends PaginationQueryDto {
   authorId?: string;
 
   @IsOptional()
-  @IsIn(['all', 'mine', 'friends', 'saved'], {
+  @IsIn(['all', 'mine', 'friends', 'saved', 'groups'], {
     message: 'Bộ lọc bài viết không hợp lệ',
   })
-  filter?: 'all' | 'mine' | 'friends' | 'saved';
+  filter?: 'all' | 'mine' | 'friends' | 'saved' | 'groups';
+
+  @IsOptional()
+  @IsUUID('4', { message: 'Mã hội nhóm không hợp lệ' })
+  groupId?: string;
 
   /**
    * `latest` (mặc định): mới nhất trước.

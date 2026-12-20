@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -10,6 +11,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
+import { UserBlocksService } from '../blocks/blocks.service';
 import { User } from '../users/entities/user.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -42,6 +44,8 @@ export class FriendsService {
     private readonly realtimeGateway: RealtimeGateway,
     @Optional()
     private readonly rankingService?: FriendSuggestionRankingService,
+    @Optional()
+    private readonly userBlocksService?: UserBlocksService,
   ) {}
 
   /**
@@ -49,6 +53,7 @@ export class FriendsService {
    */
   async getAcceptedFriends(
     currentUserId: string,
+    excludeBlocked = false,
   ): Promise<FriendResponseDto[]> {
     const friendships = await this.friendshipRepository
       .createQueryBuilder('f')
@@ -66,33 +71,60 @@ export class FriendsService {
       f.userId === currentUserId ? f.friendId : f.userId,
     );
 
-    const users = await this.userRepository.find({
-      where: {
-        id: In(friendIds),
-        isActive: true,
-      },
-      select: [
-        'id',
-        'fullName',
-        'avatarUrl',
-        'workplace',
-        'location',
-        'isActive',
-        'isOnline',
-        'isOnline',
-      ],
-    });
+    const [users, blockMap] = await Promise.all([
+      this.userRepository.find({
+        where: {
+          id: In(friendIds),
+          isActive: true,
+        },
+        select: [
+          'id',
+          'fullName',
+          'avatarUrl',
+          'workplace',
+          'location',
+          'isActive',
+          'isOnline',
+        ],
+      }),
+      this.userBlocksService
+        ? this.userBlocksService.getBlockMapForPartners(
+            currentUserId,
+            friendIds,
+          )
+        : Promise.resolve(
+            new Map<
+              string,
+              {
+                isBlockedByMe: boolean;
+                isBlockedByTarget: boolean;
+                isAnyBlocked: boolean;
+              }
+            >(),
+          ),
+    ]);
 
-    return users.map((u) => ({
-      id: u.id,
-      fullName: u.fullName,
-      avatarUrl: u.avatarUrl ?? null,
-      workplace: u.workplace ?? null,
-      location: u.location ?? null,
-      friendshipStatus: 'FRIEND',
-      mutualFriendsCount: 0,
-      isOnline: Boolean(u.isOnline),
-    }));
+    return users
+      .filter((u) => {
+        if (!excludeBlocked) return true;
+        return !blockMap.get(u.id)?.isAnyBlocked;
+      })
+      .map((u) => {
+        const block = blockMap.get(u.id);
+        const isAnyBlocked = Boolean(block?.isAnyBlocked);
+        return {
+          id: u.id,
+          fullName: u.fullName,
+          avatarUrl: u.avatarUrl ?? null,
+          workplace: u.workplace ?? null,
+          location: u.location ?? null,
+          friendshipStatus: 'FRIEND',
+          mutualFriendsCount: 0,
+          isOnline: isAnyBlocked ? false : Boolean(u.isOnline),
+          isBlockedByMe: Boolean(block?.isBlockedByMe),
+          isBlockedByPartner: Boolean(block?.isBlockedByTarget),
+        };
+      });
   }
 
   /**
@@ -121,13 +153,37 @@ export class FriendsService {
       };
     }
 
-    const friendIds = [
+    let friendIds = [
       ...new Set(
         friendships.map((f) =>
           f.userId === currentUserId ? f.friendId : f.userId,
         ),
       ),
     ];
+
+    const blockMap = this.userBlocksService
+      ? await this.userBlocksService.getBlockMapForPartners(
+          currentUserId,
+          friendIds,
+        )
+      : new Map<
+          string,
+          {
+            isBlockedByMe: boolean;
+            isBlockedByTarget: boolean;
+            isAnyBlocked: boolean;
+          }
+        >();
+
+    if (query.excludeBlocked) {
+      friendIds = friendIds.filter((id) => !blockMap.get(id)?.isAnyBlocked);
+      if (friendIds.length === 0) {
+        return {
+          items: [],
+          meta: new PaginationMetaDto(page, limit, 0),
+        };
+      }
+    }
 
     const qb = this.userRepository
       .createQueryBuilder('u')
@@ -154,16 +210,22 @@ export class FriendsService {
       .take(limit)
       .getMany();
 
-    const items: FriendResponseDto[] = users.map((u) => ({
-      id: u.id,
-      fullName: u.fullName,
-      avatarUrl: u.avatarUrl ?? null,
-      workplace: u.workplace ?? null,
-      location: u.location ?? null,
-      friendshipStatus: 'FRIEND',
-      mutualFriendsCount: 0,
-      isOnline: Boolean(u.isOnline),
-    }));
+    const items: FriendResponseDto[] = users.map((u) => {
+      const block = blockMap.get(u.id);
+      const isAnyBlocked = Boolean(block?.isAnyBlocked);
+      return {
+        id: u.id,
+        fullName: u.fullName,
+        avatarUrl: u.avatarUrl ?? null,
+        workplace: u.workplace ?? null,
+        location: u.location ?? null,
+        friendshipStatus: 'FRIEND',
+        mutualFriendsCount: 0,
+        isOnline: isAnyBlocked ? false : Boolean(u.isOnline),
+        isBlockedByMe: Boolean(block?.isBlockedByMe),
+        isBlockedByPartner: Boolean(block?.isBlockedByTarget),
+      };
+    });
 
     return {
       items,
@@ -191,19 +253,27 @@ export class FriendsService {
     const keyword = query.q?.trim() ?? '';
     const foldedKeyword = foldVietnameseSlug(keyword);
 
-    const relationships = await this.friendshipRepository.find({
-      where: [{ userId: currentUserId }, { friendId: currentUserId }],
-    });
+    const [relationships, tableBlockedIds] = await Promise.all([
+      this.friendshipRepository.find({
+        where: [{ userId: currentUserId }, { friendId: currentUserId }],
+      }),
+      this.userBlocksService
+        ? this.userBlocksService.getAllBlockedRelationUserIds(currentUserId)
+        : Promise.resolve<string[]>([]),
+    ]);
 
     const acceptedFriendIds = new Set<string>();
-    const blockedUserIds = new Set<string>();
+    const blockedUserIds = new Set<string>(tableBlockedIds);
 
     for (const rel of relationships) {
       const otherId = rel.userId === currentUserId ? rel.friendId : rel.userId;
-      if (rel.status === FriendshipStatus.ACCEPTED) {
-        acceptedFriendIds.add(otherId);
-      } else if (rel.status === FriendshipStatus.BLOCKED) {
+      if (rel.status === FriendshipStatus.BLOCKED) {
         blockedUserIds.add(otherId);
+      } else if (
+        rel.status === FriendshipStatus.ACCEPTED &&
+        !blockedUserIds.has(otherId)
+      ) {
+        acceptedFriendIds.add(otherId);
       }
     }
 
@@ -281,15 +351,38 @@ export class FriendsService {
   }
 
   async searchMembers(
-    currentUserId: string,
+    currentUserId: string | undefined,
     query: FriendSearchQueryDto,
   ): Promise<{ items: FriendDiscoveryResponseDto[]; totalItems: number }> {
     const keyword = query.q.trim();
+    if (!currentUserId) {
+      const [users, totalItems] = await this.userRepository
+        .createQueryBuilder('user')
+        .where('user.isActive = true')
+        .andWhere('user.role = :clientRole', { clientRole: UserRole.CLIENT })
+        .andWhere('user.fullName ILIKE :keyword', { keyword: `%${keyword}%` })
+        .orderBy('user.fullName', 'ASC')
+        .skip((query.page - 1) * query.limit)
+        .take(query.limit)
+        .getManyAndCount();
+
+      return {
+        totalItems,
+        items: users.map((user) =>
+          Object.assign(this.toDiscoveryResponse(user, 'NONE', 0), {
+            isOnline: false,
+          }),
+        ),
+      };
+    }
+
+    const blockedIds = this.userBlocksService
+      ? await this.userBlocksService.getAllBlockedRelationUserIds(currentUserId)
+      : [];
     const usersQuery = this.userRepository
       .createQueryBuilder('user')
       .where('user.id != :currentUserId', { currentUserId })
       .andWhere('user.isActive = true')
-      .andWhere('user.role = :clientRole', { clientRole: UserRole.CLIENT })
       .andWhere('user.role = :clientRole', { clientRole: UserRole.CLIENT })
       .andWhere('user.fullName ILIKE :keyword', { keyword: `%${keyword}%` })
       .andWhere(
@@ -300,7 +393,13 @@ export class FriendsService {
               OR (blocked.friend_id = :currentUserId AND blocked.user_id = user.id))
         )`,
         { blockedStatus: FriendshipStatus.BLOCKED },
-      )
+      );
+
+    if (blockedIds.length > 0) {
+      usersQuery.andWhere('user.id NOT IN (:...blockedIds)', { blockedIds });
+    }
+
+    usersQuery
       .orderBy('user.fullName', 'ASC')
       .skip((query.page - 1) * query.limit)
       .take(query.limit);
@@ -443,15 +542,20 @@ export class FriendsService {
   async getSuggestions(
     currentUserId: string,
   ): Promise<FriendDiscoveryResponseDto[]> {
-    const currentRelationships = await this.friendshipRepository
-      .createQueryBuilder('friendship')
-      .where(
-        '(friendship.userId = :currentUserId OR friendship.friendId = :currentUserId)',
-        { currentUserId },
-      )
-      .getMany();
+    const [currentRelationships, blockedUserIds] = await Promise.all([
+      this.friendshipRepository
+        .createQueryBuilder('friendship')
+        .where(
+          '(friendship.userId = :currentUserId OR friendship.friendId = :currentUserId)',
+          { currentUserId },
+        )
+        .getMany(),
+      this.userBlocksService
+        ? this.userBlocksService.getAllBlockedRelationUserIds(currentUserId)
+        : Promise.resolve<string[]>([]),
+    ]);
 
-    const excludedUserIds = new Set<string>([currentUserId]);
+    const excludedUserIds = new Set<string>([currentUserId, ...blockedUserIds]);
     const acceptedFriendIds = new Set<string>();
     for (const relationship of currentRelationships) {
       const otherUserId =
@@ -519,20 +623,27 @@ export class FriendsService {
   async getReceivedRequests(
     currentUserId: string,
   ): Promise<FriendDiscoveryResponseDto[]> {
-    const requests = await this.friendshipRepository.find({
-      where: { friendId: currentUserId, status: FriendshipStatus.PENDING },
-      order: { createdAt: 'DESC' },
-    });
-    if (requests.length === 0) return [];
+    const [requests, blockedIds] = await Promise.all([
+      this.friendshipRepository.find({
+        where: { friendId: currentUserId, status: FriendshipStatus.PENDING },
+        order: { createdAt: 'DESC' },
+      }),
+      this.userBlocksService
+        ? this.userBlocksService.getAllBlockedRelationUserIds(currentUserId)
+        : Promise.resolve<string[]>([]),
+    ]);
+    const blockedSet = new Set(blockedIds);
+    const eligibleRequests = requests.filter((r) => !blockedSet.has(r.userId));
+    if (eligibleRequests.length === 0) return [];
 
     const requesters = await this.userRepository.find({
       where: {
-        id: In(requests.map((request) => request.userId)),
+        id: In(eligibleRequests.map((request) => request.userId)),
         isActive: true,
       },
     });
     const requesterById = new Map(requesters.map((user) => [user.id, user]));
-    return requests.flatMap((request) => {
+    return eligibleRequests.flatMap((request) => {
       const requester = requesterById.get(request.userId);
       return requester
         ? [this.toDiscoveryResponse(requester, 'REQUEST_RECEIVED')]
@@ -545,6 +656,17 @@ export class FriendsService {
     targetUserId: string,
   ): Promise<void> {
     await this.assertEligibleTarget(currentUserId, targetUserId);
+    if (
+      this.userBlocksService &&
+      (await this.userBlocksService.isAnyBlockedBetween(
+        currentUserId,
+        targetUserId,
+      ))
+    ) {
+      throw new ForbiddenException(
+        'Không thể gửi lời mời kết bạn cho người dùng này',
+      );
+    }
     const existing = await this.findRelationship(currentUserId, targetUserId);
     if (existing) {
       if (existing.status === FriendshipStatus.PENDING) {
@@ -592,6 +714,17 @@ export class FriendsService {
     currentUserId: string,
     requesterId: string,
   ): Promise<void> {
+    if (
+      this.userBlocksService &&
+      (await this.userBlocksService.isAnyBlockedBetween(
+        currentUserId,
+        requesterId,
+      ))
+    ) {
+      throw new ForbiddenException(
+        'Không thể chấp nhận lời mời kết bạn do có trạng thái chặn giữa hai tài khoản',
+      );
+    }
     const request = await this.friendshipRepository.findOne({
       where: {
         userId: requesterId,

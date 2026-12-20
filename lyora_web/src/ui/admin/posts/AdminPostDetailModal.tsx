@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppImage, Button, ErrorState, formatDateTime } from '@/core';
+import { AppImage, Button, EmptyState, ErrorState, formatDateTime, isAdminRole } from '@/core';
 import { REACTION_OPTIONS, type PostVisibility } from '@/features/posts';
 import {
   CloseIcon,
@@ -83,11 +83,23 @@ export const AdminPostDetailModal: React.FC<AdminPostDetailModalProps> = ({
               <div className="h-24 w-full rounded-xl bg-border/70" />
               <div className="h-16 w-full rounded-xl bg-border/70" />
             </div>
+          ) : controller.isDetailNotFound || (!controller.isDetailError && !post) ? (
+            <EmptyState
+              compact
+              icon={<EyeOffIcon className="w-5 h-5" />}
+              title="Bài viết không tồn tại hoặc đã bị xóa"
+              description="Bài viết này đã bị xóa vĩnh viễn khỏi cơ sở dữ liệu hoặc không còn tồn tại trên hệ thống."
+              action={{
+                label: 'Đóng cửa sổ',
+                onClick: controller.handleCloseDetail,
+                variant: 'outline',
+              }}
+            />
           ) : controller.isDetailError || !post ? (
             <ErrorState
               compact
               title="Không thể tải chi tiết bài viết"
-              description="Bài viết có thể đã bị xóa hoặc kết nối tới máy chủ gặp gián đoạn."
+              description="Kết nối tới máy chủ gặp gián đoạn hoặc bài viết không tồn tại / đã bị xóa."
               onRetry={controller.handleRetryDetail}
             />
           ) : (
@@ -113,9 +125,18 @@ export const AdminPostDetailModal: React.FC<AdminPostDetailModalProps> = ({
                       <p className="text-sm font-semibold text-foreground truncate">
                         {post.author.fullName}
                       </p>
-                      {post.author.role === 'ADMIN' && (
-                        <span className="rounded border border-secondary-strong bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-primary-active">
-                          Quản trị
+                      {isAdminRole(post.author.role) && (
+                        <span
+                          className={[
+                            'rounded border px-1.5 py-0.5 text-[11px] font-medium',
+                            String(post.author.role) === 'SUPER_ADMIN'
+                              ? 'border-primary/40 bg-secondary text-primary-active'
+                              : 'border-secondary-strong bg-secondary text-primary-active',
+                          ].join(' ')}
+                        >
+                          {String(post.author.role) === 'SUPER_ADMIN'
+                            ? 'Quản trị cấp cao'
+                            : 'Quản trị viên'}
                         </span>
                       )}
                       {(post.sharedPost || post.sharedPostId) && (

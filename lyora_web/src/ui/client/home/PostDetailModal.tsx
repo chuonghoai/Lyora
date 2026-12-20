@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatDateTime, formatRelativeTime } from '@/core';
+import { Button, formatDateTime, formatRelativeTime } from '@/core';
 import {
   AvatarViolationButton,
   PostViolationBadge,
@@ -17,7 +17,7 @@ import {
   PostVisibilityBadge,
 } from './PostCard';
 import { SocialRichText } from '@/ui/shared/SocialRichText';
-import { CloseIcon } from './ClientIcons';
+import { CloseIcon, LockIcon } from './ClientIcons';
 import { SharedPostEmbedCard } from './SharedPostEmbedCard';
 
 export interface PostDetailModalProps {
@@ -28,8 +28,48 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
   const post = controller.detailPost;
-  if (!post || typeof document === 'undefined') {
+  if (typeof document === 'undefined') {
     return null;
+  }
+  if (!controller.detailPostId && !post) {
+    return null;
+  }
+  if (!post) {
+    return createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Bài viết không tồn tại hoặc đã bị xóa"
+        onClick={controller.handleClosePostDetail}
+        className="fixed inset-0 z-40 bg-foreground/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-md space-y-4"
+        >
+          <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-warning/30 bg-warning/10 text-warning">
+            <LockIcon className="w-6 h-6" />
+          </span>
+          <div className="space-y-1.5">
+            <h2 className="text-base font-bold text-foreground">
+              Bài viết không tồn tại hoặc đã bị xóa
+            </h2>
+            <p className="text-xs sm:text-sm text-muted leading-relaxed">
+              Nội dung này có thể đã bị tác giả xóa vĩnh viễn hoặc bạn không còn quyền truy cập.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="primary"
+            onClick={controller.handleClosePostDetail}
+            className="text-xs"
+          >
+            Đóng
+          </Button>
+        </div>
+      </div>,
+      document.body,
+    );
   }
 
   const isOwnPost =
@@ -168,7 +208,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
           )}
 
           {/* Bài viết được chia sẻ lại */}
-          {post.sharedPost && (
+          {(post.sharedPost || post.sharedPostId || post.isSharedPostUnavailable) && (
             <div className="px-4 pb-2 sm:px-5">
               <SharedPostEmbedCard
                 sharedPost={post.sharedPost}

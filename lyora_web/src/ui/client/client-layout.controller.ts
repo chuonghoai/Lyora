@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   isApiError,
@@ -11,12 +11,13 @@ import {
   webSocketService,
 } from "@/core";
 import { useHashtagSuggestionsQuery } from "@/features/hashtags";
+import { invalidateQueriesOnBlockChange } from "@/features/blocks";
 import { useLogoutMutation, useRefreshSessionMutation } from "@/features/auth";
 import {
+  friendsService,
   useAcceptedFriendsQuery,
   useAcceptFriendRequestMutation,
   useFriendSearchQuery,
-  useReceivedFriendRequestsQuery,
   updateFriendSearchStatus,
   updateFriendSuggestionStatus,
 } from "@/features/friends";
@@ -30,6 +31,7 @@ import {
 } from "@/features/notifications";
 import { friendsKeys } from "@/features/friends/hooks/friends.keys";
 import { notificationsKeys } from "@/features/notifications/hooks/notifications.keys";
+import { groupKeys } from "@/features/groups/hooks/group.keys";
 import { postKeys, type PostsFeedFilter } from "@/features/posts";
 import { supportKeys } from "@/features/support";
 import {
@@ -181,6 +183,9 @@ export function useClientLayoutController() {
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [accountMenuPanel, setAccountMenuPanel] =
     useState<AccountMenuPanel>("main");
+  const [securityModalTab, setSecurityModalTab] = useState<
+    "password" | "sessions" | null
+  >(null);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [acceptingRequesterId, setAcceptingRequesterId] = useState<
     string | null
@@ -205,8 +210,10 @@ export function useClientLayoutController() {
   useClickOutside(notificationRef, () => setIsNotificationOpen(false));
   useClickOutside(searchRef, () => setIsSearchOpen(false));
 
-  const acceptedFriendsQuery = useAcceptedFriendsQuery();
-  const discoveryQuery = useFriendSearchQuery(searchQuery);
+  const acceptedFriendsQuery = useAcceptedFriendsQuery({
+    enabled: isAuthenticated,
+  });
+  const discoveryQuery = useFriendSearchQuery(isSearchOpen ? searchQuery : "");
   const debouncedHeaderHashtagQuery = useDebounce(
     searchQuery.trim().replace(/^#+/, ""),
     220,
@@ -222,9 +229,16 @@ export function useClientLayoutController() {
     },
   );
   const { unreadSummary } = useGlobalMessageUnreadRealtime();
-  const receivedRequestsQuery = useReceivedFriendRequestsQuery();
+  const receivedRequestsQuery = useQuery({
+    queryKey: friendsKeys.receivedRequests(),
+    queryFn: () => friendsService.getReceivedRequests(),
+    enabled: isAuthenticated,
+    staleTime: 30_000,
+  });
   const acceptFriendRequestMutation = useAcceptFriendRequestMutation();
-  const notificationsQuery = useNotificationsQuery();
+  const notificationsQuery = useNotificationsQuery({
+    enabled: isAuthenticated,
+  });
   const markNotificationReadMutation = useMarkNotificationReadMutation();
   const markAllNotificationsReadMutation =
     useMarkAllNotificationsReadMutation();
@@ -381,6 +395,11 @@ export function useClientLayoutController() {
         if (notificationType?.startsWith("SUPPORT_")) {
           void queryClient.invalidateQueries({ queryKey: supportKeys.all });
         }
+        if (notificationType?.startsWith("GROUP_")) {
+          void queryClient.invalidateQueries({ queryKey: groupKeys.all });
+          void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+          void queryClient.invalidateQueries({ queryKey: postKeys.details() });
+        }
         if (notificationType === "POST_VIOLATION_FLAGGED") {
           toast.error(
             notificationTitle ?? "Một bài viết của bạn vừa bị đánh dấu vi phạm.",
@@ -452,10 +471,17 @@ export function useClientLayoutController() {
         refreshFriendLists();
       },
     );
+    const unsubscribeBlockUpdated = webSocketService.subscribe(
+      "user.block.updated",
+      () => {
+        invalidateQueriesOnBlockChange(queryClient);
+      },
+    );
     return () => {
       unsubscribeNotification();
       unsubscribeNotificationUpdated();
       unsubscribeFriendship();
+      unsubscribeBlockUpdated();
       webSocketService.disconnect();
     };
   }, [isAuthenticated, queryClient]);
@@ -597,9 +623,42 @@ export function useClientLayoutController() {
   const isMessagesRoute = location.pathname === ROUTES.CLIENT.MESSAGES;
   const isSupportRoute = location.pathname === ROUTES.CLIENT.SUPPORT;
   const isFriendsRoute = location.pathname === ROUTES.CLIENT.FRIENDS;
+  const isBlockedUsersRoute = location.pathname === ROUTES.CLIENT.BLOCKED_USERS;
+  const isGroupsRoute =
+    location.pathname === ROUTES.CLIENT.GROUPS ||
+    location.pathname.startsWith(`${ROUTES.CLIENT.GROUPS}/`);
+  const isGroupDetailRoute = location.pathname.startsWith(
+    `${ROUTES.CLIENT.GROUPS}/`,
+  );
   const isVideosRoute = location.pathname === ROUTES.CLIENT.VIDEOS;
+  const isSearchRoute = location.pathname === ROUTES.CLIENT.SEARCH;
   const isHomeRoute = location.pathname === ROUTES.CLIENT.ROOT;
   const isProfileRoute = isClientProfilePathname(location.pathname);
+
+  const handleOpenSecurityModal = (tab: "password" | "sessions") => {
+    setIsAccountMenuOpen(false);
+    setAccountMenuPanel("main");
+    setSecurityModalTab(tab);
+  };
+
+  const handleCloseSecurityModal = () => {
+    setSecurityModalTab(null);
+  };
+
+  const handleNavigateLogin = () => {
+    navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+  };
+
+  const handleNavigateRegister = () => {
+    navigate(ROUTES.AUTH.REGISTER, { state: { from: location } });
+  };
+
+  const handleNavigateSearch = () => {
+    if (location.pathname !== ROUTES.CLIENT.SEARCH) {
+      navigate(ROUTES.CLIENT.SEARCH);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   useEffect(() => {
     return subscribeVideoPipReturn(({ postId }) => {
@@ -651,6 +710,26 @@ export function useClientLayoutController() {
     if (location.pathname !== ROUTES.CLIENT.FRIENDS) {
       navigate(ROUTES.CLIENT.FRIENDS);
     }
+  };
+
+  const handleNavigateBlockedUsers = () => {
+    setIsAccountMenuOpen(false);
+    setAccountMenuPanel("main");
+    setIsNotificationOpen(false);
+    if (location.pathname !== ROUTES.CLIENT.BLOCKED_USERS) {
+      navigate(ROUTES.CLIENT.BLOCKED_USERS);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleNavigateGroups = () => {
+    setIsAccountMenuOpen(false);
+    setAccountMenuPanel("main");
+    setIsNotificationOpen(false);
+    if (location.pathname !== ROUTES.CLIENT.GROUPS) {
+      navigate(ROUTES.CLIENT.GROUPS);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleNavigateVideos = () => {
@@ -775,6 +854,15 @@ export function useClientLayoutController() {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
+    if (
+      rawPath === ROUTES.CLIENT.GROUPS ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.GROUPS}?`) ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.GROUPS}/`)
+    ) {
+      navigate(rawPath);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     if (rawPath === ROUTES.CLIENT.FRIENDS || item.targetRoute === "friends") {
       handleNavigateFriends();
       return;
@@ -855,11 +943,16 @@ export function useClientLayoutController() {
     isMessagesRoute,
     isSupportRoute,
     isFriendsRoute,
+    isBlockedUsersRoute,
+    isGroupsRoute,
+    isGroupDetailRoute,
     isVideosRoute,
+    isSearchRoute,
     isHomeRoute,
     isProfileRoute,
     isAccountMenuOpen,
     accountMenuPanel,
+    securityModalTab,
     fontScale,
     reduceMotion,
     isNotificationOpen,
@@ -889,9 +982,16 @@ export function useClientLayoutController() {
     handleOpenComposer,
     handleToggleAccountMenu,
     handleNavigateAccountPanel,
+    handleOpenSecurityModal,
+    handleCloseSecurityModal,
+    handleNavigateLogin,
+    handleNavigateRegister,
+    handleNavigateSearch,
     handleNavigateMessages,
     handleNavigateSupport,
     handleNavigateFriends,
+    handleNavigateBlockedUsers,
+    handleNavigateGroups,
     handleNavigateVideos,
     handleOpenProfile,
     handleSelectFontScale,

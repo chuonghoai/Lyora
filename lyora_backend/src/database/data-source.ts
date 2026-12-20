@@ -6,18 +6,23 @@ import { AiFeatureSetting } from '../modules/ai/entities/ai-feature-setting.enti
 import { AiUsageLog } from '../modules/ai/entities/ai-usage-log.entity';
 import { AiConversation } from '../modules/ai-chat/entities/ai-conversation.entity';
 import { AiMessage } from '../modules/ai-chat/entities/ai-message.entity';
+import { UserBlock } from '../modules/blocks/entities/user-block.entity';
 import { ConversationMember } from '../modules/conversations/entities/conversation-member.entity';
 import { Conversation } from '../modules/conversations/entities/conversation.entity';
 import { IdempotencyRecord } from '../modules/conversations/entities/idempotency-record.entity';
 import { Friendship } from '../modules/friends/entities/friendship.entity';
+import { GroupMember } from '../modules/groups/entities/group-member.entity';
+import { Group } from '../modules/groups/entities/group.entity';
 import { CommentMention } from '../modules/hashtags/entities/comment-mention.entity';
 import { Hashtag } from '../modules/hashtags/entities/hashtag.entity';
 import { PostHashtag } from '../modules/hashtags/entities/post-hashtag.entity';
 import { PostMention } from '../modules/hashtags/entities/post-mention.entity';
+import { MessageReaction } from '../modules/messages/entities/message-reaction.entity';
 import { Message } from '../modules/messages/entities/message.entity';
 import { Notification } from '../modules/notifications/entities/notification.entity';
 import { PlatformActivityHourly } from '../modules/platform-activity/entities/platform-activity-hourly.entity';
 import { PostAppeal } from '../modules/posts/entities/post-appeal.entity';
+import { PostBookmark } from '../modules/posts/entities/post-bookmark.entity';
 import { PostCommentReaction } from '../modules/posts/entities/post-comment-reaction.entity';
 import { PostComment } from '../modules/posts/entities/post-comment.entity';
 import { PostFeedback } from '../modules/posts/entities/post-feedback.entity';
@@ -29,6 +34,8 @@ import { SupportConversationMember } from '../modules/support/entities/support-c
 import { SupportConversation } from '../modules/support/entities/support-conversation.entity';
 import { SupportRequestHistory } from '../modules/support/entities/support-request-history.entity';
 import { SupportRequest } from '../modules/support/entities/support-request.entity';
+import { AccountAppeal } from '../modules/reports/entities/account-appeal.entity';
+import { Report } from '../modules/reports/entities/report.entity';
 import { User } from '../modules/users/entities/user.entity';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -44,19 +51,24 @@ export const AppDataSource = new DataSource({
   ssl,
   entities: [
     User,
+    UserBlock,
     Friendship,
+    Group,
+    GroupMember,
     Notification,
     PlatformActivityHourly,
     Conversation,
     ConversationMember,
     IdempotencyRecord,
     Message,
+    MessageReaction,
     Post,
     PostReaction,
     PostComment,
     PostCommentReaction,
     PostShare,
     PostAppeal,
+    PostBookmark,
     PostFeedback,
     PostModerationReview,
     Hashtag,
@@ -71,6 +83,8 @@ export const AppDataSource = new DataSource({
     SupportConversationMember,
     SupportRequest,
     SupportRequestHistory,
+    Report,
+    AccountAppeal,
   ],
   migrations: [path.join(__dirname, 'migrations/*{.ts,.js}')],
   synchronize: false,

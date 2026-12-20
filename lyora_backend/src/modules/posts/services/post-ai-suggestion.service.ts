@@ -13,7 +13,7 @@ import {
   REDIS_KEYS,
   REDIS_TTL,
 } from '../../../common/constants/redis-keys.constant';
-import { UserRole } from '../../../common/enums/role.enum';
+import { isAdminRole } from '../../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { RedisService } from '../../../redis/redis.service';
 import { AiService } from '../../ai/ai.service';
@@ -263,10 +263,9 @@ export class PostAiSuggestionService {
       this.configService.get<number>('ai.dailyQuotaPerUser', 30);
     const dateKey = getVietnamDateKey();
     const quotaKey = REDIS_KEYS.aiDailyQuota(currentUser.id, dateKey);
-    const actorRole =
-      currentUser.role === UserRole.ADMIN
-        ? AiActorRole.ADMIN
-        : AiActorRole.CLIENT;
+    const actorRole = isAdminRole(currentUser.role)
+      ? AiActorRole.ADMIN
+      : AiActorRole.CLIENT;
     const hasMedia = mediaItems.length > 0 || mediaParts.length > 0;
     const primaryModelName = this.aiService.modelName || null;
 

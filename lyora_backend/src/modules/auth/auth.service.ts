@@ -14,8 +14,11 @@ import * as bcrypt from 'bcrypt';
 import { randomInt, randomUUID } from 'crypto';
 import { REDIS_TTL } from '../../common/constants/redis-keys.constant';
 import { UserRole } from '../../common/enums/role.enum';
-import { JwtPayload } from '../../common/interfaces/authenticated-user.interface';
-import { RedisService } from '../../redis/redis.service';
+import {
+  AuthenticatedUser,
+  JwtPayload,
+} from '../../common/interfaces/authenticated-user.interface';
+import { RedisService, StoredSessionMetadata } from '../../redis/redis.service';
 import { MailService } from '../mail/mail.service';
 import { User } from '../users/entities/user.entity';
 import {
@@ -24,6 +27,7 @@ import {
   type ProfileMediaViolationDto,
 } from '../users/dto/flag-profile-media-violation.dto';
 import { UsersService } from '../users/users.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import {
   ResetPasswordDto,
   VerifyForgotPasswordOtpDto,
@@ -33,6 +37,23 @@ import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import {
+  maskIpAddress,
+  parseUserAgent,
+  RequestSessionMeta,
+} from './utils/session-device.util';
+
+export interface AuthSessionItemResponse {
+  sessionId: string;
+  isCurrent: boolean;
+  deviceLabel: string;
+  browser: string;
+  os: string;
+  ipMasked: string | null;
+  userAgent: string | null;
+  createdAt: string;
+  lastActiveAt: string;
+}
 
 export interface AuthTokenResponse {
   accessToken: string;
@@ -83,7 +104,10 @@ export class AuthService {
     return this.issueAndSendOtp('register', normalizedEmail, 'REGISTER');
   }
 
-  async register(dto: RegisterDto): Promise<AuthTokenResponse> {
+  async register(
+    dto: RegisterDto,
+    sessionMeta?: RequestSessionMeta,
+  ): Promise<AuthTokenResponse> {
     const normalizedEmail = dto.email.trim().toLowerCase();
     await this.verifyOtpOrThrow('register', normalizedEmail, dto.otp);
 
@@ -96,10 +120,13 @@ export class AuthService {
 
     await this.redisService.delOtp('register', normalizedEmail);
 
-    return this.issueTokens(user);
+    return this.issueTokens(user, sessionMeta);
   }
 
-  async login(dto: LoginDto): Promise<AuthTokenResponse> {
+  async login(
+    dto: LoginDto,
+    sessionMeta?: RequestSessionMeta,
+  ): Promise<AuthTokenResponse> {
     const user = await this.usersService.findByEmail(dto.email, true);
     if (!user) {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
@@ -127,7 +154,7 @@ export class AuthService {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
-    return this.issueTokens(user);
+    return this.issueTokens(user, sessionMeta);
   }
 
   async sendForgotPasswordOtp(
@@ -259,7 +286,10 @@ export class AuthService {
     return { success: true };
   }
 
-  async refreshTokens(dto: RefreshTokenDto): Promise<AuthTokenResponse> {
+  async refreshTokens(
+    dto: RefreshTokenDto,
+    sessionMeta?: RequestSessionMeta,
+  ): Promise<AuthTokenResponse> {
     const refreshSecret = this.configService.get<string>('jwt.refreshSecret');
     let payload: JwtPayload;
 
@@ -280,11 +310,11 @@ export class AuthService {
       throw new UnauthorizedException('Phiên làm việc không hợp lệ');
     }
 
-    const storedRefreshToken = await this.redisService.getSession(
+    const storedRecord = await this.redisService.getSessionRecord(
       payload.sub,
       payload.sessionId,
     );
-    if (!storedRefreshToken || storedRefreshToken !== dto.refreshToken) {
+    if (!storedRecord || storedRecord.refreshToken !== dto.refreshToken) {
       throw new UnauthorizedException(
         'Phiên đăng nhập đã bị thu hồi hoặc hết hạn',
       );
@@ -306,7 +336,15 @@ export class AuthService {
       });
     }
 
-    return this.issueTokens(user);
+    const nowIso = new Date().toISOString();
+    const isLegacyCreatedAt =
+      storedRecord.createdAt === new Date(0).toISOString();
+    return this.issueTokens(user, {
+      userAgent: sessionMeta?.userAgent ?? storedRecord.userAgent,
+      ip: sessionMeta?.ip ?? storedRecord.ip,
+      createdAt: isLegacyCreatedAt ? nowIso : storedRecord.createdAt,
+      lastActiveAt: nowIso,
+    });
   }
 
   async logout(
@@ -360,7 +398,111 @@ export class AuthService {
     };
   }
 
-  private async issueTokens(user: User): Promise<AuthTokenResponse> {
+  async changePassword(
+    currentUser: AuthenticatedUser,
+    dto: ChangePasswordDto,
+  ): Promise<{ changed: true; revokedOtherSessionsCount: number }> {
+    const user = await this.usersService.findById(currentUser.id, true);
+    const isCurrentPasswordValid = await bcrypt.compare(
+      dto.currentPassword,
+      user.passwordHash,
+    );
+    if (!isCurrentPasswordValid) {
+      throw new BadRequestException('Mật khẩu hiện tại không chính xác');
+    }
+
+    if (dto.newPassword === dto.currentPassword) {
+      throw new BadRequestException(
+        'Mật khẩu mới không được trùng với mật khẩu hiện tại',
+      );
+    }
+
+    await this.usersService.updatePassword(user.id, dto.newPassword);
+
+    let revokedOtherSessionsCount = 0;
+    if (dto.revokeOtherSessions) {
+      revokedOtherSessionsCount =
+        await this.redisService.revokeOtherUserSessions(
+          user.id,
+          currentUser.sessionId,
+        );
+    }
+
+    return {
+      changed: true,
+      revokedOtherSessionsCount,
+    };
+  }
+
+  async getSessions(
+    userId: string,
+    currentSessionId?: string,
+  ): Promise<AuthSessionItemResponse[]> {
+    const sessions = await this.redisService.listUserSessions(userId);
+    return sessions
+      .map((session) => {
+        const parsed = parseUserAgent(session.userAgent);
+        return {
+          sessionId: session.sessionId,
+          isCurrent: Boolean(
+            currentSessionId && session.sessionId === currentSessionId,
+          ),
+          deviceLabel: parsed.deviceLabel,
+          browser: parsed.browser,
+          os: parsed.os,
+          ipMasked: maskIpAddress(session.ip),
+          userAgent: session.userAgent,
+          createdAt: session.createdAt,
+          lastActiveAt: session.lastActiveAt,
+        };
+      })
+      .sort((a, b) => {
+        if (a.isCurrent !== b.isCurrent) {
+          return a.isCurrent ? -1 : 1;
+        }
+        return (
+          new Date(b.lastActiveAt).getTime() -
+          new Date(a.lastActiveAt).getTime()
+        );
+      });
+  }
+
+  async revokeSession(
+    currentUser: AuthenticatedUser,
+    sessionId: string,
+  ): Promise<{ revoked: true; sessionId: string }> {
+    if (currentUser.sessionId && sessionId === currentUser.sessionId) {
+      throw new BadRequestException(
+        'Không thể thu hồi phiên đăng nhập hiện tại. Vui lòng sử dụng chức năng đăng xuất.',
+      );
+    }
+
+    const existing = await this.redisService.getSessionRecord(
+      currentUser.id,
+      sessionId,
+    );
+    if (!existing) {
+      throw new NotFoundException('Không tìm thấy phiên đăng nhập');
+    }
+
+    await this.redisService.revokeSession(currentUser.id, sessionId);
+    return { revoked: true, sessionId };
+  }
+
+  async revokeOtherSessions(
+    currentUser: AuthenticatedUser,
+  ): Promise<{ revokedCount: number }> {
+    const revokedCount = await this.redisService.revokeOtherUserSessions(
+      currentUser.id,
+      currentUser.sessionId,
+    );
+    return { revokedCount };
+  }
+
+  private async issueTokens(
+    user: User,
+    sessionMeta?: StoredSessionMetadata,
+  ): Promise<AuthTokenResponse> {
     const sessionId = randomUUID();
     const payload: JwtPayload = {
       sub: user.id,
@@ -392,6 +534,7 @@ export class AuthService {
       sessionId,
       refreshToken,
       REDIS_TTL.DEFAULT_REFRESH_TOKEN_SECONDS,
+      sessionMeta,
     );
 
     return {

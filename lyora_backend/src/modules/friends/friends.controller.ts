@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OptionalAuth } from '../../common/decorators/optional-auth.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ApiResponseDto } from '../../common/dto/api-response.dto';
@@ -40,8 +41,12 @@ export class FriendsController {
   @ResponseMessage('Lấy danh sách bạn bè thành công')
   async getFriends(
     @CurrentUser() currentUser: AuthenticatedUser,
+    @Query('excludeBlocked') excludeBlocked?: string,
   ): Promise<FriendResponseDto[]> {
-    return this.friendsService.getAcceptedFriends(currentUser.id);
+    return this.friendsService.getAcceptedFriends(
+      currentUser.id,
+      excludeBlocked === 'true',
+    );
   }
 
   @Get('paginated')
@@ -117,13 +122,13 @@ export class FriendsController {
   }
 
   @Get('search')
-  @Roles(UserRole.CLIENT)
+  @OptionalAuth()
   @ResponseMessage('Tìm kiếm thành viên thành công')
   async searchMembers(
-    @CurrentUser() currentUser: AuthenticatedUser,
+    @CurrentUser() currentUser: AuthenticatedUser | undefined,
     @Query() query: FriendSearchQueryDto,
   ): Promise<{ items: FriendDiscoveryResponseDto[]; totalItems: number }> {
-    return this.friendsService.searchMembers(currentUser.id, query);
+    return this.friendsService.searchMembers(currentUser?.id, query);
   }
 
   @Get('mention-suggestions')
