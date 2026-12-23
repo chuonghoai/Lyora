@@ -3,6 +3,7 @@ import {
   getReportReasonOptions,
   REPORT_ACTION_LABELS,
   REPORT_REASON_LABELS,
+  normalizePendingCount,
   reportKeys,
   ReportService,
   type IReportRepository,
@@ -22,6 +23,11 @@ function createMockRepo(overrides: Partial<IReportRepository> = {}): IReportRepo
     getAdminAccountAppeals: vi.fn(),
     approveAccountAppeal: vi.fn(),
     rejectAccountAppeal: vi.fn(),
+    getAdminPendingCount: vi.fn(),
+    getViolationWarnings: vi.fn(),
+    getViolationWarningUnreadCount: vi.fn(),
+    markViolationWarningRead: vi.fn(),
+    markAllViolationWarningsRead: vi.fn(),
     ...overrides,
   };
 }
@@ -87,5 +93,68 @@ describe('Báo cáo vi phạm & khiếu nại tài khoản', () => {
     const item = ADMIN_NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === 'moderation');
     expect(item?.path).toBe(ROUTES.ADMIN.REPORTS);
     expect(item?.implemented).toBe(true);
+  });
+
+  it('chuẩn hóa số việc chờ xử lý cho badge sidebar (REST và realtime)', async () => {
+    expect(normalizePendingCount({ posts: 2, users: '1', appeals: 3 })).toEqual({
+      posts: 2,
+      users: 1,
+      appeals: 3,
+      total: 6,
+    });
+    expect(normalizePendingCount(null)).toEqual({ posts: 0, users: 0, appeals: 0, total: 0 });
+
+    const repo = createMockRepo({
+      getAdminPendingCount: vi.fn().mockResolvedValue({
+        success: true,
+        data: { posts: 4, users: 0, appeals: 1, total: 5 },
+      }),
+    });
+    await expect(new ReportService(repo).getAdminPendingCount()).resolves.toEqual({
+      posts: 4,
+      users: 0,
+      appeals: 1,
+      total: 5,
+    });
+  });
+
+  it('lấy danh sách cảnh cáo vi phạm của tác giả kèm phân trang và lọc chưa đọc', async () => {
+    const warning = {
+      id: 'w1',
+      targetType: 'POST',
+      action: 'WARN',
+      accountLocked: false,
+      reasons: ['SPAM'],
+      note: 'Quảng cáo lặp lại',
+      isRead: false,
+      readAt: null,
+      createdAt: '2026-12-23T00:00:00.000Z',
+      post: { id: 'p1', excerpt: 'Mua ngay', moderationStatus: 'ACTIVE', isAvailable: true },
+    };
+    const getViolationWarnings = vi.fn().mockResolvedValue({
+      success: true,
+      data: [warning],
+      meta: { page: 1, limit: 10, totalItems: 1, totalPages: 1, hasNextPage: false, hasPrevPage: false },
+    });
+    const service = new ReportService(
+      createMockRepo({
+        getViolationWarnings,
+        getViolationWarningUnreadCount: vi
+          .fn()
+          .mockResolvedValue({ success: true, data: { unreadCount: 3 } }),
+      }),
+    );
+
+    const result = await service.getViolationWarnings({ status: 'UNREAD', page: 1 });
+    expect(getViolationWarnings).toHaveBeenCalledWith({ status: 'UNREAD', page: 1 });
+    expect(result.items).toHaveLength(1);
+    expect(result.meta.totalItems).toBe(1);
+    await expect(service.getViolationWarningUnreadCount()).resolves.toBe(3);
+    expect(reportKeys.warningList({ status: 'UNREAD' })).toEqual([
+      'reports',
+      'warnings',
+      'list',
+      { status: 'UNREAD' },
+    ]);
   });
 });

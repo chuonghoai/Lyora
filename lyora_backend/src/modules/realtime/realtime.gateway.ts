@@ -44,6 +44,7 @@ interface SocketActionResponse {
 
 type SocketAcknowledgement = (response: SocketActionResponse) => void;
 
+const ADMINS_ROOM = 'role:admins';
 const LOCAL_DEV_ORIGIN_PATTERN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const MESSAGE_SEND_RATE_LIMIT_MAX = 30;
 const MESSAGE_SEND_RATE_LIMIT_WINDOW_MS = 10_000;
@@ -145,6 +146,9 @@ export class RealtimeGateway
       clientData.userId = payload.sub;
       clientData.role = payload.role;
       await client.join(this.userRoom(payload.sub));
+      if (isAdminRole(payload.role)) {
+        await client.join(ADMINS_ROOM);
+      }
       this.platformActivityService?.registerConnection(
         client.id,
         payload.sub,
@@ -178,6 +182,16 @@ export class RealtimeGateway
     for (const userId of new Set(userIds)) {
       this.emitToUser(userId, event, payload);
     }
+  }
+
+  /** Gửi sự kiện tới mọi Quản trị viên đang kết nối (ADMIN và SUPER_ADMIN). */
+  emitToAdmins<T>(event: string, payload: T): void {
+    if (!this.server) return;
+    this.server.to(ADMINS_ROOM).emit(event, {
+      type: event,
+      payload,
+      timestamp: new Date().toISOString(),
+    } satisfies RealtimeEvent<T>);
   }
 
   private userRoom(userId: string): string {

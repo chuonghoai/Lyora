@@ -65,6 +65,7 @@ import { SharePostDto } from './dto/share-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PostAppeal } from './entities/post-appeal.entity';
 import { PostBookmark } from './entities/post-bookmark.entity';
+import { ViolationWarning } from '../reports/entities/violation-warning.entity';
 import { PostCommentReaction } from './entities/post-comment-reaction.entity';
 import { PostComment } from './entities/post-comment.entity';
 import { PostFeedback } from './entities/post-feedback.entity';
@@ -102,6 +103,7 @@ import {
   ActivityPostSummaryResponse,
   MyActivityItemResponse,
   PostAppealSummaryResponse,
+  PostOwnerWarningResponse,
   PostCommentResponse,
   PostGroupSummaryResponse,
   PostReactionUserResponse,
@@ -334,6 +336,9 @@ export class PostsService {
     @Optional()
     @InjectRepository(PostBookmark)
     private readonly postBookmarkRepository?: Repository<PostBookmark>,
+    @Optional()
+    @InjectRepository(ViolationWarning)
+    private readonly violationWarningRepository?: Repository<ViolationWarning>,
   ) {}
 
   async hydratePostsForViewer(
@@ -3233,6 +3238,12 @@ export class PostsService {
     ];
 
     const bookmarkMetaPromise = this.loadBookmarkMeta(postIds, currentUserId);
+    const ownerWarningsPromise = this.loadOwnerWarnings(
+      currentUserId
+        ? posts.filter((p) => p.authorId === currentUserId).map((p) => p.id)
+        : [],
+      currentUserId,
+    );
 
     const useAggregateReactionQuery =
       typeof this.postReactionRepository.createQueryBuilder === 'function';
@@ -3543,6 +3554,7 @@ export class PostsService {
     }
 
     const bookmarkMeta = await bookmarkMetaPromise;
+    const ownerWarnings = await ownerWarningsPromise;
 
     return posts.map((post) => {
       const postComments = commentsByPost.get(post.id) ?? [];
@@ -3626,10 +3638,45 @@ export class PostsService {
         shareCount: post.sharesCount,
         bookmarkCount: bookmarkMeta.counts.get(post.id) ?? 0,
         isBookmarked: bookmarkMeta.mine.has(post.id),
+        ...(ownerWarnings.has(post.id)
+          ? { ownerWarning: ownerWarnings.get(post.id) }
+          : {}),
         createdAt: post.createdAt.toISOString(),
         updatedAt: post.updatedAt.toISOString(),
       };
     });
+  }
+
+  /** Cảnh cáo gần nhất của từng bài viết, chỉ nạp cho bài của chính người xem. */
+  private async loadOwnerWarnings(
+    ownPostIds: string[],
+    viewerId: string | null,
+  ): Promise<Map<string, PostOwnerWarningResponse>> {
+    const result = new Map<string, PostOwnerWarningResponse>();
+    if (
+      !viewerId ||
+      ownPostIds.length === 0 ||
+      !this.violationWarningRepository ||
+      typeof this.violationWarningRepository.find !== 'function'
+    ) {
+      return result;
+    }
+    const rows = await this.violationWarningRepository.find({
+      where: { userId: viewerId, postId: In(ownPostIds) },
+      order: { createdAt: 'DESC' },
+    });
+    for (const row of rows) {
+      if (!row.postId || result.has(row.postId)) continue;
+      result.set(row.postId, {
+        id: row.id,
+        action: row.action,
+        reasons: row.reasons ?? [],
+        note: row.note,
+        isRead: Boolean(row.readAt),
+        createdAt: row.createdAt.toISOString(),
+      });
+    }
+    return result;
   }
 
   private async loadBookmarkMeta(

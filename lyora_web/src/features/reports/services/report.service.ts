@@ -7,6 +7,7 @@ import type {
   AdminAccountAppealsQueryParams,
   AdminReportCaseDetail,
   AdminReportsQueryParams,
+  AdminReportPendingCount,
   AdminReportStatistics,
   CreateAccountAppealPayload,
   CreateReportPayload,
@@ -14,7 +15,9 @@ import type {
   PaginatedAdminAccountAppeals,
   PaginatedAdminReportCases,
   ReportTargetType,
+  PaginatedViolationWarnings,
   ResolveReportCasePayload,
+  ViolationWarningsQueryParams,
 } from '../types/report.types';
 
 function fallbackMeta(page = 1, limit = 10): PaginationMeta {
@@ -97,6 +100,44 @@ export class ReportService {
     const response = await this.repository.rejectAccountAppeal(id, note);
     return response.data;
   }
+
+  async getAdminPendingCount(): Promise<AdminReportPendingCount> {
+    const response = await this.repository.getAdminPendingCount();
+    return normalizePendingCount(response.data);
+  }
+
+  async getViolationWarnings(
+    params: ViolationWarningsQueryParams = {},
+  ): Promise<PaginatedViolationWarnings> {
+    const response = await this.repository.getViolationWarnings(params);
+    return {
+      items: Array.isArray(response.data) ? response.data : [],
+      meta: response.meta ?? fallbackMeta(params.page, params.limit),
+    };
+  }
+
+  async getViolationWarningUnreadCount(): Promise<number> {
+    const response = await this.repository.getViolationWarningUnreadCount();
+    return Number(response.data?.unreadCount) || 0;
+  }
+
+  async markViolationWarningRead(id: string): Promise<void> {
+    await this.repository.markViolationWarningRead(id);
+  }
+
+  async markAllViolationWarningsRead(): Promise<number> {
+    const response = await this.repository.markAllViolationWarningsRead();
+    return Number(response.data?.updated) || 0;
+  }
+}
+
+/** Chuẩn hóa payload đếm việc chờ (REST hoặc sự kiện realtime). */
+export function normalizePendingCount(value: unknown): AdminReportPendingCount {
+  const source = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const posts = Number(source.posts) || 0;
+  const users = Number(source.users) || 0;
+  const appeals = Number(source.appeals) || 0;
+  return { posts, users, appeals, total: posts + users + appeals };
 }
 
 export const reportService = new ReportService();

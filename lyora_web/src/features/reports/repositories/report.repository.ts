@@ -7,12 +7,15 @@ import type {
   AdminReportCase,
   AdminReportCaseDetail,
   AdminReportsQueryParams,
+  AdminReportPendingCount,
   AdminReportStatistics,
   CreateAccountAppealPayload,
   CreateReportPayload,
   MyReport,
   ReportTargetType,
   ResolveReportCasePayload,
+  ViolationWarning,
+  ViolationWarningsQueryParams,
 } from '../types/report.types';
 
 function cleanParams<T extends object>(params: T): Partial<T> {
@@ -41,6 +44,13 @@ export interface IReportRepository {
   ): Promise<ApiResponse<AdminAccountAppeal[]>>;
   approveAccountAppeal(id: string, note?: string): Promise<ApiResponse<AdminAccountAppeal>>;
   rejectAccountAppeal(id: string, note: string): Promise<ApiResponse<AdminAccountAppeal>>;
+  getAdminPendingCount(): Promise<ApiResponse<AdminReportPendingCount>>;
+  getViolationWarnings(
+    params: ViolationWarningsQueryParams,
+  ): Promise<ApiResponse<ViolationWarning[]>>;
+  getViolationWarningUnreadCount(): Promise<ApiResponse<{ unreadCount: number }>>;
+  markViolationWarningRead(id: string): Promise<ApiResponse<{ id: string; isRead: true }>>;
+  markAllViolationWarningsRead(): Promise<ApiResponse<{ updated: number }>>;
 }
 
 export class ReportRepository implements IReportRepository {
@@ -133,6 +143,40 @@ export class ReportRepository implements IReportRepository {
     return apiClient.patch<ApiResponse<AdminAccountAppeal>, ApiResponse<AdminAccountAppeal>>(
       `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_ACCOUNT_APPEALS}/${encodeURIComponent(id)}/reject`,
       { note: note.trim() },
+    );
+  }
+
+  async getAdminPendingCount(): Promise<ApiResponse<AdminReportPendingCount>> {
+    return apiClient.get<ApiResponse<AdminReportPendingCount>, ApiResponse<AdminReportPendingCount>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.ADMIN_REPORTS}/pending-count`,
+    );
+  }
+
+  async getViolationWarnings(
+    params: ViolationWarningsQueryParams,
+  ): Promise<ApiResponse<ViolationWarning[]>> {
+    return apiClient.get<ApiResponse<ViolationWarning[]>, ApiResponse<ViolationWarning[]>>(
+      CORE_CONSTANTS.API_ENDPOINTS.VIOLATION_WARNINGS,
+      { params: cleanParams(params) },
+    );
+  }
+
+  async getViolationWarningUnreadCount(): Promise<ApiResponse<{ unreadCount: number }>> {
+    return apiClient.get<ApiResponse<{ unreadCount: number }>, ApiResponse<{ unreadCount: number }>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.VIOLATION_WARNINGS}/unread-count`,
+    );
+  }
+
+  async markViolationWarningRead(id: string): Promise<ApiResponse<{ id: string; isRead: true }>> {
+    return apiClient.patch<
+      ApiResponse<{ id: string; isRead: true }>,
+      ApiResponse<{ id: string; isRead: true }>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.VIOLATION_WARNINGS}/${encodeURIComponent(id)}/read`);
+  }
+
+  async markAllViolationWarningsRead(): Promise<ApiResponse<{ updated: number }>> {
+    return apiClient.patch<ApiResponse<{ updated: number }>, ApiResponse<{ updated: number }>>(
+      `${CORE_CONSTANTS.API_ENDPOINTS.VIOLATION_WARNINGS}/read-all`,
     );
   }
 }

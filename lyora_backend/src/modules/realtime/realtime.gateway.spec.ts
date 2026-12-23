@@ -45,6 +45,7 @@ describe('RealtimeGateway', () => {
     await gateway.handleConnection(client as never);
 
     expect(client.join).toHaveBeenCalledWith('user:user-1');
+    expect(client.join).not.toHaveBeenCalledWith('role:admins');
     expect(client.data).toEqual({ userId: 'user-1', role: UserRole.CLIENT });
     expect(client.disconnect).not.toHaveBeenCalled();
   });
@@ -70,6 +71,7 @@ describe('RealtimeGateway', () => {
     await gateway.handleConnection(client as never);
 
     expect(client.join).toHaveBeenCalledWith('user:admin-1');
+    expect(client.join).toHaveBeenCalledWith('role:admins');
     expect(client.data).toEqual({ userId: 'admin-1', role: UserRole.ADMIN });
     expect(registeredEvents).toEqual([
       'message.send',

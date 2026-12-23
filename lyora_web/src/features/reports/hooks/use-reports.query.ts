@@ -9,6 +9,7 @@ import type {
   CreateReportPayload,
   ReportTargetType,
   ResolveReportCasePayload,
+  ViolationWarningsQueryParams,
 } from '../types/report.types';
 import { reportKeys } from './report.keys';
 
@@ -100,5 +101,56 @@ export function useLatestAccountAppealMutation() {
   return useMutation({
     mutationFn: (credentials: AccountAppealCredentials) =>
       reportService.getLatestAccountAppeal(credentials),
+  });
+}
+
+/** Số việc chờ xử lý cho badge sidebar admin; sự kiện realtime cập nhật trực tiếp cache này. */
+export function useAdminReportPendingCountQuery(options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: reportKeys.adminPendingCount(),
+    queryFn: () => reportService.getAdminPendingCount(),
+    enabled: options?.enabled ?? true,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useViolationWarningsQuery(params: ViolationWarningsQueryParams) {
+  return useQuery({
+    queryKey: reportKeys.warningList(params),
+    queryFn: () => reportService.getViolationWarnings(params),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+  });
+}
+
+export function useViolationWarningUnreadCountQuery(options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: reportKeys.warningUnreadCount(),
+    queryFn: () => reportService.getViolationWarningUnreadCount(),
+    enabled: options?.enabled ?? true,
+    staleTime: 60_000,
+  });
+}
+
+export function useMarkViolationWarningReadMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => reportService.markViolationWarningRead(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: reportKeys.warnings() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.all });
+    },
+  });
+}
+
+export function useMarkAllViolationWarningsReadMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => reportService.markAllViolationWarningsRead(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: reportKeys.warnings() });
+      void queryClient.invalidateQueries({ queryKey: postKeys.all });
+    },
   });
 }

@@ -8,8 +8,9 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../../common/dto/api-response.dto';
+import { ADMIN_ROLES } from '../../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import { NotificationsService } from '../../notifications/notifications.service';
@@ -73,6 +74,8 @@ export class AccountAppealsService {
           status: AccountAppealStatus.PENDING,
         }),
       );
+      await this.notifyAdminsAboutAppeal(user);
+      void this.reportsService.broadcastPendingCount();
       return this.toResponse(saved);
     } catch (error) {
       if ((error as { code?: string }).code === '23505') {
@@ -201,6 +204,7 @@ export class AccountAppealsService {
       );
     }
 
+    void this.reportsService.broadcastPendingCount();
     return this.getAdminDetail(appeal.id);
   }
 
@@ -215,8 +219,38 @@ export class AccountAppealsService {
     appeal.resolvedById = adminUser.id;
     appeal.resolvedAt = new Date();
     await this.accountAppealRepository.save(appeal);
+    void this.reportsService.broadcastPendingCount();
     // Người dùng vẫn bị khóa nên xem kết quả + lý do ngay ở màn hình đăng nhập.
     return this.getAdminDetail(appeal.id);
+  }
+
+  private async notifyAdminsAboutAppeal(user: User): Promise<void> {
+    try {
+      const admins = await this.userRepository.find({
+        select: { id: true },
+        where: { role: In([...ADMIN_ROLES]), isActive: true },
+      });
+      await Promise.all(
+        admins.map((admin) =>
+          this.notificationsService.createModerationNotice({
+            recipientId: admin.id,
+            actorId: user.id,
+            type: NotificationType.ACCOUNT_APPEAL_SUBMITTED,
+            title: 'Có khiếu nại tài khoản bị khóa mới',
+            description:
+              `${user.fullName} đã gửi khiếu nại xin mở khóa tài khoản.`.slice(
+                0,
+                500,
+              ),
+            targetPath: '/admin/reports?tab=account-appeals',
+          }),
+        ),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Không gửi được thông báo khiếu nại mới cho quản trị viên: ${(error as Error).message}`,
+      );
+    }
   }
 
   private async getPendingOrThrow(appealId: string): Promise<AccountAppeal> {

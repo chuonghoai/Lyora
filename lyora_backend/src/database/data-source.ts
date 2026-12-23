@@ -35,6 +35,7 @@ import { SupportConversation } from '../modules/support/entities/support-convers
 import { SupportRequestHistory } from '../modules/support/entities/support-request-history.entity';
 import { SupportRequest } from '../modules/support/entities/support-request.entity';
 import { AccountAppeal } from '../modules/reports/entities/account-appeal.entity';
+import { ViolationWarning } from '../modules/reports/entities/violation-warning.entity';
 import { Report } from '../modules/reports/entities/report.entity';
 import { User } from '../modules/users/entities/user.entity';
 
@@ -85,6 +86,7 @@ export const AppDataSource = new DataSource({
     SupportRequestHistory,
     Report,
     AccountAppeal,
+    ViolationWarning,
   ],
   migrations: [path.join(__dirname, 'migrations/*{.ts,.js}')],
   synchronize: false,
