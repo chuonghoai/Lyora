@@ -1,3 +1,4 @@
+import type { AdminReportPendingCount } from '@/features/reports';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppImage, useClickOutside, type UserRole } from '@/core';
@@ -21,6 +22,7 @@ export interface AdminSidebarProps {
   userRole?: UserRole;
   pendingSupportCount?: number;
   unreadMessagesCount?: number;
+  moderationPending?: AdminReportPendingCount;
   isCollapsed: boolean;
   isMobileOpen: boolean;
   isLoggingOut: boolean;
@@ -33,12 +35,14 @@ const SidebarNavContent: React.FC<{
   collapsed: boolean;
   pendingSupportCount?: number;
   unreadMessagesCount?: number;
+  moderationPending?: AdminReportPendingCount;
   onNavigate?: () => void;
 }> = ({
   pathname,
   collapsed,
   pendingSupportCount = 0,
   unreadMessagesCount = 0,
+  moderationPending,
   onNavigate,
 }) => {
   return (
@@ -67,31 +71,47 @@ const SidebarNavContent: React.FC<{
               ].join(' ');
 
               if (item.implemented) {
+                const moderationTotal = moderationPending?.total ?? 0;
                 const badgeCount =
                   item.id === 'support' && pendingSupportCount > 0
                     ? pendingSupportCount
                     : item.id === 'messages' && unreadMessagesCount > 0
                       ? unreadMessagesCount
-                      : 0;
+                      : item.id === 'moderation' && moderationTotal > 0
+                        ? moderationTotal
+                        : 0;
+                const moderationBreakdown = moderationPending
+                  ? `${moderationPending.posts} bài viết, ${moderationPending.users} tài khoản bị báo cáo, ${moderationPending.appeals} khiếu nại đang chờ xử lý`
+                  : '';
                 const badgeLabel =
                   badgeCount > 99 ? '99+' : String(badgeCount);
                 const collapsedTitle =
                   badgeCount > 0
                     ? item.id === 'messages'
                       ? `${item.label} (${badgeCount} tin nhắn chưa đọc)`
-                      : `${item.label} (${badgeCount} chờ tiếp nhận)`
+                      : item.id === 'moderation'
+                        ? `${item.label} (${moderationBreakdown})`
+                        : `${item.label} (${badgeCount} chờ tiếp nhận)`
                     : item.label;
                 const badgeAriaLabel =
                   item.id === 'messages'
                     ? `${badgeCount} tin nhắn chưa đọc`
-                    : `${badgeCount} yêu cầu hỗ trợ đang chờ tiếp nhận`;
+                    : item.id === 'moderation'
+                      ? moderationBreakdown
+                      : `${badgeCount} yêu cầu hỗ trợ đang chờ tiếp nhận`;
 
                 return (
                   <li key={item.id}>
                     <Link
                       to={item.path}
                       onClick={onNavigate}
-                      title={collapsed ? collapsedTitle : undefined}
+                      title={
+                        collapsed
+                          ? collapsedTitle
+                          : item.id === 'moderation' && badgeCount > 0
+                            ? moderationBreakdown
+                            : undefined
+                      }
                       aria-current={isActive ? 'page' : undefined}
                       className={baseClasses}
                     >
@@ -310,6 +330,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   userRole,
   pendingSupportCount = 0,
   unreadMessagesCount = 0,
+  moderationPending,
   isCollapsed,
   isMobileOpen,
   isLoggingOut,
@@ -346,6 +367,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           collapsed={isCollapsed}
           pendingSupportCount={pendingSupportCount}
           unreadMessagesCount={unreadMessagesCount}
+          moderationPending={moderationPending}
         />
 
         <SidebarAccountFooter
@@ -401,6 +423,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               collapsed={false}
               pendingSupportCount={pendingSupportCount}
               unreadMessagesCount={unreadMessagesCount}
+              moderationPending={moderationPending}
               onNavigate={onCloseMobile}
             />
 

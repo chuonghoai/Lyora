@@ -40,6 +40,7 @@ export const CORE_CONSTANTS = {
     ACCOUNT_APPEALS: "/account-appeals",
     ADMIN_REPORTS: "/admin/reports",
     ADMIN_ACCOUNT_APPEALS: "/admin/account-appeals",
+    VIOLATION_WARNINGS: "/violation-warnings",
     GROUPS: "/groups",
     ADMIN_GROUPS: "/admin/groups",
     NOTIFICATIONS: "/notifications",

@@ -45,7 +45,9 @@ export type NotificationKind =
   | "REPORT_RESOLVED"
   | "REPORT_DISMISSED"
   | "ACCOUNT_WARNED"
-  | "ACCOUNT_APPEAL_APPROVED";
+  | "ACCOUNT_APPEAL_APPROVED"
+  | "REPORT_SUBMITTED"
+  | "ACCOUNT_APPEAL_SUBMITTED";
 
 export type NotificationReadStatusFilter = "ALL" | "UNREAD" | "READ";
 

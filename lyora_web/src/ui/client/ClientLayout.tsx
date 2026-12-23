@@ -19,6 +19,7 @@ import {
 } from "@/ui/shared/ViolationIndicators";
 import { useClientLayoutController } from "./client-layout.controller";
 import {
+  AlertTriangleIcon,
   AccessibilityIcon,
   BanIcon,
   BellIcon,
@@ -805,6 +806,45 @@ export const ClientLayout: React.FC = () => {
                             <span>Tin nhắn</span>
                           </span>
                           <ChevronRightIcon className="w-4 h-4 text-muted" />
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={controller.handleNavigateWarnings}
+                          className={`group w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors cursor-pointer min-h-[44px] ${
+                            controller.isWarningsRoute
+                              ? "bg-secondary/60 text-primary font-semibold"
+                              : "text-foreground hover:bg-background"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <span className="inline-flex h-8 w-8 items-center justify-center bg-transparent border-0 shrink-0">
+                              <AlertTriangleIcon
+                                className={`w-5 h-5 ${ICON_SCALE_ANIMATION} ${
+                                  controller.unreadWarningsCount > 0
+                                    ? "text-warning"
+                                    : controller.isWarningsRoute
+                                      ? "text-primary"
+                                      : "text-foreground group-hover:text-primary group-focus-visible:text-primary"
+                                }`}
+                              />
+                            </span>
+                            <span>Cảnh cáo vi phạm</span>
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            {controller.unreadWarningsCount > 0 && (
+                              <span
+                                aria-label={`${controller.unreadWarningsCount} cảnh cáo chưa đọc`}
+                                className="min-w-5 h-5 px-1.5 rounded-full bg-warning text-on-primary text-[11px] font-bold leading-none inline-flex items-center justify-center tabular-nums"
+                              >
+                                {controller.unreadWarningsCount > 99
+                                  ? "99+"
+                                  : controller.unreadWarningsCount}
+                              </span>
+                            )}
+                            <ChevronRightIcon className="w-4 h-4 text-muted" />
+                          </span>
                         </button>
 
                         <button

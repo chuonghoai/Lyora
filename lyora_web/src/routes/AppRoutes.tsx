@@ -26,6 +26,9 @@ const ClientSupportView = lazy(
 const FriendsView = lazy(
   () => import('@/ui/client/friends/FriendsView'),
 );
+const ViolationWarningsView = lazy(
+  () => import('@/ui/client/warnings/ViolationWarningsView'),
+);
 const BlockedUsersView = lazy(
   () => import('@/ui/client/blocked-users/BlockedUsersView'),
 );
@@ -244,6 +247,14 @@ export const router = createBrowserRouter([
                 element: (
                   <Suspense fallback={<PageLoader />}>
                     <BlockedUsersView />
+                  </Suspense>
+                ),
+              },
+              {
+                path: 'warnings',
+                element: (
+                  <Suspense fallback={<PageLoader />}>
+                    <ViolationWarningsView />
                   </Suspense>
                 ),
               },

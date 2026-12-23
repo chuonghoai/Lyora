@@ -20,6 +20,16 @@ export interface PostViolationFlagResponse {
   flaggedAt: string | null;
 }
 
+/** Cảnh cáo gần nhất của bài viết, chỉ trả về cho chính tác giả. */
+export interface PostOwnerWarningResponse {
+  id: string;
+  action: string;
+  reasons: string[];
+  note: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
 export interface PostAuthorResponse {
   id: string;
   fullName: string;
@@ -116,6 +126,7 @@ export interface PostResponse {
   moderationReason?: string | null;
   moderatedAt?: string | null;
   violationFlag?: PostViolationFlagResponse | null;
+  ownerWarning?: PostOwnerWarningResponse | null;
   appeal?: PostAppealSummaryResponse | null;
   appeals?: PostAppealSummaryResponse[];
   reactionCount: number;

@@ -39,6 +39,12 @@ export class AdminReportsController {
     return this.reportsService.getStatistics();
   }
 
+  @Get('pending-count')
+  @ResponseMessage('Lấy số việc chờ xử lý thành công')
+  async getPendingCount() {
+    return this.reportsService.getPendingCount();
+  }
+
   @Get()
   @ResponseMessage('Lấy danh sách báo cáo vi phạm thành công')
   async getCases(@Query() query: AdminReportsQueryDto) {

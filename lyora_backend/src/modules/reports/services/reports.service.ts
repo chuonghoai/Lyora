@@ -4,15 +4,17 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { PaginationMetaDto } from '../../../common/dto/api-response.dto';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
-import { isAdminRole } from '../../../common/enums/role.enum';
+import { ADMIN_ROLES, isAdminRole } from '../../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { NotificationType } from '../../notifications/entities/notification.entity';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { Post } from '../../posts/entities/post.entity';
 import { PostModerationStatus } from '../../posts/enums/post.enums';
 import { PostsService } from '../../posts/posts.service';
@@ -32,12 +34,14 @@ import {
   ReportAction,
   ReportReason,
   ReportStatus,
+  REPORT_REASON_LABELS,
   ReportTargetType,
 } from '../enums/report.enums';
 import type {
   AdminReportCaseDetailResponse,
   AdminReportCaseResponse,
   AdminReportItemResponse,
+  AdminReportPendingCountResponse,
   AdminReportStatisticsResponse,
   MyReportResponse,
   PaginatedAdminReportCases,
@@ -45,6 +49,15 @@ import type {
   ReportTargetUserInfo,
   ReportUserSummary,
 } from '../interfaces/report.interface';
+import {
+  toWarningExcerpt,
+  ViolationWarningsService,
+} from './violation-warnings.service';
+
+/** Sự kiện realtime gửi Quản trị viên khi số việc chờ xử lý thay đổi. */
+export const MODERATION_PENDING_EVENT = 'moderation.pending.updated';
+/** Sự kiện realtime gửi người vi phạm khi nhận cảnh cáo mới. */
+export const VIOLATION_WARNING_EVENT = 'violation.warning.created';
 
 const MIN_ACTION_NOTE_LENGTH = 10;
 
@@ -111,6 +124,9 @@ export class ReportsService {
     private readonly adminPostsService: AdminPostsService,
     private readonly usersService: UsersService,
     private readonly notificationsService: NotificationsService,
+    private readonly violationWarningsService: ViolationWarningsService,
+    @Optional()
+    private readonly realtimeGateway?: RealtimeGateway,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -127,7 +143,8 @@ export class ReportsService {
       );
     }
 
-    const targetOwnerId = await this.resolveTargetOwner(currentUser, dto);
+    const { ownerId: targetOwnerId, label: targetLabel } =
+      await this.resolveTargetOwner(currentUser, dto);
 
     const existing = await this.reportRepository.findOne({
       where: {
@@ -176,6 +193,9 @@ export class ReportsService {
       throw error;
     }
 
+    await this.notifyAdminsAboutNewReport(currentUser, dto, targetLabel);
+    void this.broadcastPendingCount();
+
     return this.toMyReport(saved);
   }
 
@@ -200,7 +220,7 @@ export class ReportsService {
   private async resolveTargetOwner(
     currentUser: AuthenticatedUser,
     dto: CreateReportDto,
-  ): Promise<string> {
+  ): Promise<{ ownerId: string; label: string }> {
     if (dto.targetType === ReportTargetType.POST) {
       // findOne kiểm tra luôn quyền xem (riêng tư, bạn bè, chặn, nhóm kín...).
       const post = await this.postsService.findOne(currentUser, dto.targetId);
@@ -212,7 +232,10 @@ export class ReportsService {
       if (post.moderationStatus === PostModerationStatus.HIDDEN) {
         throw new BadRequestException('Bài viết này đã bị ẩn do vi phạm');
       }
-      return post.author.id;
+      return {
+        ownerId: post.author.id,
+        label: `bài viết ${summarizeExcerpt(post.content)} của ${post.author.fullName}`,
+      };
     }
 
     if (dto.targetId === currentUser.id) {
@@ -236,7 +259,85 @@ export class ReportsService {
         'Tài khoản này đã bị khóa, bạn không cần báo cáo thêm',
       );
     }
-    return target.id;
+    return { ownerId: target.id, label: `tài khoản ${target.fullName}` };
+  }
+
+  private async notifyAdminsAboutNewReport(
+    currentUser: AuthenticatedUser,
+    dto: CreateReportDto,
+    targetLabel: string,
+  ): Promise<void> {
+    try {
+      const [reporter, admins] = await Promise.all([
+        this.userRepository.findOne({
+          select: { id: true, fullName: true },
+          where: { id: currentUser.id },
+        }),
+        this.userRepository.find({
+          select: { id: true },
+          where: { role: In([...ADMIN_ROLES]), isActive: true },
+        }),
+      ]);
+      const reporterName =
+        reporter?.fullName?.trim() || currentUser.email || 'Người dùng Lyora';
+      const tab = dto.targetType === ReportTargetType.POST ? 'posts' : 'users';
+      const title =
+        dto.targetType === ReportTargetType.POST
+          ? 'Có báo cáo bài viết vi phạm mới'
+          : 'Có báo cáo tài khoản vi phạm mới';
+      const description = `${reporterName} đã báo cáo ${targetLabel}. Lý do: ${REPORT_REASON_LABELS[dto.reason]}.`;
+      await Promise.all(
+        admins.map((admin) =>
+          this.notificationsService.createModerationNotice({
+            recipientId: admin.id,
+            actorId: currentUser.id,
+            type: NotificationType.REPORT_SUBMITTED,
+            title,
+            description: description.slice(0, 500),
+            targetPath: `/admin/reports?tab=${tab}`,
+          }),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi thông báo báo cáo mới cho quản trị viên: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  /** Số việc chờ xử lý trên trang "Báo cáo & Kiểm duyệt" (dùng cho badge ở sidebar). */
+  async getPendingCount(): Promise<AdminReportPendingCountResponse> {
+    const [rows, appeals] = await Promise.all([
+      this.reportRepository
+        .createQueryBuilder('report')
+        .select('report.targetType', 'targetType')
+        .addSelect('COUNT(DISTINCT report.targetId)', 'cases')
+        .where('report.status = :status', { status: ReportStatus.PENDING })
+        .groupBy('report.targetType')
+        .getRawMany<{ targetType: ReportTargetType; cases: string }>(),
+      this.accountAppealRepository.count({
+        where: { status: AccountAppealStatus.PENDING },
+      }),
+    ]);
+    const byType = new Map(
+      rows.map((row) => [row.targetType, Number(row.cases) || 0]),
+    );
+    const posts = byType.get(ReportTargetType.POST) ?? 0;
+    const users = byType.get(ReportTargetType.USER) ?? 0;
+    return { posts, users, appeals, total: posts + users + appeals };
+  }
+
+  /** Đẩy số việc chờ xử lý mới nhất tới mọi Quản trị viên đang online. */
+  async broadcastPendingCount(): Promise<void> {
+    if (!this.realtimeGateway) return;
+    try {
+      const counts = await this.getPendingCount();
+      this.realtimeGateway.emitToAdmins(MODERATION_PENDING_EVENT, counts);
+    } catch (err) {
+      this.logger.warn(
+        `Không thể cập nhật số báo cáo chờ xử lý realtime: ${(err as Error).message}`,
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -408,8 +509,6 @@ export class ReportsService {
       await this.adminPostsService.removePost(adminUser, dto.targetId, {
         reason: note!,
       });
-    } else if (action === ReportAction.WARN) {
-      await this.sendWarning(adminUser, dto, ownerId, note!);
     }
 
     let ownerLocked = false;
@@ -421,6 +520,28 @@ export class ReportsService {
         await this.usersService.lockUser(adminUser, ownerId, { reason: note! });
       }
       ownerLocked = true;
+    }
+
+    // Lưu cảnh cáo cho người vi phạm (họ xem lại ở màn hình "Cảnh cáo vi phạm").
+    if (!isDismiss) {
+      const warning = await this.recordWarning(
+        adminUser,
+        dto,
+        pending,
+        action,
+        ownerLocked,
+        note!,
+      );
+      if (action === ReportAction.WARN) {
+        await this.sendWarning(adminUser, dto, ownerId, note!, warning?.id);
+      }
+      if (warning) {
+        this.realtimeGateway?.emitToUser(ownerId, VIOLATION_WARNING_EVENT, {
+          id: warning.id,
+          action,
+          postId: warning.postId ?? null,
+        });
+      }
     }
 
     // 2) Đóng toàn bộ báo cáo đang chờ của đối tượng này.
@@ -446,10 +567,49 @@ export class ReportsService {
       ownerLocked,
     );
 
+    void this.broadcastPendingCount();
+
     return this.getCaseDetail({
       targetType: dto.targetType,
       targetId: dto.targetId,
     });
+  }
+
+  private async recordWarning(
+    adminUser: AuthenticatedUser,
+    dto: ResolveReportCaseDto,
+    pending: Report[],
+    action: ReportAction,
+    accountLocked: boolean,
+    note: string,
+  ) {
+    try {
+      let postExcerpt: string | null = null;
+      if (dto.targetType === ReportTargetType.POST) {
+        const post = await this.postRepository.findOne({
+          select: { id: true, content: true },
+          where: { id: dto.targetId },
+          withDeleted: true,
+        });
+        postExcerpt = toWarningExcerpt(post?.content);
+      }
+      return await this.violationWarningsService.create({
+        userId: pending[0].targetOwnerId,
+        targetType: dto.targetType,
+        postId: dto.targetType === ReportTargetType.POST ? dto.targetId : null,
+        postExcerpt,
+        action,
+        accountLocked,
+        reasons: pending.map((report) => report.reason),
+        note,
+        issuedById: adminUser.id,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Không thể lưu cảnh cáo vi phạm: ${(err as Error).message}`,
+      );
+      return null;
+    }
   }
 
   /** Số vụ vi phạm đã bị xử lý của từng chủ sở hữu (dùng chung cho khiếu nại tài khoản). */
@@ -483,16 +643,16 @@ export class ReportsService {
     dto: ResolveReportCaseDto,
     ownerId: string,
     note: string,
+    warningId?: string,
   ): Promise<void> {
     let subject = 'Tài khoản của bạn';
-    let targetPath = '/me';
+    const targetPath = warningId ? `/warnings?id=${warningId}` : '/warnings';
     if (dto.targetType === ReportTargetType.POST) {
       const post = await this.postRepository.findOne({
         where: { id: dto.targetId },
         withDeleted: true,
       });
       subject = `Bài viết ${summarizeExcerpt(post?.content)} của bạn`;
-      targetPath = `/post/${dto.targetId}`;
     }
     await this.notificationsService.createModerationNotice({
       recipientId: ownerId,

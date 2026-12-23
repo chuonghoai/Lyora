@@ -209,3 +209,52 @@ export interface PaginatedAdminAccountAppeals {
   items: AdminAccountAppeal[];
   meta: PaginationMeta;
 }
+
+export interface AdminReportPendingCount {
+  /** Số bài viết đang chờ xử lý (mỗi bài tính một lần). */
+  posts: number;
+  users: number;
+  appeals: number;
+  total: number;
+}
+
+export interface ViolationWarningPostInfo {
+  id: string;
+  excerpt: string | null;
+  moderationStatus: PostModerationStatus | null;
+  isAvailable: boolean;
+}
+
+export interface ViolationWarning {
+  id: string;
+  targetType: ReportTargetType;
+  action: Exclude<ReportAction, 'NONE'>;
+  accountLocked: boolean;
+  reasons: ReportReason[];
+  note: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+  post: ViolationWarningPostInfo | null;
+}
+
+export type ViolationWarningStatusFilter = 'ALL' | 'UNREAD';
+
+export interface ViolationWarningsQueryParams {
+  page?: number;
+  limit?: number;
+  status?: ViolationWarningStatusFilter;
+}
+
+export interface PaginatedViolationWarnings {
+  items: ViolationWarning[];
+  meta: PaginationMeta;
+}
+
+/** Nhãn hiển thị cho người vi phạm (góc nhìn của tác giả). */
+export const VIOLATION_WARNING_ACTION_LABELS: Record<ViolationWarning['action'], string> = {
+  WARN: 'Cảnh cáo',
+  HIDE_POST: 'Bài viết bị ẩn',
+  REMOVE_POST: 'Bài viết bị gỡ',
+  LOCK_USER: 'Tài khoản bị khóa',
+};

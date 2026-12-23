@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ReportModal, type ReportModalTarget } from '@/ui/shared/ReportModal';
+import { OwnerWarningBadge } from '@/ui/shared/OwnerWarningBadge';
 import { createPortal } from 'react-dom';
 import {
   AppImage,
@@ -1146,6 +1147,9 @@ export const PostCard: React.FC<PostCardProps> = ({
                     }
                   />
                 )}
+                {isOwnPost && post.ownerWarning && (
+                  <OwnerWarningBadge warning={post.ownerWarning} />
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 text-xs text-muted mt-0.5 flex-wrap">
@@ -1259,6 +1263,9 @@ export const PostCard: React.FC<PostCardProps> = ({
                       })
                     }
                   />
+                )}
+                {isOwnPost && post.ownerWarning && (
+                  <OwnerWarningBadge warning={post.ownerWarning} />
                 )}
               </div>
 

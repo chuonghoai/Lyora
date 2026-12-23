@@ -30,6 +30,15 @@ export interface PostMediaItem {
   size?: number;
 }
 
+export interface PostOwnerWarning {
+  id: string;
+  action: 'WARN' | 'HIDE_POST' | 'REMOVE_POST' | 'LOCK_USER' | string;
+  reasons: string[];
+  note: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
 export interface PostViolationFlag {
   reason: string;
   flaggedAt: string | null;
@@ -116,6 +125,8 @@ export interface Post {
   moderationReason?: string | null;
   moderatedAt?: string | null;
   violationFlag?: PostViolationFlag | null;
+  /** Cảnh cáo gần nhất của bài viết, backend chỉ trả về cho chính tác giả. */
+  ownerWarning?: PostOwnerWarning | null;
   appeal?: PostAppealSummary | null;
   appeals?: PostAppealSummary[];
   reactionCount: number;

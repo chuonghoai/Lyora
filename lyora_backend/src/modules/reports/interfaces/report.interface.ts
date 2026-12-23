@@ -124,3 +124,39 @@ export interface PaginatedAdminAccountAppeals {
   items: AdminAccountAppealResponse[];
   meta: PaginationMetaDto;
 }
+
+export interface AdminReportPendingCountResponse {
+  /** Số bài viết đang chờ xử lý (mỗi bài tính một lần dù nhiều người báo cáo). */
+  posts: number;
+  /** Số tài khoản đang chờ xử lý. */
+  users: number;
+  /** Số khiếu nại tài khoản đang chờ. */
+  appeals: number;
+  total: number;
+}
+
+export interface ViolationWarningPostInfo {
+  id: string;
+  excerpt: string | null;
+  /** null khi bài đã bị gỡ / xóa. */
+  moderationStatus: PostModerationStatus | null;
+  isAvailable: boolean;
+}
+
+export interface ViolationWarningResponse {
+  id: string;
+  targetType: ReportTargetType;
+  action: ReportAction;
+  accountLocked: boolean;
+  reasons: ReportReason[];
+  note: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+  post: ViolationWarningPostInfo | null;
+}
+
+export interface PaginatedViolationWarnings {
+  items: ViolationWarningResponse[];
+  meta: PaginationMetaDto;
+}

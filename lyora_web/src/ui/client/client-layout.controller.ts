@@ -35,6 +35,10 @@ import { groupKeys } from "@/features/groups/hooks/group.keys";
 import { postKeys, type PostsFeedFilter } from "@/features/posts";
 import { supportKeys } from "@/features/support";
 import {
+  reportKeys,
+  useViolationWarningUnreadCountQuery,
+} from "@/features/reports";
+import {
   getClientHashtagPath,
   getClientProfilePath,
   isClientProfilePathname,
@@ -238,6 +242,9 @@ export function useClientLayoutController() {
   const acceptFriendRequestMutation = useAcceptFriendRequestMutation();
   const notificationsQuery = useNotificationsQuery({
     enabled: isAuthenticated,
+  });
+  const warningUnreadCountQuery = useViolationWarningUnreadCountQuery({
+    enabled: isAuthenticated && user?.role === "CLIENT",
   });
   const markNotificationReadMutation = useMarkNotificationReadMutation();
   const markAllNotificationsReadMutation =
@@ -471,6 +478,14 @@ export function useClientLayoutController() {
         refreshFriendLists();
       },
     );
+    const unsubscribeWarning = webSocketService.subscribe(
+      "violation.warning.created",
+      () => {
+        void queryClient.invalidateQueries({ queryKey: reportKeys.warnings() });
+        void queryClient.invalidateQueries({ queryKey: postKeys.lists() });
+        void queryClient.invalidateQueries({ queryKey: postKeys.details() });
+      },
+    );
     const unsubscribeBlockUpdated = webSocketService.subscribe(
       "user.block.updated",
       () => {
@@ -482,6 +497,7 @@ export function useClientLayoutController() {
       unsubscribeNotificationUpdated();
       unsubscribeFriendship();
       unsubscribeBlockUpdated();
+      unsubscribeWarning();
       webSocketService.disconnect();
     };
   }, [isAuthenticated, queryClient]);
@@ -722,6 +738,16 @@ export function useClientLayoutController() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const handleNavigateWarnings = () => {
+    setIsAccountMenuOpen(false);
+    setAccountMenuPanel("main");
+    setIsNotificationOpen(false);
+    if (location.pathname !== ROUTES.CLIENT.WARNINGS) {
+      navigate(ROUTES.CLIENT.WARNINGS);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleNavigateGroups = () => {
     setIsAccountMenuOpen(false);
     setAccountMenuPanel("main");
@@ -843,6 +869,14 @@ export function useClientLayoutController() {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
+    if (
+      rawPath === ROUTES.CLIENT.WARNINGS ||
+      rawPath?.startsWith(`${ROUTES.CLIENT.WARNINGS}?`)
+    ) {
+      navigate(rawPath);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     if (rawPath?.startsWith("/post/")) {
       navigate(rawPath);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -944,6 +978,8 @@ export function useClientLayoutController() {
     isSupportRoute,
     isFriendsRoute,
     isBlockedUsersRoute,
+    isWarningsRoute: location.pathname === ROUTES.CLIENT.WARNINGS,
+    unreadWarningsCount: warningUnreadCountQuery.data ?? 0,
     isGroupsRoute,
     isGroupDetailRoute,
     isVideosRoute,
@@ -991,6 +1027,7 @@ export function useClientLayoutController() {
     handleNavigateSupport,
     handleNavigateFriends,
     handleNavigateBlockedUsers,
+    handleNavigateWarnings,
     handleNavigateGroups,
     handleNavigateVideos,
     handleOpenProfile,

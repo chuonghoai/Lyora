@@ -129,6 +129,10 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
     'canh cao tai khoan vi pham tieu chuan cong dong account warned warning',
   [NotificationType.ACCOUNT_APPEAL_APPROVED]:
     'khieu nai tai khoan duoc chap nhan mo khoa account appeal approved unlocked',
+  [NotificationType.REPORT_SUBMITTED]:
+    'bao cao vi pham moi nguoi dung gui kiem duyet report submitted new',
+  [NotificationType.ACCOUNT_APPEAL_SUBMITTED]:
+    'khieu nai tai khoan bi khoa moi xin mo khoa account appeal submitted',
 };
 
 function normalizeSearchText(input: string): string {
@@ -160,7 +164,9 @@ export interface CreateModerationNoticeParams {
     | NotificationType.REPORT_RESOLVED
     | NotificationType.REPORT_DISMISSED
     | NotificationType.ACCOUNT_WARNED
-    | NotificationType.ACCOUNT_APPEAL_APPROVED;
+    | NotificationType.ACCOUNT_APPEAL_APPROVED
+    | NotificationType.REPORT_SUBMITTED
+    | NotificationType.ACCOUNT_APPEAL_SUBMITTED;
   title: string;
   description: string;
   targetPath?: string | null;

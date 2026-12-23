@@ -23,6 +23,11 @@ import {
 import { notificationsKeys } from '@/features/notifications/hooks/notifications.keys';
 import { postKeys } from '@/features/posts';
 import {
+  normalizePendingCount,
+  reportKeys,
+  useAdminReportPendingCountQuery,
+} from '@/features/reports';
+import {
   supportKeys,
   useAdminSupportPendingCountQuery,
 } from '@/features/support';
@@ -100,6 +105,9 @@ export function useAdminLayoutController() {
   const logoutMutation = useLogoutMutation();
   const notificationsQuery = useNotificationsQuery();
   const supportPendingCountQuery = useAdminSupportPendingCountQuery({
+    enabled: isAuthenticated,
+  });
+  const moderationPendingQuery = useAdminReportPendingCountQuery({
     enabled: isAuthenticated,
   });
   const { unreadSummary: unreadMessageSummary } =
@@ -212,6 +220,14 @@ export function useAdminLayoutController() {
         const realtimeNotification = getRealtimeNotification(event);
         if (realtimeNotification) {
           upsertNotification(queryClient, realtimeNotification);
+          if (
+            realtimeNotification.type === 'REPORT_SUBMITTED' ||
+            realtimeNotification.type === 'ACCOUNT_APPEAL_SUBMITTED'
+          ) {
+            toast.info(realtimeNotification.description, {
+              title: realtimeNotification.title,
+            });
+          }
         }
         void queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
         void queryClient.invalidateQueries({ queryKey: postKeys.adminAppeals() });
@@ -221,6 +237,24 @@ export function useAdminLayoutController() {
         void queryClient.invalidateQueries({ queryKey: postKeys.adminStats() });
         void queryClient.invalidateQueries({ queryKey: postKeys.adminLists() });
         void queryClient.invalidateQueries({ queryKey: supportKeys.all });
+      },
+    );
+    const unsubscribeModeration = webSocketService.subscribe(
+      'moderation.pending.updated',
+      (event) => {
+        const payload =
+          event && typeof event === 'object' && 'payload' in event
+            ? event.payload
+            : null;
+        queryClient.setQueryData(
+          reportKeys.adminPendingCount(),
+          normalizePendingCount(payload),
+        );
+        // Làm mới danh sách & thống kê trên trang "Báo cáo & Kiểm duyệt" nếu đang mở.
+        void queryClient.invalidateQueries({
+          queryKey: reportKeys.admin(),
+          predicate: (query) => query.queryKey[2] !== 'pending-count',
+        });
       },
     );
     const unsubscribeUpdated = webSocketService.subscribe(
@@ -236,6 +270,7 @@ export function useAdminLayoutController() {
 
     return () => {
       unsubscribeCreated();
+      unsubscribeModeration();
       unsubscribeUpdated();
       webSocketService.disconnect();
     };
@@ -382,6 +417,7 @@ export function useAdminLayoutController() {
     notifications,
     unreadNotificationsCount,
     pendingSupportCount,
+    moderationPending: moderationPendingQuery.data,
     isNotificationsOpen,
     isLoadingNotifications: notificationsQuery.isLoading,
     isNotificationsError: notificationsQuery.isError,

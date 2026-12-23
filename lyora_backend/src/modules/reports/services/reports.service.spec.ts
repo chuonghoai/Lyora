@@ -88,6 +88,15 @@ function setup() {
   const notificationsService = {
     createModerationNotice: jest.fn().mockResolvedValue(undefined),
   };
+  const violationWarningsService = {
+    create: jest.fn((v: Record<string, unknown>) =>
+      Promise.resolve({ id: 'warning-1', ...v }),
+    ),
+  };
+  const realtimeGateway = {
+    emitToAdmins: jest.fn(),
+    emitToUser: jest.fn(),
+  };
 
   const reportsService = new ReportsService(
     reportRepo as never,
@@ -98,6 +107,8 @@ function setup() {
     adminPostsService as never,
     usersService as never,
     notificationsService as never,
+    violationWarningsService as never,
+    realtimeGateway as never,
   );
   const appealsService = new AccountAppealsService(
     appealRepo as never,
@@ -116,6 +127,8 @@ function setup() {
     adminPostsService,
     usersService,
     notificationsService,
+    violationWarningsService,
+    realtimeGateway,
     reportsService,
     appealsService,
   };
@@ -227,6 +240,7 @@ describe('ReportsService', () => {
         targetType: ReportTargetType.POST,
         targetId: POST_ID,
         targetOwnerId: AUTHOR_ID,
+        reason: ReportReason.SCAM,
         status: ReportStatus.PENDING,
       },
       {
@@ -235,6 +249,7 @@ describe('ReportsService', () => {
         targetType: ReportTargetType.POST,
         targetId: POST_ID,
         targetOwnerId: AUTHOR_ID,
+        reason: ReportReason.SCAM,
         status: ReportStatus.PENDING,
       },
     ];
@@ -283,6 +298,107 @@ describe('ReportsService', () => {
       }),
     );
     expect(spyDetail).toHaveBeenCalled();
+    expect(ctx.violationWarningsService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: AUTHOR_ID,
+        postId: POST_ID,
+        action: ReportAction.HIDE_POST,
+        accountLocked: true,
+        reasons: [ReportReason.SCAM, ReportReason.SCAM],
+      }),
+    );
+    expect(ctx.realtimeGateway.emitToUser).toHaveBeenCalledWith(
+      AUTHOR_ID,
+      'violation.warning.created',
+      expect.objectContaining({ id: 'warning-1', postId: POST_ID }),
+    );
+  });
+
+  it('cảnh cáo tác giả: lưu cảnh cáo và thông báo dẫn tới màn hình cảnh cáo', async () => {
+    const ctx = setup();
+    ctx.reportRepo.find.mockResolvedValueOnce([
+      {
+        id: 'r1',
+        reporterId: 'reporter-a',
+        targetType: ReportTargetType.POST,
+        targetId: POST_ID,
+        targetOwnerId: AUTHOR_ID,
+        reason: ReportReason.SPAM,
+        status: ReportStatus.PENDING,
+      },
+    ]);
+    ctx.postRepo.findOne.mockResolvedValue({
+      id: POST_ID,
+      content: 'Mua ngay',
+    });
+    jest
+      .spyOn(ctx.reportsService, 'getCaseDetail')
+      .mockResolvedValue({} as never);
+
+    await ctx.reportsService.resolveCase(admin, {
+      targetType: ReportTargetType.POST,
+      targetId: POST_ID,
+      action: ReportAction.WARN,
+      note: 'Đăng quảng cáo nhiều lần',
+    });
+
+    expect(ctx.adminPostsService.hidePost).not.toHaveBeenCalled();
+    expect(ctx.violationWarningsService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: ReportAction.WARN,
+        postExcerpt: 'Mua ngay',
+        accountLocked: false,
+      }),
+    );
+    expect(
+      ctx.notificationsService.createModerationNotice,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: AUTHOR_ID,
+        type: NotificationType.ACCOUNT_WARNED,
+        targetPath: '/warnings?id=warning-1',
+      }),
+    );
+  });
+
+  it('báo cáo mới: thông báo cho từng quản trị viên và cập nhật số việc chờ realtime', async () => {
+    const ctx = setup();
+    ctx.postsService.findOne.mockResolvedValue({
+      id: POST_ID,
+      content: 'Bài viết bị báo cáo',
+      author: { id: AUTHOR_ID, fullName: 'Tác Giả' },
+      moderationStatus: PostModerationStatus.ACTIVE,
+    });
+    ctx.reportRepo.findOne.mockResolvedValue(null);
+    ctx.userRepo.findOne.mockResolvedValue({
+      id: reporter.id,
+      fullName: 'Người Báo',
+    });
+    ctx.userRepo.find.mockResolvedValue([{ id: 'admin-1' }, { id: 'admin-2' }]);
+
+    await ctx.reportsService.createReport(reporter, {
+      targetType: ReportTargetType.POST,
+      targetId: POST_ID,
+      reason: ReportReason.SPAM,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(
+      ctx.notificationsService.createModerationNotice,
+    ).toHaveBeenCalledTimes(2);
+    expect(
+      ctx.notificationsService.createModerationNotice,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: 'admin-1',
+        type: NotificationType.REPORT_SUBMITTED,
+        targetPath: '/admin/reports?tab=posts',
+      }),
+    );
+    expect(ctx.realtimeGateway.emitToAdmins).toHaveBeenCalledWith(
+      'moderation.pending.updated',
+      { posts: 0, users: 0, appeals: 0, total: 0 },
+    );
   });
 
   it('bỏ qua báo cáo không cần ghi chú và không động vào bài viết', async () => {

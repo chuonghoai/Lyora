@@ -198,6 +198,14 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Khiếu nại tài khoản được chấp nhận",
     searchKeywords: "khieu nai tai khoan duoc chap nhan mo khoa account appeal approved",
   },
+  REPORT_SUBMITTED: {
+    labelVi: "Báo cáo vi phạm mới",
+    searchKeywords: "bao cao vi pham moi nguoi dung gui kiem duyet report submitted",
+  },
+  ACCOUNT_APPEAL_SUBMITTED: {
+    labelVi: "Khiếu nại tài khoản mới",
+    searchKeywords: "khieu nai tai khoan bi khoa moi xin mo khoa account appeal submitted",
+  },
 };
 
 const USER_RELATED_TYPES = new Set<NotificationKind>([
@@ -400,6 +408,17 @@ export function resolveAdminNotificationRoute(
         targetPath: rawPath,
         isSystemFixed: false,
         destinationLabel: "Hỗ trợ người dùng",
+      };
+    }
+
+    if (pathname === "/admin/reports") {
+      return {
+        targetPath: rawPath,
+        isSystemFixed: false,
+        destinationLabel:
+          parsedUrl.searchParams.get("tab") === "account-appeals"
+            ? "Khiếu nại tài khoản"
+            : "Báo cáo & Kiểm duyệt",
       };
     }
 
