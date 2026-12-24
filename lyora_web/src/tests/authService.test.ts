@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import { AuthService } from '@/features/auth/services/auth.service';
 import type { IAuthRepository } from '@/features/auth/repositories/auth.repository';
 import {
@@ -319,5 +320,79 @@ describe('AuthService (Data Layer)', () => {
 
     const revoked = await authService.revokeOtherSessions();
     expect(revoked).toEqual({ revokedCount: 2 });
+  });
+
+  it('should optimistically clear session and QueryClient immediately while sending logout API in background with snapshotted token', () => {
+    TokenStorage.saveAuthSession('snap_access_token', 'snap_refresh_token', {
+      id: 'u-opt',
+      email: 'opt@lyora.com',
+      fullName: 'Optimistic User',
+      role: 'CLIENT',
+    });
+
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['posts', 'list'], [{ id: 'p-1' }]);
+    const cancelSpy = vi.spyOn(queryClient, 'cancelQueries');
+    const clearSpy = vi.spyOn(queryClient, 'clear');
+
+    // API logout treo vô hạn nhưng logoutOptimistic() vẫn phải hoàn tất ngay lập tức
+    vi.mocked(mockRepository.logout).mockReturnValueOnce(new Promise(() => {}));
+    const disconnectSpy = vi.spyOn(webSocketService, 'disconnect').mockImplementation(() => {});
+
+    authService.logoutOptimistic({ queryClient });
+
+    expect(mockRepository.logout).toHaveBeenCalledTimes(1);
+    expect(mockRepository.logout).toHaveBeenCalledWith('snap_access_token');
+    expect(authService.hasActiveSession()).toBe(false);
+    expect(TokenStorage.getAccessToken()).toBeNull();
+    expect(TokenStorage.getRefreshToken()).toBeNull();
+    expect(TokenStorage.getUser()).toBeNull();
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    expect(disconnectSpy).toHaveBeenCalled();
+  });
+
+  it('should ignore stale in-flight refreshSession() response resolving after logoutOptimistic()', async () => {
+    TokenStorage.saveAuthSession('old_access', 'old_refresh', {
+      id: 'u-1',
+      email: 'test@lyora.com',
+      fullName: 'Test User',
+      role: 'CLIENT',
+    });
+
+    let resolveRefresh!: (value: unknown) => void;
+    vi.mocked(mockRepository.refreshToken).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve;
+        }) as never,
+    );
+
+    const refreshPromise = authService.refreshSession(true);
+
+    // Đăng xuất lạc quan trong khi refresh cũ chưa hoàn tất
+    authService.logoutOptimistic();
+    expect(authService.hasActiveSession()).toBe(false);
+
+    // Khi refresh cũ trả về sau lúc đăng xuất, tuyệt đối không ghi đè lại TokenStorage
+    resolveRefresh({
+      success: true,
+      data: {
+        accessToken: 'stale_new_access',
+        refreshToken: 'stale_new_refresh',
+        user: {
+          id: 'u-1',
+          email: 'test@lyora.com',
+          fullName: 'Test User',
+          role: 'CLIENT',
+        },
+      },
+    });
+
+    await expect(refreshPromise).resolves.toBeNull();
+    expect(TokenStorage.getAccessToken()).toBeNull();
+    expect(TokenStorage.getRefreshToken()).toBeNull();
+    expect(authService.hasActiveSession()).toBe(false);
   });
 });

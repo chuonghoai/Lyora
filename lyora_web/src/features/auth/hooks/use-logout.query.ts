@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQueryClient, type UseMutationOptions } from '@tanstack/react-query';
 import { authService } from '../services/auth.service';
 
@@ -9,15 +10,14 @@ export type UseLogoutMutationOptions = Omit<
 export function useLogoutMutation(options?: UseLogoutMutationOptions) {
   const queryClient = useQueryClient();
 
-  return useMutation({
+  const logoutOptimistic = useCallback(() => {
+    authService.logoutOptimistic({ queryClient });
+  }, [queryClient]);
+
+  const mutation = useMutation({
     ...options,
     mutationFn: async () => {
-      try {
-        await authService.logout();
-      } finally {
-        await queryClient.cancelQueries();
-        queryClient.clear();
-      }
+      logoutOptimistic();
     },
     onSettled: (...args) => {
       queryClient.clear();
@@ -27,4 +27,9 @@ export function useLogoutMutation(options?: UseLogoutMutationOptions) {
       options?.onSuccess?.(...args);
     },
   });
+
+  return {
+    ...mutation,
+    logoutOptimistic,
+  };
 }

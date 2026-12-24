@@ -1,15 +1,22 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import {
   CORE_CONSTANTS,
+  createApiClient,
   isApiError,
   isPublicEndpoint,
   resolveApiBaseUrl,
+  toast,
   type ApiError,
   type ApiResponse,
 } from '@core';
 import { TokenStorage } from '@/core/storage';
 
 describe('ApiClient & Response Types', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    TokenStorage.clearAuth();
+  });
   it('should resolve base URL directly without appending /api prefix', () => {
     expect(resolveApiBaseUrl(undefined)).toBe('');
     expect(resolveApiBaseUrl('')).toBe('');
@@ -67,5 +74,77 @@ describe('ApiClient & Response Types', () => {
     const authHeader = `Bearer ${token}`;
     expect(authHeader).toBe('Bearer sample_auth_jwt_token_xyz');
     TokenStorage.clearAuth();
+  });
+
+  it('should preserve explicit Authorization header on /auth/logout even after TokenStorage is cleared', async () => {
+    const capturedAuthHeaders: Array<string | undefined> = [];
+    const client = createApiClient('http://localhost:3000');
+
+    TokenStorage.clearAuth();
+
+    client.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      const authHeader =
+        (typeof config.headers?.get === 'function'
+          ? (config.headers.get('Authorization') as string | undefined)
+          : undefined) ??
+        (config.headers?.Authorization as string | undefined);
+      capturedAuthHeaders.push(authHeader);
+      return {
+        data: { success: true, data: { loggedOut: true } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    };
+
+    const res = await client.post(
+      CORE_CONSTANTS.API_ENDPOINTS.AUTH_LOGOUT,
+      undefined,
+      { headers: { Authorization: 'Bearer snapshotted_token_123' } },
+    );
+
+    expect(capturedAuthHeaders).toEqual(['Bearer snapshotted_token_123']);
+    expect(res).toEqual({ success: true, data: { loggedOut: true } });
+  });
+
+  it('should not trigger /auth/refresh or clear newer session when background /auth/logout returns 401', async () => {
+    const client = createApiClient('http://localhost:3000');
+    const refreshPostSpy = vi.spyOn(axios, 'post');
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
+
+    TokenStorage.saveAuthSession('newer_access_token', 'newer_refresh_token', {
+      id: 'u-new',
+      email: 'new@lyora.com',
+      fullName: 'New User',
+      role: 'CLIENT',
+    });
+
+    client.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      throw new AxiosError(
+        'Unauthorized',
+        'ERR_BAD_REQUEST',
+        config,
+        {},
+        {
+          data: { message: 'Token revoked' },
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config,
+        },
+      );
+    };
+
+    await expect(
+      client.post(CORE_CONSTANTS.API_ENDPOINTS.AUTH_LOGOUT, undefined, {
+        headers: { Authorization: 'Bearer old_snapshotted_token' },
+      }),
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    expect(refreshPostSpy).not.toHaveBeenCalled();
+    expect(toastErrorSpy).not.toHaveBeenCalled();
+    expect(TokenStorage.getAccessToken()).toBe('newer_access_token');
+    expect(TokenStorage.getRefreshToken()).toBe('newer_refresh_token');
   });
 });

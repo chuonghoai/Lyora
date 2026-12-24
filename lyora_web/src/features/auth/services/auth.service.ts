@@ -1,4 +1,11 @@
-import { clearClientSessionArtifacts, isApiError, logger, TokenStorage } from '@/core';
+import type { QueryClient } from '@tanstack/react-query';
+import {
+  clearClientSessionArtifacts,
+  clearClientSessionDataSync,
+  isApiError,
+  logger,
+  TokenStorage,
+} from '@/core';
 import { authRepository, type IAuthRepository } from '../repositories/auth.repository';
 import type {
   AuthSession,
@@ -27,7 +34,8 @@ export interface IAuthService {
   revokeSession(sessionId: string): Promise<void>;
   revokeOtherSessions(): Promise<RevokeOtherSessionsResponse>;
   refreshSession(force?: boolean): Promise<AuthSession | null>;
-  logout(): Promise<void>;
+  logoutOptimistic(options?: { queryClient?: QueryClient }): void;
+  logout(options?: { queryClient?: QueryClient }): Promise<void>;
   getCurrentSession(): AuthSession | null;
   hasActiveSession(): boolean;
 }
@@ -38,6 +46,7 @@ export class AuthService implements IAuthService {
   private repository: IAuthRepository;
   private refreshInFlight: Promise<AuthSession | null> | null = null;
   private lastRefreshAt = 0;
+  private sessionEpoch = 0;
 
   constructor(repository: IAuthRepository = authRepository) {
     this.repository = repository;
@@ -47,6 +56,7 @@ export class AuthService implements IAuthService {
     const response = await this.repository.login(credentials);
     const { accessToken, refreshToken, user } = response.data;
 
+    this.sessionEpoch += 1;
     TokenStorage.saveAuthSession(accessToken, refreshToken, user);
 
     return {
@@ -60,6 +70,7 @@ export class AuthService implements IAuthService {
     const response = await this.repository.register(credentials);
     const { accessToken, refreshToken, user } = response.data;
 
+    this.sessionEpoch += 1;
     TokenStorage.saveAuthSession(accessToken, refreshToken, user);
 
     return {
@@ -136,9 +147,13 @@ export class AuthService implements IAuthService {
       return this.refreshInFlight;
     }
 
+    const epoch = this.sessionEpoch;
     this.refreshInFlight = (async () => {
       try {
         const response = await this.repository.refreshToken(refreshToken);
+        if (epoch !== this.sessionEpoch) {
+          return null;
+        }
         const { accessToken, refreshToken: nextRefreshToken, user } = response.data;
         const resolvedRefresh = nextRefreshToken || refreshToken;
         TokenStorage.saveAuthSession(accessToken, resolvedRefresh, user);
@@ -150,6 +165,9 @@ export class AuthService implements IAuthService {
           user,
         };
       } catch (err) {
+        if (epoch !== this.sessionEpoch) {
+          return null;
+        }
         if (isApiError(err) && (err.statusCode === 401 || err.statusCode === 403)) {
           this.lastRefreshAt = 0;
           clearClientSessionArtifacts();
@@ -159,25 +177,36 @@ export class AuthService implements IAuthService {
         logger.warn('AuthService', 'Silent token refresh deferred due to network/server unavailability.', err);
         return this.getCurrentSession();
       } finally {
-        this.refreshInFlight = null;
+        if (epoch === this.sessionEpoch) {
+          this.refreshInFlight = null;
+        }
       }
     })();
 
     return this.refreshInFlight;
   }
 
-  async logout(): Promise<void> {
-    try {
-      if (TokenStorage.hasToken()) {
-        await this.repository.logout();
+  logoutOptimistic(options?: { queryClient?: QueryClient }): void {
+    const accessToken = TokenStorage.getAccessToken();
+    this.sessionEpoch += 1;
+    this.lastRefreshAt = 0;
+    this.refreshInFlight = null;
+
+    if (accessToken && accessToken.trim().length > 0) {
+      try {
+        void Promise.resolve(this.repository.logout(accessToken)).catch((err) => {
+          logger.warn('AuthService', 'Background logout API request failed.', err);
+        });
+      } catch (err) {
+        logger.warn('AuthService', 'Background logout API dispatch failed.', err);
       }
-    } catch (err) {
-      logger.warn('AuthService', 'Logout API request failed, clearing local session.', err);
-    } finally {
-      this.lastRefreshAt = 0;
-      clearClientSessionArtifacts();
-      TokenStorage.clearAuth();
     }
+
+    clearClientSessionDataSync(options);
+  }
+
+  async logout(options?: { queryClient?: QueryClient }): Promise<void> {
+    this.logoutOptimistic(options);
   }
 
   getCurrentSession(): AuthSession | null {

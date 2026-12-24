@@ -3,6 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 import {
   clearClientSessionArtifacts,
   clearClientSessionData,
+  clearClientSessionDataSync,
   localStorageService,
   memoryStorageService,
   sessionStorageService,
@@ -134,6 +135,42 @@ describe('Client Session & Cache Cleanup on Logout', () => {
     expect(TokenStorage.hasToken()).toBe(false);
     expect(TokenStorage.getUser()).toBeNull();
     expect(localStorageService.getItem('lyora_search_history')).toBeNull();
+  });
+
+  it('clearClientSessionDataSync wipes QueryClient, storage, socket, tokens, and resets useAuthStore synchronously', () => {
+    TokenStorage.saveAuthSession('acc-sync', 'ref-sync', {
+      id: 'user-sync',
+      email: 'sync@lyora.vn',
+      fullName: 'Sync User',
+      role: 'ADMIN',
+    });
+    useAuthStore.getState().initAuth();
+    localStorageService.setItem('lyora_search_history', ['admin-query']);
+    const disconnectSpy = vi.spyOn(webSocketService, 'disconnect').mockImplementation(() => {});
+
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['users', 'list'], [{ id: 'u-1' }]);
+    queryClient.setQueryData(['reports', 'admin'], [{ id: 'r-1' }]);
+
+    const cancelSpy = vi.spyOn(queryClient, 'cancelQueries');
+    const clearSpy = vi.spyOn(queryClient, 'clear');
+
+    clearClientSessionDataSync({ queryClient });
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    expect(localStorageService.getItem('lyora_search_history')).toBeNull();
+    expect(disconnectSpy).toHaveBeenCalled();
+    expect(TokenStorage.hasToken()).toBe(false);
+    expect(TokenStorage.getUser()).toBeNull();
+
+    const authState = useAuthStore.getState();
+    expect(authState.isAuthenticated).toBe(false);
+    expect(authState.isLoading).toBe(false);
+    expect(authState.token).toBeNull();
+    expect(authState.refreshToken).toBeNull();
+    expect(authState.user).toBeNull();
   });
 
   it('useAuthStore.logout() clears both auth state and client session artifacts', () => {

@@ -76,6 +76,7 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
   let failedQueue: QueuedPromise[] = [];
   let refreshCount = 0;
   let lastRefreshTime = Date.now();
+  let authEpoch = 0;
 
   const processQueue = (error: unknown, token: string | null = null) => {
     failedQueue.forEach((prom) => {
@@ -88,14 +89,31 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
     failedQueue = [];
   };
 
+  TokenStorage.onAuthChange((event) => {
+    if (event === 'logout' || event === 'login') {
+      authEpoch += 1;
+      refreshCount = 0;
+    }
+    if (event === 'logout' && failedQueue.length > 0) {
+      processQueue(new Error('Phiên đăng nhập đã kết thúc.'), null);
+    }
+  });
+
   // 1. Request Interceptor: Attach Bearer Token
   client.interceptors.request.use(
     (config) => {
-      const token = TokenStorage.getAccessToken();
       const path = config.url || '';
+      const existingAuth =
+        config.headers?.Authorization ??
+        (typeof config.headers?.get === 'function'
+          ? config.headers.get('Authorization')
+          : undefined);
 
-      if (token && !isPublicEndpoint(path)) {
-        config.headers.Authorization = `Bearer ${token}`;
+      if (!isPublicEndpoint(path) && !existingAuth) {
+        const token = TokenStorage.getAccessToken();
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
       }
       return config;
     },
@@ -118,7 +136,8 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
         originalRequest &&
         !originalRequest._retry &&
         !url.includes('/auth/login') &&
-        !url.includes('/auth/refresh')
+        !url.includes('/auth/refresh') &&
+        !url.includes('/auth/logout')
       ) {
         // Khách chưa đăng nhập (không có token nào): không thử refresh hay kích hoạt logout/toast
         if (!TokenStorage.getAccessToken() && !TokenStorage.getRefreshToken()) {
@@ -163,12 +182,18 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
           return Promise.reject(buildApiError(error));
         }
 
+        const refreshEpoch = authEpoch;
         try {
           const refreshResponse = await axios.post<ApiResponse<{ accessToken: string; refreshToken: string }>>(
             `${baseURL}${CORE_CONSTANTS.API_ENDPOINTS.AUTH_REFRESH}`,
             { refreshToken: currentRefreshToken },
             { headers: { 'Content-Type': 'application/json' }, withCredentials: true },
           );
+
+          if (refreshEpoch !== authEpoch) {
+            processQueue(new Error('Phiên đăng nhập đã thay đổi.'), null);
+            return Promise.reject(buildApiError(error));
+          }
 
           const { accessToken, refreshToken: newRefreshToken } = refreshResponse.data.data;
           TokenStorage.setAccessToken(accessToken);
@@ -184,9 +209,11 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
           return client(originalRequest);
         } catch (refreshErr) {
           processQueue(refreshErr, null);
-          TokenStorage.clearAuth();
-          if (!url.includes('/auth/logout')) {
-            toast.error('Phiên đăng nhập của bạn đã hết hạn. Vui lòng đăng nhập lại.');
+          if (refreshEpoch === authEpoch) {
+            TokenStorage.clearAuth();
+            if (!url.includes('/auth/logout')) {
+              toast.error('Phiên đăng nhập của bạn đã hết hạn. Vui lòng đăng nhập lại.');
+            }
           }
           return Promise.reject(buildApiError(error));
         } finally {

@@ -103,6 +103,8 @@ export function useAdminLayoutController() {
   const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const logoutMutation = useLogoutMutation();
+  const isLoggingOutRef = useRef(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const notificationsQuery = useNotificationsQuery();
   const supportPendingCountQuery = useAdminSupportPendingCountQuery({
     enabled: isAuthenticated,
@@ -276,11 +278,17 @@ export function useAdminLayoutController() {
     };
   }, [isAuthenticated, queryClient]);
 
-  const handleLogout = async () => {
-    if (logoutMutation.isPending) return;
-    await logoutMutation.mutateAsync();
-    toast.info('Bạn đã đăng xuất khỏi trung tâm quản trị.');
-    navigate(ROUTES.AUTH.LOGIN, { replace: true });
+  const handleLogout = () => {
+    if (isLoggingOutRef.current) return;
+    isLoggingOutRef.current = true;
+    setIsLoggingOut(true);
+    setIsNotificationsOpen(false);
+    setIsSearchOpen(false);
+    setIsMobileSidebarOpen(false);
+    logoutMutation.logoutOptimistic();
+    toast.clear();
+    toast.success('Đăng xuất thành công.');
+    navigate(ROUTES.AUTH.LOGIN, { replace: true, state: null });
   };
 
   const handleOpenSearch = () => {
@@ -409,7 +417,7 @@ export function useAdminLayoutController() {
     location,
     appTitle,
     user,
-    isLoggingOut: logoutMutation.isPending,
+    isLoggingOut: isLoggingOut || logoutMutation.isPending,
     headerSearchQuery,
     isSearchOpen,
     searchResults,

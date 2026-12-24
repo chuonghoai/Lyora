@@ -51,6 +51,22 @@ export interface ClearClientSessionOptions {
 }
 
 /**
+ * Xóa đồng bộ toàn bộ cache TanStack Query, storage trình duyệt, trạng thái DOM,
+ * kết nối WebSocket và thông tin xác thực để đăng xuất lạc quan tức thì.
+ */
+export function clearClientSessionDataSync(
+  options?: ClearClientSessionOptions,
+): void {
+  if (options?.queryClient) {
+    void options.queryClient.cancelQueries();
+    options.queryClient.clear();
+  }
+
+  clearClientSessionArtifacts();
+  TokenStorage.clearAuth();
+}
+
+/**
  * Xóa sạch toàn bộ cache TanStack Query, storage trình duyệt, trạng thái DOM,
  * kết nối WebSocket và thông tin xác thực khi người dùng đăng xuất.
  */

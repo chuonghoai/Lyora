@@ -162,6 +162,8 @@ export function useClientLayoutController() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const setAuth = useAuthStore((s) => s.setAuth);
   const logoutMutation = useLogoutMutation();
+  const isLoggingOutRef = useRef(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const refreshSessionMutation = useRefreshSessionMutation({
     onSuccess: (session) => {
       if (session) {
@@ -524,13 +526,18 @@ export function useClientLayoutController() {
     return () => window.removeEventListener("keydown", handleEsc);
   }, []);
 
-  const handleLogout = async () => {
-    if (logoutMutation.isPending) return;
+  const handleLogout = () => {
+    if (isLoggingOutRef.current) return;
+    isLoggingOutRef.current = true;
+    setIsLoggingOut(true);
     setIsAccountMenuOpen(false);
     setAccountMenuPanel("main");
-    await logoutMutation.mutateAsync();
-    toast.info("Bạn đã đăng xuất khỏi hệ thống.");
-    navigate(ROUTES.AUTH.LOGIN, { replace: true });
+    setIsNotificationOpen(false);
+    setIsSearchOpen(false);
+    logoutMutation.logoutOptimistic();
+    toast.clear();
+    toast.success("Đăng xuất thành công.");
+    navigate(ROUTES.AUTH.LOGIN, { replace: true, state: null });
   };
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -962,7 +969,7 @@ export function useClientLayoutController() {
     appTitle,
     user,
     isAuthenticated,
-    isLoggingOut: logoutMutation.isPending,
+    isLoggingOut: isLoggingOut || logoutMutation.isPending,
     isRefreshingSession: refreshSessionMutation.isPending,
     searchQuery,
     isSearchOpen,

@@ -44,7 +44,7 @@ Mọi thay đổi do AI Agent thực hiện phải tuân thủ các tài liệu 
     ├── logo-design/                        # [Group B] Thiết kế logo & nhận diện thương hiệu chuyên nghiệp
     ├── lya-analyzeTask/                    # Phân tích scope, rủi ro, tác động của task
     ├── lya-cleanup/                        # Quét và dọn dẹp file rác trong workspace
-    ├── lya-commit/                         # Gợi ý tiêu đề commit hợp lý
+    ├── lya-commit/                         # Phân tích diff, kiểm tra bảo mật/phạm vi, suy luận commit & push an toàn
     ├── lya-createPR/                       # Chuẩn bị và tạo Pull Request
     ├── lya-createSeedDB/                   # Audit Code-DB & tạo/cập nhật seed files insert-only (giữ dữ liệu cũ)
     ├── lya-createTestCase/                 # Đọc code thực tế và tạo Test Cases
@@ -53,7 +53,6 @@ Mọi thay đổi do AI Agent thực hiện phải tuân thủ các tài liệu 
     ├── lya-mergeFromMain/                  # Đồng bộ code mới nhất từ origin/main vào branch hiện tại
     ├── lya-newFeature/                     # Phân tích yêu cầu và lập kế hoạch tính năng mới
     ├── lya-newTesting/                     # Quy chuẩn viết Integration Test Backend (Jest runner)
-    ├── lya-newWeeklyReport/                # Tự động hóa audit codebase & lập 4 file báo cáo tiến độ tuần
     ├── lya-optimize/                       # Thay đổi cơ chế, nghiệp vụ và logic chức năng hiện có đồng bộ đa layer
     ├── lya-review-code/                    # Review code branch hiện tại so với main
     ├── lya-reviewPR/                       # Tổng hợp: Review toàn diện và Merge PR
@@ -73,13 +72,13 @@ Mọi thay đổi do AI Agent thực hiện phải tuân thủ các tài liệu 
 | `/lya-review-code` | Review branch hiện tại so với `main` (Functional, Arch, Quality, Design) | Branch name / Không | Không | Không | Không |
 | `/lya-reviewPR` | **Tổng hợp:** Review toàn diện và Merge PR vào `main` | Branch name | Không | Có (merge, xóa branch) | **CÓ** (trước khi Merge) |
 | `/lya-reviewSecurityPerformance` | Đánh giá an toàn, bảo mật và hiệu năng so với `main` | Branch name | Không | Không | Không |
+| `/lya-commit` | Phân tích diff, kiểm tra bảo mật & phạm vi, suy luận Conventional Commit, staging có chọn lọc, commit & push an toàn (không đụng `main`) | Không | Không | Có (add, commit, push) | **Có** (nếu có file ngoài phạm vi hoặc chưa có upstream) |
 | `/lya-createPR` | Push code và tạo Pull Request vào `main` | Không | Không | Có (push) | Không (chỉ tạo PR) |
-| `/lya-mergeFromMain` | Đồng bộ code mới nhất từ `origin/main` vào branch hiện tại | Không | Có (khi duyệt xử lý conflict) | Chỉ `fetch` (không push) | **Có** (trước khi xử lý conflict) |
+| `/lya-mergeFromMain` | Đồng bộ code mới nhất từ `origin/main` vào branch hiện tại | Không | Có (khi duyệt xử lý conflict) | Có (`fetch`, `merge`; không push) | **Có** (trước khi xử lý conflict) |
 | `/lya-createSeedDB` | Audit Code-DB, tạo/cập nhật seed files insert-only (giữ dữ liệu cũ) | Không / Option | Có (tạo/sửa seed files) | Không | **Có** (Interactive Process) |
 | `/lya-insertSeedDB` | Phân tích đồng bộ DB & bổ sung dữ liệu mẫu còn thiếu (skip row trùng) | Không | Có (chỉ insert DB) | Không | **Có** (Xác nhận an toàn) |
 | `/lya-createTestCase` | Đọc code thực tế để tạo Test Cases | Không / Mô tả | Không | Không | Không |
 | `/lya-newTesting` | Viết integration test backend qua Jest runner | Tên API / Flow | Có (khi user cho phép) | Không | **Có** (cho plan test) |
-| `/lya-newWeeklyReport` | Audit codebase & tạo 4 file báo cáo tiến độ tuần theo template | Tên tuần & Danh sách tính năng | Không (chỉ tạo file .md báo cáo) | Không | **Có** (nếu ghi đè báo cáo cũ) |
 | `/lya-cleanup` | Quét và dọn dẹp file rác trong workspace | Không | Không (chỉ xóa rác) | Không | **Có** (trước khi xóa file) |
 | `design-taste-frontend` | Hướng dẫn thiết kế frontend chất lượng cao, chống AI-slop | Brief UI / Yêu cầu thiết kế | Có (áp dụng trong code UI) | Không | Theo quy trình của task |
 | `impeccable` | Thiết kế, polish & audit UI components, forms, pages | UI Component / Yêu cầu UI | Có (áp dụng trong code UI) | Không | Theo quy trình của task |

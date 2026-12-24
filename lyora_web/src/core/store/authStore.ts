@@ -19,30 +19,29 @@ interface AuthState {
 }
 
 export const useAuthStore = create<AuthState>((set) => {
-  // Listen to multi-tab storage events
-  if (typeof window !== 'undefined') {
-    TokenStorage.onAuthChange((event) => {
-      if (event === 'logout') {
-        clearClientSessionArtifacts();
-        set({
-          token: null,
-          refreshToken: null,
-          user: null,
-          isAuthenticated: false,
-        });
-      } else if (event === 'login' || event === 'token_updated') {
-        const token = TokenStorage.getAccessToken();
-        const refreshToken = TokenStorage.getRefreshToken();
-        const user = TokenStorage.getUser();
-        set({
-          token,
-          refreshToken,
-          user,
-          isAuthenticated: Boolean(token),
-        });
-      }
-    });
-  }
+  // Listen to auth storage changes (in-tab & cross-tab; TokenStorage guards window access)
+  TokenStorage.onAuthChange((event) => {
+    if (event === 'logout') {
+      clearClientSessionArtifacts();
+      set({
+        token: null,
+        refreshToken: null,
+        user: null,
+        isAuthenticated: false,
+        isLoading: false,
+      });
+    } else if (event === 'login' || event === 'token_updated') {
+      const token = TokenStorage.getAccessToken();
+      const refreshToken = TokenStorage.getRefreshToken();
+      const user = TokenStorage.getUser();
+      set({
+        token,
+        refreshToken,
+        user,
+        isAuthenticated: Boolean(token),
+      });
+    }
+  });
 
   // Initial read from TokenStorage
   const initialToken = typeof window !== 'undefined' ? TokenStorage.getAccessToken() : null;

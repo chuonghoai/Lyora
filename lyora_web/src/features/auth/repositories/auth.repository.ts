@@ -27,7 +27,7 @@ export interface IAuthRepository {
   verifyForgotPasswordOtp(payload: VerifyForgotOtpPayload): Promise<ApiResponse<VerifyForgotOtpResponse>>;
   resetPassword(payload: ResetPasswordPayload): Promise<ApiResponse<{ success: boolean }>>;
   refreshToken(refreshToken: string): Promise<ApiResponse<LoginResponseData>>;
-  logout(): Promise<ApiResponse<{ loggedOut: boolean }>>;
+  logout(accessToken?: string): Promise<ApiResponse<{ loggedOut: boolean }>>;
   getMe(): Promise<ApiResponse<UserProfile>>;
   changePassword?(payload: ChangePasswordPayload): Promise<ApiResponse<ChangePasswordResponse>>;
   getSessions?(): Promise<ApiResponse<UserSessionItem[]>>;
@@ -87,9 +87,11 @@ export class AuthRepository implements IAuthRepository {
     );
   }
 
-  async logout(): Promise<ApiResponse<{ loggedOut: boolean }>> {
+  async logout(accessToken?: string): Promise<ApiResponse<{ loggedOut: boolean }>> {
     return apiClient.post<ApiResponse<{ loggedOut: boolean }>, ApiResponse<{ loggedOut: boolean }>>(
       CORE_CONSTANTS.API_ENDPOINTS.AUTH_LOGOUT,
+      undefined,
+      accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : undefined,
     );
   }
 
