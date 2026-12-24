@@ -42,4 +42,11 @@ export class ConversationMember extends AbstractBaseEntity {
 
   @Column({ type: 'timestamptz', nullable: true, name: 'last_read_at' })
   lastReadAt: Date | null;
+
+  @Column({
+    type: 'timestamptz',
+    nullable: true,
+    name: 'last_unread_checkpoint_at',
+  })
+  lastUnreadCheckpointAt: Date | null;
 }

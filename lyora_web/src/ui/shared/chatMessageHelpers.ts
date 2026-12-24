@@ -85,15 +85,18 @@ export function buildComposerSendPlan(params: {
  * Chỉ tin nhắn mới nhất (cuối cùng) trong mỗi cụm mới hiển thị nhãn giờ HH:mm.
  */
 export function computeMessageClusterTimestampSet(
-  messages: readonly Pick<ChatMessage, 'id' | 'createdAt'>[],
+  messages: readonly (Pick<ChatMessage, 'id' | 'createdAt'> & {
+    type?: ChatMessage['type'];
+  })[],
   gapMs = TWO_HOURS_MS,
 ): Set<string> {
   const visibleIds = new Set<string>();
-  if (messages.length === 0) return visibleIds;
+  const regularMessages = messages.filter((m) => m.type !== 'SYSTEM');
+  if (regularMessages.length === 0) return visibleIds;
 
-  for (let i = 0; i < messages.length; i += 1) {
-    const current = messages[i];
-    const next = messages[i + 1];
+  for (let i = 0; i < regularMessages.length; i += 1) {
+    const current = regularMessages[i];
+    const next = regularMessages[i + 1];
     if (!next) {
       visibleIds.add(current.id);
       continue;
@@ -119,6 +122,7 @@ export function buildMessageReplyPreviewText(message: ChatMessage): string {
 }
 
 export function getCopyableMessageText(message: ChatMessage): string {
+  if (message.type === 'SYSTEM') return '';
   const text = message.content?.trim() ?? '';
   if (message.type === 'POST') {
     const postPath = message.sharedPostId

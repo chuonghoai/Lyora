@@ -30,6 +30,10 @@ import {
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  RealtimeGateway,
+  type SessionTerminationReason,
+} from '../realtime/realtime.gateway';
+import {
   AdminUserDetailResponseDto,
   AdminUsersSummaryCountsDto,
 } from './dto/admin-user-detail-response.dto';
@@ -81,6 +85,8 @@ export class UsersService {
     private readonly notificationsService?: NotificationsService,
     @Optional()
     private readonly userBlocksService?: UserBlocksService,
+    @Optional()
+    private readonly realtimeGateway?: RealtimeGateway,
   ) {}
 
   async setOnlineStatus(userId: string, isOnline: boolean): Promise<void> {
@@ -785,8 +791,19 @@ export class UsersService {
     target.lockedAt = new Date();
 
     const saved = await this.userRepository.save(target);
-    await this.redisService?.revokeAllUserSessions(target.id);
+    await this.terminateAllSessions(target.id, 'ACCOUNT_LOCKED');
     return saved;
+  }
+
+  /** Thu hồi mọi phiên và buộc các thiết bị đang mở đăng xuất ngay. */
+  private async terminateAllSessions(
+    userId: string,
+    reason: SessionTerminationReason,
+  ): Promise<void> {
+    const revokedIds = await this.redisService?.revokeAllUserSessions(userId);
+    if (revokedIds?.length) {
+      this.realtimeGateway?.terminateSessions(revokedIds, reason);
+    }
   }
 
   async unlockUser(
@@ -825,7 +842,7 @@ export class UsersService {
     target.isOnline = false;
     await this.userRepository.save(target);
     await this.userRepository.softDelete(target.id);
-    await this.redisService?.revokeAllUserSessions(target.id);
+    await this.terminateAllSessions(target.id, 'ACCOUNT_DELETED');
     return { deleted: true, id: target.id };
   }
 

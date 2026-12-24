@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,13 +11,22 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import {
+  isAllowedProfileImageMime,
+  MAX_PROFILE_IMAGE_SIZE,
+  ProfileMediaService,
+} from '../users/services/profile-media.service';
 import { ConversationsService } from './conversations.service';
 import { AddGroupMembersDto } from './dto/add-group-members.dto';
 import { ConversationQueryDto } from './dto/conversation-query.dto';
@@ -33,7 +43,10 @@ import { UpdateGroupTitleDto } from './dto/update-group-title.dto';
 
 @Controller('conversations')
 export class ConversationsController {
-  constructor(private readonly conversationsService: ConversationsService) {}
+  constructor(
+    private readonly conversationsService: ConversationsService,
+    private readonly profileMediaService: ProfileMediaService,
+  ) {}
 
   @Get()
   @Roles(UserRole.CLIENT)
@@ -86,9 +99,35 @@ export class ConversationsController {
     );
   }
 
+  @Post('group-avatar')
+  @HttpCode(HttpStatus.CREATED)
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Tải ảnh đại diện nhóm lên thành công')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_PROFILE_IMAGE_SIZE, files: 1 },
+      fileFilter: (_req, file, callback) => {
+        if (!isAllowedProfileImageMime(file.mimetype)) {
+          callback(
+            new BadRequestException(
+              'Chỉ hỗ trợ tệp ảnh định dạng JPG, PNG, WEBP hoặc GIF',
+            ),
+            false,
+          );
+          return;
+        }
+        callback(null, true);
+      },
+    }),
+  )
+  async uploadGroupAvatar(@UploadedFile() file: Express.Multer.File) {
+    return this.profileMediaService.uploadProfileImage(file);
+  }
+
   @Patch(':id/title')
   @Roles(UserRole.CLIENT)
-  @ResponseMessage('Cập nhật tên nhóm thành công')
+  @ResponseMessage('Cập nhật thông tin nhóm thành công')
   async updateGroupTitle(
     @CurrentUser() currentUser: AuthenticatedUser,
     @Param('id', VietnameseParseUUIDPipe) id: string,

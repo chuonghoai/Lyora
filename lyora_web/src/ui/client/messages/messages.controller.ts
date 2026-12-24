@@ -17,6 +17,7 @@ import {
   useRemoveGroupMemberMutation,
   useTransferGroupOwnershipMutation,
   useUpdateGroupTitleMutation,
+  useUploadGroupAvatarMutation,
   type ConversationDetail,
   type ConversationQueryParams,
   type ConversationSummary,
@@ -367,6 +368,7 @@ export function useMessagesController() {
   const createDirectMutation = useCreateDirectConversationMutation();
   const createGroupMutation = useCreateGroupConversationMutation();
   const updateGroupTitleMutation = useUpdateGroupTitleMutation();
+  const uploadGroupAvatarMutation = useUploadGroupAvatarMutation();
   const addGroupMembersMutation = useAddGroupMembersMutation();
   const removeMemberMutation = useRemoveGroupMemberMutation();
   const transferOwnershipMutation = useTransferGroupOwnershipMutation();
@@ -1061,14 +1063,29 @@ export function useMessagesController() {
   }, []);
 
   const handleUpdateGroupTitle = useCallback(
-    async (title: string) => {
+    async (payload: {
+      title: string;
+      avatarFile: File | null;
+      removeAvatar: boolean;
+    }) => {
       if (!selectedConversationId) return;
       try {
+        let avatarUrl: string | null | undefined;
+        if (payload.avatarFile) {
+          const uploaded = await uploadGroupAvatarMutation.mutateAsync(
+            payload.avatarFile,
+          );
+          avatarUrl = uploaded.url;
+        } else if (payload.removeAvatar) {
+          avatarUrl = null;
+        }
+
         await updateGroupTitleMutation.mutateAsync({
           conversationId: selectedConversationId,
-          title,
+          title: payload.title,
+          avatarUrl,
         });
-        toast.success('Đã cập nhật tên nhóm thành công');
+        toast.success('Đã cập nhật thông tin nhóm thành công');
         setIsRenameGroupModalOpen(false);
       } catch (error: unknown) {
         if (isApiError(error)) {
@@ -1076,12 +1093,16 @@ export function useMessagesController() {
         } else if (error instanceof Error) {
           toast.error(error.message);
         } else {
-          toast.error('Không thể cập nhật tên nhóm');
+          toast.error('Không thể cập nhật thông tin nhóm');
         }
         throw error;
       }
     },
-    [selectedConversationId, updateGroupTitleMutation],
+    [
+      selectedConversationId,
+      updateGroupTitleMutation,
+      uploadGroupAvatarMutation,
+    ],
   );
 
   const handleOpenAddGroupMembersModal = useCallback(() => {
@@ -1483,7 +1504,8 @@ export function useMessagesController() {
     isFriendsError: friendsQuery.isError,
     isCreatingDirect: createDirectMutation.isPending,
     isCreatingGroup: createGroupMutation.isPending,
-    isUpdatingGroupTitle: updateGroupTitleMutation.isPending,
+    isUpdatingGroupTitle:
+      updateGroupTitleMutation.isPending || uploadGroupAvatarMutation.isPending,
     isAddingGroupMembers: addGroupMembersMutation.isPending,
     isRemovingGroupMember: removeMemberMutation.isPending,
     isTransferringOwnership: transferOwnershipMutation.isPending,

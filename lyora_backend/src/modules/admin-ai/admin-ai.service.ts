@@ -70,6 +70,7 @@ const FEATURE_LABELS_VI: Record<AiFeatureType, string> = {
   [AiFeatureType.POST_SUGGESTION]: 'AI Gợi ý nội dung',
   [AiFeatureType.POST_TAGGING]: 'AI Gắn chủ đề bài viết',
   [AiFeatureType.FRIEND_PROFILE_TAGGING]: 'AI Phân tích sở thích hồ sơ',
+  [AiFeatureType.MESSAGE_SUMMARY]: 'AI Tóm tắt tin nhắn',
   [AiFeatureType.HEALTH_CHECK]: 'Kiểm tra kết nối AI',
 };
 

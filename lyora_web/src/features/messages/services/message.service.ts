@@ -237,6 +237,9 @@ export function formatLastMessagePreview(message: ChatMessage): string {
   if (message.type === 'POST') {
     return 'Đã chia sẻ một bài viết';
   }
+  if (message.type === 'SYSTEM') {
+    return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
+  }
   return trimmed;
 }
 

@@ -8,10 +8,14 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { conversationKeys } from '@/features/conversations/hooks/conversation.keys';
-import type { ConversationSummary } from '@/features/conversations/types/conversation.types';
+import type {
+  ConversationDetail,
+  ConversationSummary,
+} from '@/features/conversations/types/conversation.types';
 import { supportKeys } from '@/features/support/hooks/support.keys';
 import type {
   PaginatedSupportResult,
+  SupportConversationDetail,
   SupportConversationSummary,
 } from '@/features/support/types/support.types';
 import {
@@ -22,6 +26,7 @@ import type {
   ChatConversationTypeTag,
   ChatMessage,
   ConversationMediaFilter,
+  ConversationUpdatedEvent,
   MessageConversationScope,
   MessageReactionSummary,
   MessageUnreadSummary,
@@ -504,7 +509,7 @@ export function syncConversationCachesOnMessage(
     updateSupportList(supportKeys.adminConversationLists());
   }
 
-  if (message.type !== 'TEXT') {
+  if (message.type !== 'TEXT' && message.type !== 'SYSTEM') {
     void queryClient.invalidateQueries({
       queryKey: messageKeys.mediaByConversation(
         message.scope,
@@ -522,6 +527,94 @@ export function syncConversationCachesOnMessage(
   }
 
   return matchedInAnyList;
+}
+
+export function syncConversationMetaCaches(
+  queryClient: QueryClient,
+  event: ConversationUpdatedEvent,
+): void {
+  if (!event.conversationId) return;
+
+  if (event.scope === 'SOCIAL') {
+    queryClient.setQueryData<ConversationDetail>(
+      conversationKeys.detail(event.conversationId),
+      (prev) =>
+        prev
+          ? {
+              ...prev,
+              title: event.title,
+              avatarUrl: event.avatarUrl,
+              updatedAt: event.updatedAt,
+            }
+          : prev,
+    );
+
+    const entries = queryClient.getQueriesData<ConversationSummary[]>({
+      queryKey: conversationKeys.lists(),
+    });
+    for (const [key, list] of entries) {
+      if (!Array.isArray(list)) continue;
+      if (!list.some((c) => c.id === event.conversationId)) continue;
+      queryClient.setQueryData<ConversationSummary[]>(
+        key,
+        list.map((c) =>
+          c.id === event.conversationId
+            ? {
+                ...c,
+                title: event.title,
+                avatarUrl: event.avatarUrl,
+                updatedAt: event.updatedAt,
+              }
+            : c,
+        ),
+      );
+    }
+    return;
+  }
+
+  const updateSupportDetail = (key: readonly unknown[]) => {
+    queryClient.setQueryData<SupportConversationDetail>(key, (prev) =>
+      prev
+        ? {
+            ...prev,
+            subject: event.title,
+            avatarUrl: event.avatarUrl,
+            updatedAt: event.updatedAt,
+          }
+        : prev,
+    );
+  };
+  updateSupportDetail(supportKeys.adminConversationDetail(event.conversationId));
+  updateSupportDetail(supportKeys.clientConversationDetail(event.conversationId));
+
+  const updateSupportList = (baseKey: readonly unknown[]) => {
+    const entries = queryClient.getQueriesData<
+      PaginatedSupportResult<SupportConversationSummary>
+    >({
+      queryKey: baseKey,
+    });
+    for (const [key, data] of entries) {
+      if (!data || !Array.isArray(data.items)) continue;
+      if (!data.items.some((c) => c.id === event.conversationId)) continue;
+      queryClient.setQueryData<
+        PaginatedSupportResult<SupportConversationSummary>
+      >(key, {
+        ...data,
+        items: data.items.map((c) =>
+          c.id === event.conversationId
+            ? {
+                ...c,
+                subject: event.title,
+                avatarUrl: event.avatarUrl,
+                updatedAt: event.updatedAt,
+              }
+            : c,
+        ),
+      });
+    }
+  };
+  updateSupportList(supportKeys.adminConversationLists());
+  updateSupportList(supportKeys.clientConversationLists());
 }
 
 export function useMessageUnreadSummaryQuery(options?: { enabled?: boolean }) {

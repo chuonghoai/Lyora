@@ -6,6 +6,11 @@ import {
 import { DataSource, Repository } from 'typeorm';
 import { UserRole } from '../../common/enums/role.enum';
 import { FriendsService } from '../friends/friends.service';
+import { Message } from '../messages/entities/message.entity';
+import {
+  MessageConversationScope,
+  MessageType,
+} from '../messages/enums/message.enums';
 import { User } from '../users/entities/user.entity';
 import { ConversationsService } from './conversations.service';
 import { ConversationMember } from './entities/conversation-member.entity';
@@ -458,6 +463,254 @@ describe('ConversationsService', () => {
           targetUserId: targetFriendId,
         }),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('updateGroupTitle (tên nhóm, avatar & tin nhắn hệ thống)', () => {
+    const groupId = 'group-conv-1';
+    const memberUserId = 'member-user-1';
+    const ownerUserId = 'owner-user-1';
+
+    function setupGroupUpdateService() {
+      const savedMessages: Message[] = [];
+      const convSaveMock = jest.fn((c: Conversation) => Promise.resolve(c));
+      const msgRepoMock = {
+        create: jest.fn((data: Partial<Message>) => ({ ...data }) as Message),
+        save: jest.fn((data: Message) => {
+          const saved = {
+            ...data,
+            id: `sys-msg-${savedMessages.length + 1}`,
+          };
+          savedMessages.push(saved);
+          return Promise.resolve(saved);
+        }),
+      };
+      const memUpdateMock = jest.fn().mockResolvedValue({ affected: 1 });
+      const memRepoMock = {
+        findOne: jest.fn(),
+        find: jest.fn(),
+        update: memUpdateMock,
+      };
+      const convRepoMock = {
+        findOne: jest.fn(),
+        save: convSaveMock,
+      };
+      const userRepoMock = {
+        findOne: jest.fn().mockResolvedValue({
+          id: memberUserId,
+          fullName: 'Nguyễn Minh Anh',
+          avatarUrl: null,
+          role: UserRole.CLIENT,
+          isOnline: true,
+        }),
+      };
+      const txMock = {
+        transaction: jest.fn(
+          async <T>(
+            cb: (manager: {
+              getRepository: (entity: unknown) => unknown;
+            }) => Promise<T>,
+          ) =>
+            cb({
+              getRepository: (entity: unknown) => {
+                if (entity === Conversation) return convRepoMock;
+                if (entity === Message) return msgRepoMock;
+                if (entity === ConversationMember) return memRepoMock;
+                return null;
+              },
+            }),
+        ),
+      };
+      const realtimeMock = {
+        emitToUsers: jest.fn(),
+      };
+
+      const svc = new ConversationsService(
+        convRepoMock as unknown as Repository<Conversation>,
+        memRepoMock as unknown as Repository<ConversationMember>,
+        idempotencyRepo as Repository<IdempotencyRecord>,
+        userRepoMock as unknown as Repository<User>,
+        friendsService as FriendsService,
+        txMock as unknown as DataSource,
+        msgRepoMock as unknown as Repository<Message>,
+        undefined,
+        realtimeMock as never,
+      );
+
+      jest.spyOn(svc, 'findById').mockImplementation(() =>
+        Promise.resolve({
+          id: groupId,
+          type: ConversationType.GROUP,
+          title: 'placeholder',
+          avatarUrl: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          members: [],
+        }),
+      );
+
+      return {
+        svc,
+        savedMessages,
+        convRepoMock,
+        memRepoMock,
+        userRepoMock,
+        memUpdateMock,
+        realtimeMock,
+      };
+    }
+
+    it('cho phép thành viên thường (MEMBER) đổi tên nhóm và tạo 1 tin nhắn SYSTEM', async () => {
+      const ctx = setupGroupUpdateService();
+      ctx.convRepoMock.findOne.mockResolvedValue({
+        id: groupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm Cũ',
+        avatarUrl: null,
+      });
+      ctx.memRepoMock.findOne.mockResolvedValue({
+        id: 'm-1',
+        conversationId: groupId,
+        userId: memberUserId,
+        role: ConversationMemberRole.MEMBER,
+      });
+      ctx.memRepoMock.find.mockResolvedValue([
+        { userId: ownerUserId },
+        { userId: memberUserId },
+      ]);
+
+      await ctx.svc.updateGroupTitle(memberUserId, groupId, {
+        title: 'Nhóm Mới',
+      });
+
+      expect(ctx.savedMessages).toHaveLength(1);
+      expect(ctx.savedMessages[0].type).toBe(MessageType.SYSTEM);
+      expect(ctx.savedMessages[0].conversationScope).toBe(
+        MessageConversationScope.SOCIAL,
+      );
+      expect(ctx.savedMessages[0].content).toBe(
+        'Nguyễn Minh Anh đã đổi tên nhóm Nhóm Cũ thành Nhóm Mới',
+      );
+      expect(ctx.memUpdateMock).toHaveBeenCalled();
+      expect(ctx.realtimeMock.emitToUsers).toHaveBeenCalledWith(
+        [ownerUserId, memberUserId],
+        'message.created',
+        expect.objectContaining({
+          type: MessageType.SYSTEM,
+          content: 'Nguyễn Minh Anh đã đổi tên nhóm Nhóm Cũ thành Nhóm Mới',
+        }),
+      );
+      expect(ctx.realtimeMock.emitToUsers).toHaveBeenCalledWith(
+        [ownerUserId, memberUserId],
+        'conversation.updated',
+        expect.objectContaining({
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: groupId,
+          title: 'Nhóm Mới',
+          avatarUrl: null,
+        }),
+      );
+    });
+
+    it('khi đổi đồng thời cả tên và avatar sẽ gửi 2 tin nhắn SYSTEM riêng biệt theo thứ tự', async () => {
+      const ctx = setupGroupUpdateService();
+      ctx.convRepoMock.findOne.mockResolvedValue({
+        id: groupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm Cũ',
+        avatarUrl: null,
+      });
+      ctx.memRepoMock.findOne.mockResolvedValue({
+        id: 'm-1',
+        conversationId: groupId,
+        userId: memberUserId,
+        role: ConversationMemberRole.MEMBER,
+      });
+      ctx.memRepoMock.find.mockResolvedValue([
+        { userId: ownerUserId },
+        { userId: memberUserId },
+      ]);
+
+      await ctx.svc.updateGroupTitle(memberUserId, groupId, {
+        title: 'Nhóm Đẹp',
+        avatarUrl: 'https://cdn.lyora.vn/group-avatar.webp',
+      });
+
+      expect(ctx.savedMessages).toHaveLength(2);
+      expect(ctx.savedMessages[0].content).toBe(
+        'Nguyễn Minh Anh đã đổi tên nhóm Nhóm Cũ thành Nhóm Đẹp',
+      );
+      expect(ctx.savedMessages[1].content).toBe(
+        'Nguyễn Minh Anh đã cập nhật ảnh đại diện nhóm',
+      );
+      expect(ctx.savedMessages[1].createdAt.getTime()).toBeGreaterThan(
+        ctx.savedMessages[0].createdAt.getTime(),
+      );
+      const emitCalls = ctx.realtimeMock.emitToUsers.mock.calls as Array<
+        [string[], string, unknown]
+      >;
+      expect(
+        emitCalls.filter((call) => call[1] === 'message.created'),
+      ).toHaveLength(2);
+      expect(
+        emitCalls.filter((call) => call[1] === 'conversation.updated'),
+      ).toHaveLength(1);
+    });
+
+    it('gỡ ảnh đại diện nhóm tạo tin nhắn SYSTEM gỡ ảnh và không tạo tin nếu không thay đổi', async () => {
+      const ctx = setupGroupUpdateService();
+      ctx.convRepoMock.findOne.mockResolvedValue({
+        id: groupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm A',
+        avatarUrl: 'https://cdn.lyora.vn/old.webp',
+      });
+      ctx.memRepoMock.findOne.mockResolvedValue({
+        id: 'm-1',
+        conversationId: groupId,
+        userId: memberUserId,
+        role: ConversationMemberRole.MEMBER,
+      });
+      ctx.memRepoMock.find.mockResolvedValue([{ userId: memberUserId }]);
+
+      await ctx.svc.updateGroupTitle(memberUserId, groupId, {
+        avatarUrl: null,
+      });
+      expect(ctx.savedMessages).toHaveLength(1);
+      expect(ctx.savedMessages[0].content).toBe(
+        'Nguyễn Minh Anh đã gỡ ảnh đại diện nhóm',
+      );
+
+      // Không đổi gì -> không tạo thêm tin nhắn
+      ctx.convRepoMock.findOne.mockResolvedValue({
+        id: groupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm A',
+        avatarUrl: null,
+      });
+      await ctx.svc.updateGroupTitle(memberUserId, groupId, {
+        title: 'Nhóm A',
+        avatarUrl: null,
+      });
+      expect(ctx.savedMessages).toHaveLength(1);
+    });
+
+    it('chặn người ngoài nhóm sửa tên hoặc avatar (NotFoundException)', async () => {
+      const ctx = setupGroupUpdateService();
+      ctx.convRepoMock.findOne.mockResolvedValue({
+        id: groupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm Bí Mật',
+        avatarUrl: null,
+      });
+      ctx.memRepoMock.findOne.mockResolvedValue(null);
+
+      await expect(
+        ctx.svc.updateGroupTitle('outsider-id', groupId, {
+          title: 'Hack tên nhóm',
+        }),
+      ).rejects.toThrow(NotFoundException);
+      expect(ctx.savedMessages).toHaveLength(0);
     });
   });
 });

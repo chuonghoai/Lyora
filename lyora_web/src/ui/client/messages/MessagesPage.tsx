@@ -169,6 +169,7 @@ export const MessagesPage: React.FC = () => {
         isOpen={controller.isRenameGroupModalOpen}
         onClose={controller.handleCloseRenameGroupModal}
         currentTitle={controller.activeConversation?.title || ''}
+        currentAvatarUrl={controller.activeConversation?.avatarUrl ?? null}
         isUpdating={controller.isUpdatingGroupTitle}
         onSubmit={controller.handleUpdateGroupTitle}
       />

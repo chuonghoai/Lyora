@@ -12,6 +12,7 @@ import type {
   RemoveGroupMemberPayload,
   TransferGroupOwnershipPayload,
   UpdateGroupTitlePayload,
+  UploadGroupAvatarResponse,
 } from '../types/conversation.types';
 
 export interface IConversationRepository {
@@ -25,6 +26,9 @@ export interface IConversationRepository {
   createGroupConversation(
     payload: CreateGroupConversationPayload,
   ): Promise<ApiResponse<ConversationDetail>>;
+  uploadGroupAvatar(
+    file: File,
+  ): Promise<ApiResponse<UploadGroupAvatarResponse>>;
   updateGroupTitle(
     payload: UpdateGroupTitlePayload,
   ): Promise<ApiResponse<ConversationDetail>>;
@@ -87,15 +91,31 @@ export class ConversationRepository implements IConversationRepository {
     });
   }
 
+  async uploadGroupAvatar(
+    file: File,
+  ): Promise<ApiResponse<UploadGroupAvatarResponse>> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiClient.post<
+      ApiResponse<UploadGroupAvatarResponse>,
+      ApiResponse<UploadGroupAvatarResponse>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/group-avatar`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  }
+
   async updateGroupTitle(
     payload: UpdateGroupTitlePayload,
   ): Promise<ApiResponse<ConversationDetail>> {
+    const body: { title?: string; avatarUrl?: string | null } = {};
+    if (payload.title !== undefined) body.title = payload.title;
+    if (payload.avatarUrl !== undefined) body.avatarUrl = payload.avatarUrl;
     return apiClient.patch<
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
     >(
       `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${payload.conversationId}/title`,
-      { title: payload.title },
+      body,
     );
   }
 

@@ -9,6 +9,7 @@ export enum MessageType {
   VIDEO = 'VIDEO',
   AUDIO = 'AUDIO',
   POST = 'POST',
+  SYSTEM = 'SYSTEM',
 }
 
 export enum MessageReactionType {

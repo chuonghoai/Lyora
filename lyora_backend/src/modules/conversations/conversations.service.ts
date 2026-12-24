@@ -20,9 +20,17 @@ import { UserRole } from '../../common/enums/role.enum';
 import { UserBlocksService } from '../blocks/blocks.service';
 import { FriendsService } from '../friends/friends.service';
 import { Message } from '../messages/entities/message.entity';
-import { MessageConversationScope } from '../messages/enums/message.enums';
-import { LastMessageSummary } from '../messages/interfaces/message.interface';
+import {
+  MessageConversationScope,
+  MessageType,
+} from '../messages/enums/message.enums';
+import {
+  ConversationUpdatedPayload,
+  LastMessageSummary,
+  MessageResponse,
+} from '../messages/interfaces/message.interface';
 import { buildLastMessagePreviewText } from '../messages/messages.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { User } from '../users/entities/user.entity';
 import { AddGroupMembersDto } from './dto/add-group-members.dto';
 import { ConversationQueryDto } from './dto/conversation-query.dto';
@@ -73,6 +81,8 @@ export class ConversationsService {
     private readonly messageRepository?: Repository<Message>,
     @Optional()
     private readonly userBlocksService?: UserBlocksService,
+    @Optional()
+    private readonly realtimeGateway?: RealtimeGateway,
   ) {}
 
   /**
@@ -804,28 +814,189 @@ export class ConversationsService {
   }
 
   /**
-   * Cập nhật tên nhóm trò chuyện (Chỉ OWNER)
+   * Cập nhật tên nhóm và/hoặc ảnh đại diện nhóm trò chuyện (Mọi thành viên active trong nhóm)
+   * Tự động gửi tin nhắn hệ thống riêng biệt cho mỗi loại thay đổi và phát sự kiện realtime.
    */
   async updateGroupTitle(
     currentUserId: string,
     conversationId: string,
     dto: UpdateGroupTitleDto,
   ): Promise<ConversationDetailDto> {
-    const trimmedTitle = dto.title.trim();
-    if (trimmedTitle.length < 2 || trimmedTitle.length > 100) {
+    if (dto.title === undefined && dto.avatarUrl === undefined) {
       throw new BadRequestException(
-        'Tên nhóm phải có độ dài từ 2 đến 100 ký tự',
+        'Vui lòng cung cấp tên nhóm hoặc ảnh đại diện cần cập nhật',
       );
+    }
+
+    let trimmedTitle: string | undefined;
+    if (dto.title !== undefined) {
+      trimmedTitle = dto.title.trim();
+      if (trimmedTitle.length < 2 || trimmedTitle.length > 100) {
+        throw new BadRequestException(
+          'Tên nhóm phải có độ dài từ 2 đến 100 ký tự',
+        );
+      }
     }
 
     const { conversation } = await this.assertGroupMembership(
       currentUserId,
       conversationId,
-      true,
+      false,
     );
 
-    conversation.title = trimmedTitle;
-    await this.conversationRepository.save(conversation);
+    const previousTitle = (conversation.title ?? '').trim();
+    const nextTitle = trimmedTitle !== undefined ? trimmedTitle : previousTitle;
+    const titleChanged =
+      trimmedTitle !== undefined && nextTitle !== previousTitle;
+
+    const previousAvatarUrl = conversation.avatarUrl ?? null;
+    const nextAvatarUrl =
+      dto.avatarUrl !== undefined
+        ? dto.avatarUrl
+          ? dto.avatarUrl.trim().slice(0, 500)
+          : null
+        : previousAvatarUrl;
+    const avatarChanged =
+      dto.avatarUrl !== undefined && nextAvatarUrl !== previousAvatarUrl;
+
+    if (!titleChanged && !avatarChanged) {
+      return this.findById(currentUserId, conversationId);
+    }
+
+    const actor = await this.userRepository.findOne({
+      where: { id: currentUserId },
+      select: ['id', 'fullName', 'avatarUrl', 'role', 'isOnline'],
+    });
+    const actorName = actor?.fullName?.trim() || 'Thành viên nhóm';
+
+    const systemContents: string[] = [];
+    if (titleChanged) {
+      systemContents.push(
+        `${actorName} đã đổi tên nhóm ${previousTitle} thành ${nextTitle}`,
+      );
+    }
+    if (avatarChanged) {
+      systemContents.push(
+        nextAvatarUrl
+          ? `${actorName} đã cập nhật ảnh đại diện nhóm`
+          : `${actorName} đã gỡ ảnh đại diện nhóm`,
+      );
+    }
+
+    const baseTime = new Date();
+    const lastMessageTime = new Date(
+      baseTime.getTime() + Math.max(0, systemContents.length - 1),
+    );
+    conversation.title = nextTitle;
+    conversation.avatarUrl = nextAvatarUrl;
+    conversation.updatedAt = lastMessageTime;
+
+    let savedMessages: Message[] = [];
+    if (this.messageRepository) {
+      savedMessages = await this.dataSource.transaction(async (manager) => {
+        const convRepo = manager.getRepository(Conversation);
+        const msgRepo = manager.getRepository(Message);
+        const memRepo = manager.getRepository(ConversationMember);
+
+        await convRepo.save(conversation);
+
+        const created: Message[] = [];
+        for (let i = 0; i < systemContents.length; i += 1) {
+          const msgTime = new Date(baseTime.getTime() + i);
+          const msg = await msgRepo.save(
+            msgRepo.create({
+              conversationScope: MessageConversationScope.SOCIAL,
+              socialConversationId: conversation.id,
+              supportConversationId: null,
+              senderId: currentUserId,
+              type: MessageType.SYSTEM,
+              content: systemContents[i],
+              attachments: [],
+              sharedPostId: null,
+              sharedPostUrl: null,
+              replyToMessageId: null,
+              clientMessageId: null,
+              createdAt: msgTime,
+              updatedAt: msgTime,
+            }),
+          );
+          created.push(msg);
+        }
+
+        if (typeof memRepo.update === 'function') {
+          await memRepo.update(
+            { conversationId: conversation.id, userId: currentUserId },
+            { lastReadAt: lastMessageTime },
+          );
+        }
+
+        return created;
+      });
+    } else {
+      await this.conversationRepository.save(conversation);
+    }
+
+    if (this.realtimeGateway) {
+      const activeMembers = await this.memberRepository.find({
+        where: { conversationId: conversation.id, deletedAt: IsNull() },
+        select: ['userId'],
+      });
+      const memberIds = [...new Set(activeMembers.map((m) => m.userId))];
+
+      if (memberIds.length > 0) {
+        const senderSummary = {
+          id: currentUserId,
+          fullName: actorName,
+          avatarUrl: actor?.avatarUrl ?? null,
+          role: actor?.role ?? UserRole.CLIENT,
+          isOnline: Boolean(actor?.isOnline),
+        };
+
+        for (const msg of savedMessages) {
+          const payload: MessageResponse = {
+            id: msg.id,
+            scope: MessageConversationScope.SOCIAL,
+            conversationId: conversation.id,
+            conversationType: 'GROUP',
+            senderId: currentUserId,
+            sender: senderSummary,
+            type: MessageType.SYSTEM,
+            content: msg.content,
+            attachments: [],
+            sharedPostId: null,
+            sharedPostUrl: null,
+            sharedPost: null,
+            replyToMessageId: null,
+            replyTo: null,
+            clientMessageId: null,
+            createdAt: (msg.createdAt ?? baseTime).toISOString(),
+            updatedAt: (
+              msg.updatedAt ??
+              msg.createdAt ??
+              baseTime
+            ).toISOString(),
+          };
+          this.realtimeGateway.emitToUsers(
+            memberIds,
+            'message.created',
+            payload,
+          );
+        }
+
+        const updatedEvent: ConversationUpdatedPayload = {
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: conversation.id,
+          title: nextTitle,
+          avatarUrl: nextAvatarUrl,
+          updatedAt: lastMessageTime.toISOString(),
+        };
+        this.realtimeGateway.emitToUsers(
+          memberIds,
+          'conversation.updated',
+          updatedEvent,
+        );
+      }
+    }
 
     return this.findById(currentUserId, conversationId);
   }

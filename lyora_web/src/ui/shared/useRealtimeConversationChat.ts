@@ -23,10 +23,12 @@ import {
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
   sendTextMessageSchema,
+  syncConversationMetaCaches,
   useConversationMessagesQuery,
   useMessagesCacheActions,
   useSendMessageRealtimeMutation,
   type ChatMessage,
+  type ConversationUpdatedEvent,
   type MessageAttachment,
   type MessageConversationScope,
   type MessageReactionSummary,
@@ -348,7 +350,7 @@ export function useRealtimeConversationChat(
       if (!incoming || !incoming.id || !incoming.conversationId) return;
 
       appendMessage(incoming);
-      if (incoming.type !== 'TEXT') {
+      if (incoming.type !== 'TEXT' && incoming.type !== 'SYSTEM') {
         void invalidateConversationMedia(
           incoming.scope,
           incoming.conversationId,
@@ -475,10 +477,19 @@ export function useRealtimeConversationChat(
       previousStatus = nextStatus;
     });
 
+    const unsubscribeConversationUpdated = webSocketService.subscribe<{
+      payload?: ConversationUpdatedEvent;
+    }>('conversation.updated', (event) => {
+      const payload = event?.payload;
+      if (!payload || !payload.conversationId || !payload.scope) return;
+      syncConversationMetaCaches(queryClient, payload);
+    });
+
     return () => {
       unsubscribeMessage();
       unsubscribeTyping();
       unsubscribeReaction();
+      unsubscribeConversationUpdated();
       unsubscribeStatus();
     };
   }, [
@@ -486,6 +497,7 @@ export function useRealtimeConversationChat(
     currentUserId,
     invalidateConversationMedia,
     invalidateConversationMessages,
+    queryClient,
     updateMessageReactions,
   ]);
 

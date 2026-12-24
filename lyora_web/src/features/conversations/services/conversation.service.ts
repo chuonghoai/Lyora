@@ -15,6 +15,7 @@ import type {
   RemoveGroupMemberPayload,
   TransferGroupOwnershipPayload,
   UpdateGroupTitlePayload,
+  UploadGroupAvatarResponse,
 } from '../types/conversation.types';
 
 export class ConversationService {
@@ -49,6 +50,11 @@ export class ConversationService {
     payload: CreateGroupConversationPayload,
   ): Promise<ConversationDetail> {
     const response = await this.repository.createGroupConversation(payload);
+    return response.data;
+  }
+
+  async uploadGroupAvatar(file: File): Promise<UploadGroupAvatarResponse> {
+    const response = await this.repository.uploadGroupAvatar(file);
     return response.data;
   }
 

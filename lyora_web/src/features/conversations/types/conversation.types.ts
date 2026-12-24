@@ -64,7 +64,17 @@ export interface CreateGroupConversationPayload {
 
 export interface UpdateGroupTitlePayload {
   conversationId: string;
-  title: string;
+  title?: string;
+  avatarUrl?: string | null;
+}
+
+export interface UploadGroupAvatarResponse {
+  url: string;
+  publicId?: string;
+  format?: string;
+  width?: number;
+  height?: number;
+  bytes?: number;
 }
 
 export interface AddGroupMembersPayload {

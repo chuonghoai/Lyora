@@ -526,6 +526,22 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
     ? 'rounded-2xl bg-secondary/45 ring-2 ring-primary/30 transition-all duration-300 px-1 py-0.5'
     : '';
 
+  if (message.type === 'SYSTEM') {
+    return (
+      <div
+        data-message-id={message.id}
+        className={`flex justify-center py-1 px-2 ${highlightClass}`}
+      >
+        <span
+          title={timeFormatted || undefined}
+          className="inline-block max-w-[85%] rounded-full border border-border/70 bg-card/85 px-3.5 py-1 text-center text-xs text-muted leading-relaxed shadow-2xs"
+        >
+          {textContent}
+        </span>
+      </div>
+    );
+  }
+
   if (isOutgoing) {
     return (
       <div

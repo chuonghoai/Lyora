@@ -132,7 +132,7 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
                       : 'text-muted'
                   }`}
                 >
-                  {isGroup && (
+                  {isGroup && conversation.lastMessage.type !== 'SYSTEM' && (
                     <span className="font-medium text-foreground">
                       {conversation.lastMessage.senderName}:{' '}
                     </span>

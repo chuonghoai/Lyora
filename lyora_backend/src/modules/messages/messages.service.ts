@@ -337,6 +337,9 @@ export function buildLastMessagePreviewText(
   if (type === MessageType.POST) {
     return 'Đã chia sẻ một bài viết';
   }
+  if (type === MessageType.SYSTEM) {
+    return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
+  }
   return trimmed;
 }
 
@@ -1103,6 +1106,12 @@ export class MessagesService implements RealtimeMessagesService {
 
     let resolvedPostId: string | null = null;
     let resolvedPostUrl: string | null = dto.sharedPostUrl?.trim() || null;
+
+    if (dto.type === MessageType.SYSTEM) {
+      throw new BadRequestException(
+        'Không thể gửi trực tiếp tin nhắn hệ thống',
+      );
+    }
 
     if (dto.type === MessageType.TEXT) {
       if (trimmedContent.length === 0) {

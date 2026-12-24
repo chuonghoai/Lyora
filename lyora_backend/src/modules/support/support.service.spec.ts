@@ -13,6 +13,11 @@ import {
 } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PostAppeal } from '../posts/entities/post-appeal.entity';
+import { Message } from '../messages/entities/message.entity';
+import {
+  MessageConversationScope,
+  MessageType,
+} from '../messages/enums/message.enums';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { User } from '../users/entities/user.entity';
 import { SupportConversationMember } from './entities/support-conversation-member.entity';
@@ -1070,6 +1075,130 @@ describe('SupportService', () => {
         }),
       );
       expect(notificationsService.createSupportNotice).toHaveBeenCalledTimes(2);
+    });
+
+    it('gửi 2 tin nhắn SYSTEM riêng biệt và phát realtime khi đổi đồng thời tên và avatar nhóm ADMIN_GROUP', async () => {
+      const savedMessages: Message[] = [];
+      const messageRepoMock = {
+        create: jest.fn((data: Partial<Message>) => ({ ...data }) as Message),
+        save: jest.fn((data: Message) => {
+          const saved = {
+            ...data,
+            id: `admin-sys-${savedMessages.length + 1}`,
+          };
+          savedMessages.push(saved);
+          return Promise.resolve(saved);
+        }),
+        createQueryBuilder: jest.fn(() =>
+          makeQueryBuilderMock({
+            leftJoinAndSelect: jest.fn().mockReturnThis(),
+            addOrderBy: jest.fn().mockReturnThis(),
+          }),
+        ),
+        find: jest.fn().mockResolvedValue([]),
+      };
+      const realtimeGatewayMock = {
+        emitToUsers: jest.fn(),
+      };
+      const localTxManager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === SupportRequest) return supportRequestRepo;
+          if (entity === SupportConversation) return supportConvRepo;
+          if (entity === SupportConversationMember) return supportMemberRepo;
+          if (entity === SupportRequestHistory) return supportHistoryRepo;
+          if (entity === Message) return messageRepoMock;
+          if (entity === User) return userRepo;
+          return null;
+        }),
+      };
+      const localDataSource = {
+        transaction: jest.fn(
+          async <T>(cb: (manager: typeof localTxManager) => Promise<T>) =>
+            cb(localTxManager),
+        ),
+      };
+
+      const realtimeService = new SupportService(
+        supportRequestRepo as unknown as Repository<SupportRequest>,
+        supportConvRepo as unknown as Repository<SupportConversation>,
+        supportMemberRepo as unknown as Repository<SupportConversationMember>,
+        supportHistoryRepo as unknown as Repository<SupportRequestHistory>,
+        userRepo as unknown as Repository<User>,
+        postAppealRepo as unknown as Repository<PostAppeal>,
+        notificationsService as unknown as NotificationsService,
+        localDataSource as unknown as DataSource,
+        messageRepoMock as unknown as Repository<Message>,
+        realtimeGatewayMock as unknown as RealtimeGateway,
+      );
+
+      userRepo.findOne.mockResolvedValueOnce(adminAEntity);
+      supportConvRepo.findOne.mockResolvedValueOnce({
+        id: 'conv-group-rt',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm Cũ',
+        avatarUrl: null,
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      supportMemberRepo.findOne.mockResolvedValueOnce({
+        id: 'mem-a',
+        conversationId: 'conv-group-rt',
+        userId: adminA.id,
+        isActive: true,
+      });
+      supportConvRepo.save.mockResolvedValueOnce({
+        id: 'conv-group-rt',
+        type: SupportConversationType.ADMIN_GROUP,
+        subject: 'Nhóm Mới',
+        avatarUrl: '/uploads/profiles/admin-group.webp',
+        status: SupportConversationStatus.ACTIVE,
+        primaryAdminId: adminA.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      supportMemberRepo.find.mockResolvedValue([
+        { userId: adminA.id, isActive: true },
+        { userId: adminB.id, isActive: true },
+      ]);
+
+      await realtimeService.updateAdminGroupSubject(adminA, 'conv-group-rt', {
+        subject: 'Nhóm Mới',
+        avatarUrl: '/uploads/profiles/admin-group.webp',
+      });
+
+      expect(savedMessages).toHaveLength(2);
+      expect(savedMessages[0].type).toBe(MessageType.SYSTEM);
+      expect(savedMessages[0].conversationScope).toBe(
+        MessageConversationScope.SUPPORT,
+      );
+      expect(savedMessages[0].content).toBe(
+        'Quản trị viên A đã đổi tên nhóm Nhóm Cũ thành Nhóm Mới',
+      );
+      expect(savedMessages[1].content).toBe(
+        'Quản trị viên A đã cập nhật ảnh đại diện nhóm',
+      );
+      expect(savedMessages[1].createdAt.getTime()).toBeGreaterThan(
+        savedMessages[0].createdAt.getTime(),
+      );
+      expect(
+        (
+          realtimeGatewayMock.emitToUsers.mock.calls as Array<
+            [string[], string, unknown]
+          >
+        ).filter((call) => call[1] === 'message.created'),
+      ).toHaveLength(2);
+      expect(realtimeGatewayMock.emitToUsers).toHaveBeenCalledWith(
+        [adminA.id, adminB.id],
+        'conversation.updated',
+        expect.objectContaining({
+          scope: MessageConversationScope.SUPPORT,
+          conversationId: 'conv-group-rt',
+          title: 'Nhóm Mới',
+          avatarUrl: '/uploads/profiles/admin-group.webp',
+        }),
+      );
     });
 
     it('hỗ trợ đổi tên nhóm ADMIN_GROUP và rời nhóm có chuyển quyền primary admin', async () => {

@@ -12,6 +12,7 @@ import { RedisService } from '../../redis/redis.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
 import { User } from './entities/user.entity';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { UsersService } from './users.service';
 import { NotificationType } from '../notifications/entities/notification.entity';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -24,12 +25,15 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     Pick<RedisService, 'revokeAllUserSessions'>
   >;
 
+  const realtimeGatewayMock = { terminateSessions: jest.fn() };
+
   const selfId = '11111111-1111-4111-8111-111111111111';
   const targetId = '22222222-2222-4222-8222-222222222222';
   const mutualFriendId = '33333333-3333-4333-8333-333333333333';
   const otherFriendId = '44444444-4444-4444-8444-444444444444';
 
   beforeEach(() => {
+    realtimeGatewayMock.terminateSessions.mockClear();
     userRepository = {
       count: jest.fn(),
       create: jest.fn((payload) => payload as User),
@@ -46,13 +50,16 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     };
 
     redisServiceMock = {
-      revokeAllUserSessions: jest.fn().mockResolvedValue(undefined),
+      revokeAllUserSessions: jest.fn().mockResolvedValue(['s1', 's2']),
     };
 
     usersService = new UsersService(
       userRepository as Repository<User>,
       friendshipRepository as Repository<Friendship>,
       redisServiceMock as unknown as RedisService,
+      undefined,
+      undefined,
+      realtimeGatewayMock as unknown as RealtimeGateway,
     );
   });
 
@@ -544,6 +551,10 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     expect(redisServiceMock.revokeAllUserSessions).toHaveBeenCalledWith(
       targetId,
     );
+    expect(realtimeGatewayMock.terminateSessions).toHaveBeenCalledWith(
+      ['s1', 's2'],
+      'ACCOUNT_LOCKED',
+    );
   });
 
   it('unlockUser reactivates user and clears lock metadata', async () => {
@@ -717,6 +728,10 @@ describe('UsersService - Statistics, Profile Update & Public Profile', () => {
     expect(userRepository.softDelete).toHaveBeenCalledWith(targetId);
     expect(redisServiceMock.revokeAllUserSessions).toHaveBeenCalledWith(
       targetId,
+    );
+    expect(realtimeGatewayMock.terminateSessions).toHaveBeenCalledWith(
+      ['s1', 's2'],
+      'ACCOUNT_DELETED',
     );
   });
 

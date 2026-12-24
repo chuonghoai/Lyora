@@ -31,6 +31,7 @@ import {
   MessageType,
 } from './enums/message.enums';
 import {
+  buildLastMessagePreviewText,
   buildMessageReactionSummary,
   extractPostIdFromLinkInput,
   MessagesService,
@@ -269,6 +270,32 @@ describe('MessagesService', () => {
           content: '   ',
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('chặn người dùng tự gửi trực tiếp tin nhắn loại SYSTEM', async () => {
+      await expect(
+        service.sendMessageRealtime(clientA, {
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: socialConvId,
+          type: MessageType.SYSTEM,
+          content: 'Giả mạo tin hệ thống',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('buildLastMessagePreviewText hiển thị đúng nội dung cho tin nhắn SYSTEM và cắt tối đa 100 ký tự', () => {
+      expect(
+        buildLastMessagePreviewText(
+          MessageType.SYSTEM,
+          'An đã cập nhật ảnh đại diện nhóm',
+          [],
+        ),
+      ).toBe('An đã cập nhật ảnh đại diện nhóm');
+
+      const longSystemText = 'A'.repeat(120);
+      expect(
+        buildLastMessagePreviewText(MessageType.SYSTEM, longSystemText, []),
+      ).toBe(`${'A'.repeat(97)}...`);
     });
 
     it('hỗ trợ idempotency qua clientMessageId để không lưu trùng tin nhắn', async () => {

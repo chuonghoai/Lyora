@@ -5,6 +5,14 @@ import { toast, webSocketService } from '@/core';
 import { authKeys, authService } from '@/features/auth';
 import { ROUTES } from '@/routes/paths';
 
+const REVOKED_MESSAGES: Record<string, string> = {
+  ACCOUNT_LOCKED:
+    'Tài khoản của bạn đã bị khóa. Vui lòng đăng nhập lại để xem lý do hoặc liên hệ quản trị viên.',
+  ACCOUNT_DELETED: 'Tài khoản của bạn đã bị quản trị viên xóa khỏi hệ thống.',
+};
+const DEFAULT_REVOKED_MESSAGE =
+  'Phiên đăng nhập trên thiết bị này đã bị đăng xuất. Vui lòng đăng nhập lại.';
+
 /**
  * Tự động đăng xuất ngay khi phiên của thiết bị này bị thu hồi từ nơi khác,
  * và làm mới danh sách phiên khi tài khoản có phiên mới/kết thúc.
@@ -16,14 +24,14 @@ export function useSessionRevokedRealtime(): void {
 
   useEffect(() => {
     const unsubscribeRevoked = webSocketService.subscribe<{
-      payload?: { sessionId?: string };
+      payload?: { sessionId?: string; reason?: string };
     }>('session.revoked', (event) => {
       const sessionId = event?.payload?.sessionId;
       if (!sessionId || !authService.endRevokedSession(sessionId, { queryClient })) {
         return;
       }
       toast.clear();
-      toast.info('Phiên đăng nhập trên thiết bị này đã bị đăng xuất. Vui lòng đăng nhập lại.');
+      toast.info(REVOKED_MESSAGES[event.payload?.reason ?? ''] ?? DEFAULT_REVOKED_MESSAGE);
       navigate(ROUTES.AUTH.LOGIN, { replace: true, state: null });
     });
     const unsubscribeUpdated = webSocketService.subscribe('session.updated', () => {

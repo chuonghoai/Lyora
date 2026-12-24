@@ -197,6 +197,44 @@ describe('Thu hồi phiên đăng nhập (HTTP + Socket.IO thật, Redis in-memo
     });
   });
 
+  it('khóa tài khoản: mọi thiết bị đang mở nhận lý do ACCOUNT_LOCKED và bị chặn', async () => {
+    const a = await createSession('sess-a');
+    const b = await createSession('sess-b');
+    const socketA = openSocket(a.accessToken);
+    const socketB = openSocket(b.accessToken);
+    await Promise.all([waitForRoom('sess-a'), waitForRoom('sess-b')]);
+    const events = Promise.all(
+      [socketA, socketB].map((socket) =>
+        once<{ payload: { reason: string } }>(socket, 'session.revoked'),
+      ),
+    );
+
+    const target = { ...user, isOnline: true };
+    const users = new UsersService(
+      {
+        findOne: () => Promise.resolve(target),
+        save: (entity: unknown) => Promise.resolve(entity),
+      } as never,
+      undefined,
+      redis,
+      undefined,
+      undefined,
+      app.get(RealtimeGateway),
+    );
+    await users.lockUser(
+      { id: 'admin-1', email: 'admin@lyora.com', role: UserRole.ADMIN },
+      user.id,
+      { reason: 'Vi phạm quy định cộng đồng' },
+    );
+
+    expect((await events).map((event) => event.payload.reason)).toEqual([
+      'ACCOUNT_LOCKED',
+      'ACCOUNT_LOCKED',
+    ]);
+    expect((await call('GET', '/probe', a.accessToken)).status).toBe(401);
+    expect((await call('GET', '/probe', b.accessToken)).status).toBe(401);
+  });
+
   it('refresh giữ nguyên phiên, không sinh lịch sử giả; phiên hết hạn chuyển sang ENDED', async () => {
     const { refreshToken } = await createSession('sess-keep');
     const service = app.get(AuthService);

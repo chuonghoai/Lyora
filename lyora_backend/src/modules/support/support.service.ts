@@ -19,8 +19,13 @@ import {
   MessageConversationScope,
   MessageType,
 } from '../messages/enums/message.enums';
-import { LastMessageSummary } from '../messages/interfaces/message.interface';
+import {
+  ConversationUpdatedPayload,
+  LastMessageSummary,
+  MessageResponse,
+} from '../messages/interfaces/message.interface';
 import { buildLastMessagePreviewText } from '../messages/messages.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { User } from '../users/entities/user.entity';
 import { AddSupportMemberDto } from './dto/add-support-member.dto';
 import { CreateAdminDirectConversationDto } from './dto/create-admin-direct-conversation.dto';
@@ -150,6 +155,8 @@ export class SupportService {
     @Optional()
     @InjectRepository(Message)
     private readonly messageRepository?: Repository<Message>,
+    @Optional()
+    private readonly realtimeGateway?: RealtimeGateway,
   ) {}
 
   async createSupportRequest(
@@ -1328,10 +1335,12 @@ export class SupportService {
   ): Promise<SupportConversationDetailResponse> {
     const currentAdmin = await this.requireActiveAdmin(adminUser.id);
 
-    const updatedConv = await this.dataSource.transaction(async (manager) => {
+    const baseTime = new Date();
+    const txResult = await this.dataSource.transaction(async (manager) => {
       const convRepo = manager.getRepository(SupportConversation);
       const memberRepo = manager.getRepository(SupportConversationMember);
       const historyRepo = manager.getRepository(SupportRequestHistory);
+      const msgRepo = manager.getRepository(Message);
 
       const conversation = await convRepo.findOne({
         where: { id: conversationId },
@@ -1372,23 +1381,71 @@ export class SupportService {
         conversation.avatarUrl = nextAvatar;
       }
 
-      const saved = await convRepo.save(conversation);
       const subjectChanged = previousSubject !== nextSubject;
+      const systemContents: string[] = [];
       const detailParts: string[] = [];
       if (subjectChanged) {
         detailParts.push(
           `đã đổi tên nhóm từ "${previousSubject}" thành "${nextSubject}"`,
         );
+        systemContents.push(
+          `${currentAdmin.fullName} đã đổi tên nhóm ${previousSubject} thành ${nextSubject}`,
+        );
       }
       if (avatarChanged) {
         detailParts.push(
-          saved.avatarUrl
+          conversation.avatarUrl
             ? 'đã cập nhật ảnh đại diện nhóm'
             : 'đã gỡ ảnh đại diện nhóm',
+        );
+        systemContents.push(
+          conversation.avatarUrl
+            ? `${currentAdmin.fullName} đã cập nhật ảnh đại diện nhóm`
+            : `${currentAdmin.fullName} đã gỡ ảnh đại diện nhóm`,
         );
       }
       if (detailParts.length === 0) {
         detailParts.push(`đã cập nhật thông tin nhóm "${nextSubject}"`);
+      }
+
+      const lastMessageTime = new Date(
+        baseTime.getTime() + Math.max(0, systemContents.length - 1),
+      );
+      if (systemContents.length > 0) {
+        conversation.updatedAt = lastMessageTime;
+      }
+
+      const saved = await convRepo.save(conversation);
+
+      const savedMessages: Message[] = [];
+      if (systemContents.length > 0 && msgRepo) {
+        for (let i = 0; i < systemContents.length; i += 1) {
+          const msgTime = new Date(baseTime.getTime() + i);
+          const msg = await msgRepo.save(
+            msgRepo.create({
+              conversationScope: MessageConversationScope.SUPPORT,
+              socialConversationId: null,
+              supportConversationId: saved.id,
+              senderId: adminUser.id,
+              type: MessageType.SYSTEM,
+              content: systemContents[i],
+              attachments: [],
+              sharedPostId: null,
+              sharedPostUrl: null,
+              replyToMessageId: null,
+              clientMessageId: null,
+              createdAt: msgTime,
+              updatedAt: msgTime,
+            }),
+          );
+          savedMessages.push(msg);
+        }
+        if (typeof memberRepo.update === 'function') {
+          await memberRepo.update(
+            { conversationId: saved.id, userId: adminUser.id },
+            { lastReadAt: lastMessageTime },
+          );
+        }
       }
 
       await historyRepo.save(
@@ -1406,10 +1463,72 @@ export class SupportService {
         }),
       );
 
-      return saved;
+      return { saved, savedMessages, hasChanges: systemContents.length > 0 };
     });
 
-    return this.buildConversationDetail(updatedConv);
+    if (this.realtimeGateway && txResult.hasChanges) {
+      const activeMembers = await this.supportMemberRepository.find({
+        where: { conversationId: txResult.saved.id, isActive: true },
+        select: ['userId'],
+      });
+      const memberIds = [...new Set(activeMembers.map((m) => m.userId))];
+
+      if (memberIds.length > 0) {
+        const senderSummary = {
+          id: currentAdmin.id,
+          fullName: currentAdmin.fullName,
+          avatarUrl: currentAdmin.avatarUrl ?? null,
+          role: currentAdmin.role,
+          isOnline: Boolean(currentAdmin.isOnline),
+        };
+
+        for (const msg of txResult.savedMessages) {
+          const payload: MessageResponse = {
+            id: msg.id,
+            scope: MessageConversationScope.SUPPORT,
+            conversationId: txResult.saved.id,
+            conversationType: 'ADMIN_GROUP',
+            senderId: currentAdmin.id,
+            sender: senderSummary,
+            type: MessageType.SYSTEM,
+            content: msg.content,
+            attachments: [],
+            sharedPostId: null,
+            sharedPostUrl: null,
+            sharedPost: null,
+            replyToMessageId: null,
+            replyTo: null,
+            clientMessageId: null,
+            createdAt: (msg.createdAt ?? baseTime).toISOString(),
+            updatedAt: (
+              msg.updatedAt ??
+              msg.createdAt ??
+              baseTime
+            ).toISOString(),
+          };
+          this.realtimeGateway.emitToUsers(
+            memberIds,
+            'message.created',
+            payload,
+          );
+        }
+
+        const updatedEvent: ConversationUpdatedPayload = {
+          scope: MessageConversationScope.SUPPORT,
+          conversationId: txResult.saved.id,
+          title: txResult.saved.subject,
+          avatarUrl: txResult.saved.avatarUrl ?? null,
+          updatedAt: (txResult.saved.updatedAt ?? baseTime).toISOString(),
+        };
+        this.realtimeGateway.emitToUsers(
+          memberIds,
+          'conversation.updated',
+          updatedEvent,
+        );
+      }
+    }
+
+    return this.buildConversationDetail(txResult.saved);
   }
 
   async transferAdminGroupOwnership(

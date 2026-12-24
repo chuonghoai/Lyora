@@ -45,6 +45,9 @@ interface SocketActionResponse {
 
 type SocketAcknowledgement = (response: SocketActionResponse) => void;
 
+export type SessionTerminationReason =
+  'REVOKED' | 'ACCOUNT_LOCKED' | 'ACCOUNT_DELETED';
+
 interface RealtimeClientData {
   userId?: string;
   role?: UserRole;
@@ -198,23 +201,30 @@ export class RealtimeGateway
   }
 
   /** Báo cho mọi tab/thiết bị của các phiên bị thu hồi tự đăng xuất rồi ngắt socket. */
-  terminateSessions(sessionIds: string[]): void {
+  terminateSessions(
+    sessionIds: string[],
+    reason: SessionTerminationReason = 'REVOKED',
+  ): void {
     if (!this.server) return;
     for (const sessionId of new Set(sessionIds)) {
       const room = this.sessionRoom(sessionId);
       this.server
         .to(room)
-        .emit(SESSION_REVOKED_EVENT, this.buildSessionRevokedEvent(sessionId));
+        .emit(
+          SESSION_REVOKED_EVENT,
+          this.buildSessionRevokedEvent(sessionId, reason),
+        );
       this.server.in(room).disconnectSockets(true);
     }
   }
 
   private buildSessionRevokedEvent(
     sessionId: string,
-  ): RealtimeEvent<{ sessionId: string }> {
+    reason: SessionTerminationReason = 'REVOKED',
+  ): RealtimeEvent<{ sessionId: string; reason: SessionTerminationReason }> {
     return {
       type: SESSION_REVOKED_EVENT,
-      payload: { sessionId },
+      payload: { sessionId, reason },
       timestamp: new Date().toISOString(),
     };
   }

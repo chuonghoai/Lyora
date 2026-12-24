@@ -2,7 +2,7 @@ import type { PaginationMeta, UserRole } from '@/core';
 import type { PostMediaItem, PostVisibility } from '@/features/posts';
 
 export type MessageConversationScope = 'SOCIAL' | 'SUPPORT';
-export type MessageType = 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
+export type MessageType = 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST' | 'SYSTEM';
 export type MessageReactionType =
   | 'LIKE'
   | 'LOVE'
@@ -224,4 +224,12 @@ export interface MessageReadEvent {
   conversationId: string;
   userId: string;
   readAt: string;
+}
+
+export interface ConversationUpdatedEvent {
+  scope: MessageConversationScope;
+  conversationId: string;
+  title: string;
+  avatarUrl: string | null;
+  updatedAt: string;
 }

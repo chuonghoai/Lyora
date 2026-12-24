@@ -187,3 +187,11 @@ export interface MessageReadEventPayload {
   userId: string;
   readAt: string;
 }
+
+export interface ConversationUpdatedPayload {
+  scope: MessageConversationScope;
+  conversationId: string;
+  title: string;
+  avatarUrl: string | null;
+  updatedAt: string;
+}

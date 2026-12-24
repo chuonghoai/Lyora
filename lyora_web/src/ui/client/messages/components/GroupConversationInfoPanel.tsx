@@ -6,6 +6,7 @@ import type { MessagesController } from '../messages.controller';
 import {
   CloseIcon,
   CrownIcon,
+  ImageIcon,
   LogOutIcon,
   PencilIcon,
   TrashIcon,
@@ -74,6 +75,17 @@ export const GroupConversationInfoPanel: React.FC<
                 )}
               </div>
             )}
+            {controller && (
+              <button
+                type="button"
+                onClick={controller.handleOpenRenameGroupModal}
+                title="Đổi ảnh đại diện nhóm"
+                aria-label="Đổi ảnh đại diện nhóm"
+                className="absolute bottom-0 right-0 inline-flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-sm transition-colors hover:border-primary/40 hover:text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="mt-3 flex items-center justify-center gap-1.5 max-w-full px-2">
@@ -83,12 +95,12 @@ export const GroupConversationInfoPanel: React.FC<
             >
               {conversation.title}
             </h4>
-            {isCallerOwner && controller && (
+            {controller && (
               <button
                 type="button"
                 onClick={controller.handleOpenRenameGroupModal}
-                title="Đổi tên nhóm"
-                aria-label="Đổi tên nhóm"
+                title="Chỉnh sửa thông tin nhóm"
+                aria-label="Chỉnh sửa thông tin nhóm"
                 className="p-1 rounded-md min-h-[32px] min-w-[32px] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 motion-reduce:transition-none transition-colors cursor-pointer text-muted hover:text-primary hover:bg-primary/5"
               >
                 <PencilIcon className="h-3.5 w-3.5" />

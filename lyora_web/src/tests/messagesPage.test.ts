@@ -1,13 +1,27 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import { CORE_CONSTANTS } from '@/core';
 import {
+  conversationKeys,
+  ConversationService,
   createDirectConversationSchema,
   createGroupConversationSchema,
   type ConversationDetail,
   type ConversationMember,
   type ConversationSummary,
   type FriendUser,
+  type IConversationRepository,
 } from '@/features/conversations';
+import {
+  formatLastMessagePreview,
+  syncConversationMetaCaches,
+  type ChatMessage,
+} from '@/features/messages';
+import { supportKeys } from '@/features/support/hooks/support.keys';
+import {
+  computeMessageClusterTimestampSet,
+  getCopyableMessageText,
+} from '@/ui/shared/chatMessageHelpers';
 import type { MessagesController } from '@/ui/client/messages/messages.controller';
 
 describe('Messages Page & Conversation Management Contracts', () => {
@@ -167,5 +181,187 @@ describe('Messages Page & Conversation Management Contracts', () => {
     >;
     const isFriendValid: CheckFriend = true;
     expect(isFriendValid).toBe(true);
+  });
+
+  it('TC-CONV-06: tin nhắn SYSTEM định dạng preview đúng, không tính vào cụm timestamp và không sao chép', () => {
+    const baseMsg: ChatMessage = {
+      id: 'sys-1',
+      scope: 'SOCIAL',
+      conversationId: 'conv-1',
+      senderId: 'user-1',
+      sender: {
+        id: 'user-1',
+        fullName: 'Minh Anh',
+        avatarUrl: null,
+        role: 'CLIENT',
+        isOnline: true,
+      },
+      type: 'SYSTEM',
+      content: 'Minh Anh đã đổi tên nhóm Nhóm Cũ thành Nhóm Mới',
+      attachments: [],
+      sharedPostId: null,
+      sharedPostUrl: null,
+      sharedPost: null,
+      clientMessageId: null,
+      createdAt: '2026-12-24T08:00:00.000Z',
+      updatedAt: '2026-12-24T08:00:00.000Z',
+    };
+
+    expect(formatLastMessagePreview(baseMsg)).toBe(
+      'Minh Anh đã đổi tên nhóm Nhóm Cũ thành Nhóm Mới',
+    );
+    expect(
+      formatLastMessagePreview({ ...baseMsg, content: 'x'.repeat(120) }),
+    ).toBe(`${'x'.repeat(97)}...`);
+    expect(getCopyableMessageText(baseMsg)).toBe('');
+
+    const visibleTs = computeMessageClusterTimestampSet([
+      { id: 'm1', type: 'TEXT', createdAt: '2026-12-24T08:00:00.000Z' },
+      { id: 'sys-1', type: 'SYSTEM', createdAt: '2026-12-24T08:05:00.000Z' },
+      { id: 'm2', type: 'TEXT', createdAt: '2026-12-24T08:10:00.000Z' },
+    ]);
+    expect(visibleTs.has('sys-1')).toBe(false);
+    expect(visibleTs.has('m1')).toBe(false);
+    expect(visibleTs.has('m2')).toBe(true);
+  });
+
+  it('TC-CONV-07: syncConversationMetaCaches cập nhật tên và avatar realtime cho cả SOCIAL và SUPPORT', () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(conversationKeys.detail('conv-s1'), {
+      id: 'conv-s1',
+      type: 'GROUP',
+      title: 'Cũ',
+      avatarUrl: null,
+      createdAt: '2026-12-24T01:00:00.000Z',
+      updatedAt: '2026-12-24T01:00:00.000Z',
+      members: [],
+    });
+    queryClient.setQueryData(conversationKeys.list({}), [
+      {
+        id: 'conv-s1',
+        type: 'GROUP',
+        title: 'Cũ',
+        avatarUrl: null,
+        memberCount: 3,
+        createdAt: '2026-12-24T01:00:00.000Z',
+        updatedAt: '2026-12-24T01:00:00.000Z',
+      },
+    ]);
+
+    syncConversationMetaCaches(queryClient, {
+      scope: 'SOCIAL',
+      conversationId: 'conv-s1',
+      title: 'Mới',
+      avatarUrl: 'https://cdn.lyora.vn/new.png',
+      updatedAt: '2026-12-24T02:00:00.000Z',
+    });
+
+    expect(
+      queryClient.getQueryData<ConversationDetail>(
+        conversationKeys.detail('conv-s1'),
+      ),
+    ).toMatchObject({
+      title: 'Mới',
+      avatarUrl: 'https://cdn.lyora.vn/new.png',
+    });
+    expect(
+      queryClient.getQueryData<ConversationSummary[]>(
+        conversationKeys.list({}),
+      )?.[0],
+    ).toMatchObject({
+      title: 'Mới',
+      avatarUrl: 'https://cdn.lyora.vn/new.png',
+    });
+
+    queryClient.setQueryData(supportKeys.adminConversationDetail('conv-a1'), {
+      id: 'conv-a1',
+      type: 'ADMIN_GROUP',
+      subject: 'Admin Cũ',
+      avatarUrl: null,
+      updatedAt: '2026-12-24T01:00:00.000Z',
+    });
+    queryClient.setQueryData(supportKeys.adminConversationList({}), {
+      items: [
+        {
+          id: 'conv-a1',
+          type: 'ADMIN_GROUP',
+          subject: 'Admin Cũ',
+          avatarUrl: null,
+          updatedAt: '2026-12-24T01:00:00.000Z',
+        },
+      ],
+      meta: {
+        page: 1,
+        limit: 20,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPrevPage: false,
+      },
+    });
+
+    syncConversationMetaCaches(queryClient, {
+      scope: 'SUPPORT',
+      conversationId: 'conv-a1',
+      title: 'Admin Mới',
+      avatarUrl: 'https://cdn.lyora.vn/admin.png',
+      updatedAt: '2026-12-24T03:00:00.000Z',
+    });
+
+    expect(
+      queryClient.getQueryData<{ subject: string; avatarUrl: string | null }>(
+        supportKeys.adminConversationDetail('conv-a1'),
+      ),
+    ).toMatchObject({
+      subject: 'Admin Mới',
+      avatarUrl: 'https://cdn.lyora.vn/admin.png',
+    });
+  });
+
+  it('TC-CONV-08: ConversationService hỗ trợ uploadGroupAvatar và updateGroupTitle kèm avatarUrl', async () => {
+    const repoMock: IConversationRepository = {
+      getConversations: vi.fn(),
+      getConversationDetail: vi.fn(),
+      createDirectConversation: vi.fn(),
+      createGroupConversation: vi.fn(),
+      uploadGroupAvatar: vi.fn().mockResolvedValue({
+        success: true,
+        data: { url: 'https://cdn.lyora.vn/avatar.webp' },
+      }),
+      updateGroupTitle: vi.fn().mockResolvedValue({
+        success: true,
+        data: {
+          id: 'conv-1',
+          type: 'GROUP',
+          title: 'Tên Mới',
+          avatarUrl: 'https://cdn.lyora.vn/avatar.webp',
+          members: [],
+          createdAt: '',
+          updatedAt: '',
+        },
+      }),
+      addGroupMembers: vi.fn(),
+      removeMember: vi.fn(),
+      transferOwnership: vi.fn(),
+      leaveGroup: vi.fn(),
+      dissolveGroup: vi.fn(),
+    };
+    const svc = new ConversationService(repoMock);
+    const fakeFile = new File(['img'], 'avatar.webp', { type: 'image/webp' });
+    const uploaded = await svc.uploadGroupAvatar(fakeFile);
+    expect(uploaded.url).toBe('https://cdn.lyora.vn/avatar.webp');
+    expect(repoMock.uploadGroupAvatar).toHaveBeenCalledWith(fakeFile);
+
+    const updated = await svc.updateGroupTitle({
+      conversationId: 'conv-1',
+      title: 'Tên Mới',
+      avatarUrl: uploaded.url,
+    });
+    expect(repoMock.updateGroupTitle).toHaveBeenCalledWith({
+      conversationId: 'conv-1',
+      title: 'Tên Mới',
+      avatarUrl: 'https://cdn.lyora.vn/avatar.webp',
+    });
+    expect(updated.avatarUrl).toBe('https://cdn.lyora.vn/avatar.webp');
   });
 });

@@ -11,6 +11,7 @@ export * from './hooks/use-conversation-detail.query';
 export * from './hooks/use-create-direct-conversation.mutation';
 export * from './hooks/use-create-group-conversation.mutation';
 export * from './hooks/use-update-group-title.mutation';
+export * from './hooks/use-upload-group-avatar.mutation';
 export * from './hooks/use-add-group-members.mutation';
 export * from './hooks/use-remove-group-member.mutation';
 export * from './hooks/use-transfer-group-ownership.mutation';

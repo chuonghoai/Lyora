@@ -381,12 +381,16 @@ export const AdminConversationSidebar: React.FC<
                       }`}
                     >
                       {conv.lastMessage ? (
-                        <>
-                          <span className="font-medium text-foreground">
-                            {conv.lastMessage.senderName}:{' '}
-                          </span>
-                          {conv.lastMessage.previewText}
-                        </>
+                        conv.lastMessage.type === 'SYSTEM' ? (
+                          conv.lastMessage.previewText
+                        ) : (
+                          <>
+                            <span className="font-medium text-foreground">
+                              {conv.lastMessage.senderName}:{' '}
+                            </span>
+                            {conv.lastMessage.previewText}
+                          </>
+                        )
                       ) : (
                         meta.subtitle
                       )}
