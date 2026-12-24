@@ -10,6 +10,7 @@ import { TransformResponseInterceptor } from './common/interceptors/transform.in
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
   const configService = app.get(ConfigService);
   const reflector = app.get(Reflector);
 
