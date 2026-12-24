@@ -1159,14 +1159,30 @@ describe('SupportService', () => {
         updatedAt: new Date(),
       });
       supportMemberRepo.find.mockResolvedValue([
-        { userId: adminA.id, isActive: true },
-        { userId: adminB.id, isActive: true },
+        {
+          id: 'mem-a',
+          conversationId: 'conv-group-rt',
+          userId: adminA.id,
+          memberRole: SupportConversationMemberRole.PRIMARY_ADMIN,
+          joinedAt: new Date(),
+          isActive: true,
+        },
+        {
+          id: 'mem-b',
+          conversationId: 'conv-group-rt',
+          userId: adminB.id,
+          memberRole: SupportConversationMemberRole.ADMIN_COLLABORATOR,
+          joinedAt: new Date(),
+          isActive: true,
+        },
       ]);
 
       await realtimeService.updateAdminGroupSubject(adminA, 'conv-group-rt', {
         subject: 'Nhóm Mới',
         avatarUrl: '/uploads/profiles/admin-group.webp',
       });
+
+      expect(supportMemberRepo.find).toHaveBeenCalledTimes(1);
 
       expect(savedMessages).toHaveLength(2);
       expect(savedMessages[0].type).toBe(MessageType.SYSTEM);

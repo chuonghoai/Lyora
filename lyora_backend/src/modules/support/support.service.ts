@@ -1466,12 +1466,15 @@ export class SupportService {
       return { saved, savedMessages, hasChanges: systemContents.length > 0 };
     });
 
+    // Dựng response trước rồi mới phát WebSocket để tránh khung chat cập nhật trước lúc API trả về và báo thành công
+    const detail = await this.buildConversationDetail(txResult.saved);
+
     if (this.realtimeGateway && txResult.hasChanges) {
-      const activeMembers = await this.supportMemberRepository.find({
-        where: { conversationId: txResult.saved.id, isActive: true },
-        select: ['userId'],
-      });
-      const memberIds = [...new Set(activeMembers.map((m) => m.userId))];
+      const memberIds = [
+        ...new Set(
+          detail.members.filter((m) => m.isActive).map((m) => m.userId),
+        ),
+      ];
 
       if (memberIds.length > 0) {
         const senderSummary = {
@@ -1528,7 +1531,7 @@ export class SupportService {
       }
     }
 
-    return this.buildConversationDetail(txResult.saved);
+    return detail;
   }
 
   async transferAdminGroupOwnership(

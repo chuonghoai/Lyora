@@ -48,6 +48,7 @@ export const RenameGroupModal: React.FC<RenameGroupModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const wasOpenRef = useRef(false);
 
   const revokeObjectUrl = () => {
     if (objectUrlRef.current) {
@@ -56,14 +57,31 @@ export const RenameGroupModal: React.FC<RenameGroupModalProps> = ({
     }
   };
 
+  // Chỉ khởi tạo lại form khi modal chuyển trạng thái đóng -> mở (tránh reset khi đang submit hoặc nhận realtime)
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      revokeObjectUrl();
+      setTitle(currentTitle);
+      setAvatarFile(null);
+      setAvatarPreviewUrl(currentAvatarUrl ?? null);
+      setRemoveAvatar(false);
+      setErrorMsg(null);
+    } else if (!isOpen && wasOpenRef.current) {
+      revokeObjectUrl();
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen, currentTitle, currentAvatarUrl]);
+
+  // Thu hồi object URL khi component unmount
+  useEffect(() => {
+    return () => {
+      revokeObjectUrl();
+    };
+  }, []);
+
+  // Lắng nghe phím Escape để đóng modal khi không đang gửi yêu cầu
   useEffect(() => {
     if (!isOpen) return;
-    revokeObjectUrl();
-    setTitle(currentTitle);
-    setAvatarFile(null);
-    setAvatarPreviewUrl(currentAvatarUrl ?? null);
-    setRemoveAvatar(false);
-    setErrorMsg(null);
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !isUpdating) {
         onClose();
@@ -72,9 +90,8 @@ export const RenameGroupModal: React.FC<RenameGroupModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      revokeObjectUrl();
     };
-  }, [isOpen, currentTitle, currentAvatarUrl, isUpdating, onClose]);
+  }, [isOpen, isUpdating, onClose]);
 
   if (!isOpen) return null;
 

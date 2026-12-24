@@ -485,10 +485,14 @@ describe('ConversationsService', () => {
           return Promise.resolve(saved);
         }),
       };
+      const callOrder: string[] = [];
       const memUpdateMock = jest.fn().mockResolvedValue({ affected: 1 });
       const memRepoMock = {
         findOne: jest.fn(),
-        find: jest.fn(),
+        find: jest.fn().mockImplementation(() => {
+          callOrder.push('memRepo.find');
+          return Promise.resolve([]);
+        }),
         update: memUpdateMock,
       };
       const convRepoMock = {
@@ -522,7 +526,9 @@ describe('ConversationsService', () => {
         ),
       };
       const realtimeMock = {
-        emitToUsers: jest.fn(),
+        emitToUsers: jest.fn().mockImplementation(() => {
+          callOrder.push('realtime.emitToUsers');
+        }),
       };
 
       const svc = new ConversationsService(
@@ -537,18 +543,6 @@ describe('ConversationsService', () => {
         realtimeMock as never,
       );
 
-      jest.spyOn(svc, 'findById').mockImplementation(() =>
-        Promise.resolve({
-          id: groupId,
-          type: ConversationType.GROUP,
-          title: 'placeholder',
-          avatarUrl: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          members: [],
-        }),
-      );
-
       return {
         svc,
         savedMessages,
@@ -557,8 +551,27 @@ describe('ConversationsService', () => {
         userRepoMock,
         memUpdateMock,
         realtimeMock,
+        callOrder,
       };
     }
+
+    const mockMember = (
+      id: string,
+      userId: string,
+      role: ConversationMemberRole,
+      fullName: string,
+    ) => ({
+      id,
+      userId,
+      role,
+      joinedAt: new Date('2026-12-01T00:00:00.000Z'),
+      user: {
+        id: userId,
+        fullName,
+        avatarUrl: null,
+        isOnline: true,
+      },
+    });
 
     it('cho phép thành viên thường (MEMBER) đổi tên nhóm và tạo 1 tin nhắn SYSTEM', async () => {
       const ctx = setupGroupUpdateService();
@@ -567,6 +580,8 @@ describe('ConversationsService', () => {
         type: ConversationType.GROUP,
         title: 'Nhóm Cũ',
         avatarUrl: null,
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-01T00:00:00.000Z'),
       });
       ctx.memRepoMock.findOne.mockResolvedValue({
         id: 'm-1',
@@ -574,15 +589,35 @@ describe('ConversationsService', () => {
         userId: memberUserId,
         role: ConversationMemberRole.MEMBER,
       });
-      ctx.memRepoMock.find.mockResolvedValue([
-        { userId: ownerUserId },
-        { userId: memberUserId },
-      ]);
+      ctx.memRepoMock.find.mockImplementation(() => {
+        ctx.callOrder.push('memRepo.find');
+        return Promise.resolve([
+          mockMember(
+            'm-owner',
+            ownerUserId,
+            ConversationMemberRole.OWNER,
+            'Trưởng Nhóm',
+          ),
+          mockMember(
+            'm-1',
+            memberUserId,
+            ConversationMemberRole.MEMBER,
+            'Nguyễn Minh Anh',
+          ),
+        ]);
+      });
 
-      await ctx.svc.updateGroupTitle(memberUserId, groupId, {
+      const result = await ctx.svc.updateGroupTitle(memberUserId, groupId, {
         title: 'Nhóm Mới',
       });
 
+      expect(result.title).toBe('Nhóm Mới');
+      expect(ctx.convRepoMock.findOne).toHaveBeenCalledTimes(1);
+      expect(ctx.callOrder[0]).toBe('memRepo.find');
+      expect(ctx.callOrder.slice(1)).toEqual([
+        'realtime.emitToUsers',
+        'realtime.emitToUsers',
+      ]);
       expect(ctx.savedMessages).toHaveLength(1);
       expect(ctx.savedMessages[0].type).toBe(MessageType.SYSTEM);
       expect(ctx.savedMessages[0].conversationScope).toBe(
@@ -619,6 +654,8 @@ describe('ConversationsService', () => {
         type: ConversationType.GROUP,
         title: 'Nhóm Cũ',
         avatarUrl: null,
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-01T00:00:00.000Z'),
       });
       ctx.memRepoMock.findOne.mockResolvedValue({
         id: 'm-1',
@@ -627,8 +664,18 @@ describe('ConversationsService', () => {
         role: ConversationMemberRole.MEMBER,
       });
       ctx.memRepoMock.find.mockResolvedValue([
-        { userId: ownerUserId },
-        { userId: memberUserId },
+        mockMember(
+          'm-owner',
+          ownerUserId,
+          ConversationMemberRole.OWNER,
+          'Trưởng Nhóm',
+        ),
+        mockMember(
+          'm-1',
+          memberUserId,
+          ConversationMemberRole.MEMBER,
+          'Nguyễn Minh Anh',
+        ),
       ]);
 
       await ctx.svc.updateGroupTitle(memberUserId, groupId, {
@@ -664,6 +711,8 @@ describe('ConversationsService', () => {
         type: ConversationType.GROUP,
         title: 'Nhóm A',
         avatarUrl: 'https://cdn.lyora.vn/old.webp',
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-01T00:00:00.000Z'),
       });
       ctx.memRepoMock.findOne.mockResolvedValue({
         id: 'm-1',
@@ -671,7 +720,14 @@ describe('ConversationsService', () => {
         userId: memberUserId,
         role: ConversationMemberRole.MEMBER,
       });
-      ctx.memRepoMock.find.mockResolvedValue([{ userId: memberUserId }]);
+      ctx.memRepoMock.find.mockResolvedValue([
+        mockMember(
+          'm-1',
+          memberUserId,
+          ConversationMemberRole.MEMBER,
+          'Nguyễn Minh Anh',
+        ),
+      ]);
 
       await ctx.svc.updateGroupTitle(memberUserId, groupId, {
         avatarUrl: null,

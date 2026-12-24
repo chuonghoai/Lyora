@@ -617,6 +617,18 @@ export class ConversationsService {
       throw new NotFoundException('Cuộc hội thoại không tồn tại');
     }
 
+    return this.buildConversationDetailFromLoaded(currentUserId, conversation);
+  }
+
+  /**
+   * Dựng ConversationDetailDto từ entity Conversation đã nạp sẵn (tránh truy vấn lặp).
+   */
+  private async buildConversationDetailFromLoaded(
+    currentUserId: string,
+    conversation: Conversation,
+  ): Promise<ConversationDetailDto> {
+    const conversationId = conversation.id;
+
     // 3. Nạp danh sách thành viên kèm User an toàn (Bảo mật: Không email)
     const members = await this.memberRepository.find({
       where: { conversationId, deletedAt: IsNull() },
@@ -860,7 +872,10 @@ export class ConversationsService {
       dto.avatarUrl !== undefined && nextAvatarUrl !== previousAvatarUrl;
 
     if (!titleChanged && !avatarChanged) {
-      return this.findById(currentUserId, conversationId);
+      return this.buildConversationDetailFromLoaded(
+        currentUserId,
+        conversation,
+      );
     }
 
     const actor = await this.userRepository.findOne({
@@ -936,12 +951,14 @@ export class ConversationsService {
       await this.conversationRepository.save(conversation);
     }
 
+    // Dựng response trước rồi mới phát WebSocket để HTTP hoàn tất ngay, tránh chat cập nhật trước toast thành công
+    const detail = await this.buildConversationDetailFromLoaded(
+      currentUserId,
+      conversation,
+    );
+
     if (this.realtimeGateway) {
-      const activeMembers = await this.memberRepository.find({
-        where: { conversationId: conversation.id, deletedAt: IsNull() },
-        select: ['userId'],
-      });
-      const memberIds = [...new Set(activeMembers.map((m) => m.userId))];
+      const memberIds = [...new Set(detail.members.map((m) => m.userId))];
 
       if (memberIds.length > 0) {
         const senderSummary = {
@@ -998,7 +1015,7 @@ export class ConversationsService {
       }
     }
 
-    return this.findById(currentUserId, conversationId);
+    return detail;
   }
 
   /**

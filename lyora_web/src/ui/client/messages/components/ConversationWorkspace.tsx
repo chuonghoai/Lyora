@@ -232,12 +232,12 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
       />
 
       {controller.canShowSummarizeButton && (
-        <div className="flex shrink-0 items-center justify-center border-t border-border/70 bg-card px-4 py-2">
+        <div className="flex shrink-0 items-center justify-center px-4 py-2">
           <button
             type="button"
             disabled={controller.isSummarizingMessages}
             onClick={() => void controller.handleSummarizeConversationMessages()}
-            className="inline-flex items-center gap-2 rounded-full border border-secondary-strong/70 bg-secondary/60 px-4 py-1.5 text-xs font-semibold text-primary-active transition-colors hover:bg-secondary active:bg-secondary-strong/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-full border border-secondary-strong/70 bg-secondary/60 px-4 py-1.5 text-xs font-semibold text-primary-active transition-colors hover:bg-secondary active:bg-secondary-strong/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60"
           >
             {controller.isSummarizingMessages ? (
               <>

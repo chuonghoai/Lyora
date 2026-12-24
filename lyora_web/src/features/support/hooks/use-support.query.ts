@@ -463,7 +463,9 @@ export function useUpdateAdminGroupSubjectMutation() {
       avatarUrl,
     }: UpdateAdminGroupSubjectPayload) =>
       supportService.updateAdminGroupSubject(conversationId, subject, avatarUrl),
-    onSuccess: (data) => primeAdminConversationCaches(queryClient, data),
+    onSuccess: (data) => {
+      void primeAdminConversationCaches(queryClient, data);
+    },
   });
 }
 
