@@ -272,6 +272,10 @@ export function useAiChatCacheActions() {
               beforeId: pageParam,
               limit: AI_MESSAGES_PAGE_SIZE,
             }),
+          getNextPageParam: (lastPage: PaginatedAiMessages) =>
+            lastPage.hasMore && lastPage.nextBeforeId
+              ? lastPage.nextBeforeId
+              : undefined,
           staleTime: AI_MESSAGES_STALE_MS,
         });
       },

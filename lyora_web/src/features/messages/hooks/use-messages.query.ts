@@ -912,6 +912,10 @@ export function useMessagesCacheActions() {
               beforeId: pageParam,
               limit: DEFAULT_MESSAGES_PAGE_SIZE,
             }),
+          getNextPageParam: (lastPage: PaginatedMessages) =>
+            lastPage.hasMore && lastPage.nextBeforeId
+              ? lastPage.nextBeforeId
+              : undefined,
           staleTime: MESSAGES_STALE_TIME_MS,
         });
       },
