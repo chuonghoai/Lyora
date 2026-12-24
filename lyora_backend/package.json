@@ -11,7 +11,7 @@
     "start": "nest start",
     "start:dev": "node script/dev-runner.mjs",
     "start:debug": "node script/dev-runner.mjs --debug",
-    "start:prod": "node dist/main",
+    "start:prod": "node dist/src/main",
     "seed:create": "ts-node -r tsconfig-paths/register seed/createSeedDB.ts",
     "seed:mock-suggestions": "ts-node -r tsconfig-paths/register seed/friendSuggestionsMock.seed.ts",
     "seed:mock-suggestions:clean": "ts-node -r tsconfig-paths/register seed/friendSuggestionsMock.seed.ts --clean",

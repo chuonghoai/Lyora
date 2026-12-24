@@ -12,7 +12,7 @@
     "lyora_web"
   ],
   "scripts": {
-    "backend:install": "npm ci --workspace=lyora_backend --include-workspace-root=false",
+    "backend:install": "npm ci --workspace=lyora_backend --include-workspace-root=false --include=dev",
     "backend:dev": "npm run start:dev --workspace=lyora_backend",
     "backend:build": "npm run build --workspace=lyora_backend",
     "backend:start": "npm run start:prod --workspace=lyora_backend",
@@ -23,7 +23,7 @@
     "backend:db:reset": "npm run seed:reset --workspace=lyora_backend",
     "migration:run": "npm run migration:run --workspace=lyora_backend",
 
-    "web:install": "npm ci --workspace=lyora_web --include-workspace-root=false",
+    "web:install": "npm ci --workspace=lyora_web --include-workspace-root=false --include=dev",
     "web:dev": "npm run dev --workspace=lyora_web",
     "web:build": "npm run build --workspace=lyora_web",
     "web:preview": "npm run preview --workspace=lyora_web",
