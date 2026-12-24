@@ -18,8 +18,13 @@ import {
   AuthenticatedUser,
   JwtPayload,
 } from '../../common/interfaces/authenticated-user.interface';
-import { RedisService, StoredSessionMetadata } from '../../redis/redis.service';
+import {
+  RedisService,
+  SessionEndReason,
+  StoredSessionMetadata,
+} from '../../redis/redis.service';
 import { MailService } from '../mail/mail.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { User } from '../users/entities/user.entity';
 import {
   buildAvatarViolation,
@@ -43,8 +48,12 @@ import {
   RequestSessionMeta,
 } from './utils/session-device.util';
 
+/** CURRENT: phiên đang gọi API; ACTIVE: phiên khác còn hiệu lực; ENDED: lịch sử. */
+export type AuthSessionStatus = 'CURRENT' | 'ACTIVE' | 'ENDED';
+
 export interface AuthSessionItemResponse {
   sessionId: string;
+  status: AuthSessionStatus;
   isCurrent: boolean;
   deviceLabel: string;
   browser: string;
@@ -53,6 +62,8 @@ export interface AuthSessionItemResponse {
   userAgent: string | null;
   createdAt: string;
   lastActiveAt: string;
+  endedAt: string | null;
+  endReason: SessionEndReason | null;
 }
 
 export interface AuthTokenResponse {
@@ -90,6 +101,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly mailService: MailService,
+    private readonly realtimeGateway: RealtimeGateway,
   ) {}
 
   async sendRegisterOtp(
@@ -278,10 +290,11 @@ export class AuthService {
     }
 
     await this.usersService.updatePassword(user.id, dto.newPassword);
-    await Promise.all([
-      this.redisService.delResetToken(normalizedEmail),
+    const [revokedSessionIds] = await Promise.all([
       this.redisService.revokeAllUserSessions(user.id),
+      this.redisService.delResetToken(normalizedEmail),
     ]);
+    this.realtimeGateway.terminateSessions(revokedSessionIds);
 
     return { success: true };
   }
@@ -320,9 +333,9 @@ export class AuthService {
       );
     }
 
-    await this.redisService.revokeSession(payload.sub, payload.sessionId);
     const user = await this.usersService.findById(payload.sub);
     if (!user.isActive) {
+      await this.redisService.revokeSession(payload.sub, payload.sessionId);
       throw new ForbiddenException({
         message: 'Tài khoản của bạn đã bị khóa.',
         error: 'Forbidden',
@@ -339,12 +352,26 @@ export class AuthService {
     const nowIso = new Date().toISOString();
     const isLegacyCreatedAt =
       storedRecord.createdAt === new Date(0).toISOString();
-    return this.issueTokens(user, {
-      userAgent: sessionMeta?.userAgent ?? storedRecord.userAgent,
-      ip: sessionMeta?.ip ?? storedRecord.ip,
-      createdAt: isLegacyCreatedAt ? nowIso : storedRecord.createdAt,
-      lastActiveAt: nowIso,
-    });
+    // Giữ nguyên sessionId khi xoay vòng token để một lần đăng nhập luôn là một phiên.
+    const tokens = await this.issueTokens(
+      user,
+      {
+        userAgent: sessionMeta?.userAgent ?? storedRecord.userAgent,
+        ip: sessionMeta?.ip ?? storedRecord.ip,
+        createdAt: isLegacyCreatedAt ? nowIso : storedRecord.createdAt,
+        lastActiveAt: nowIso,
+      },
+      payload.sessionId,
+    );
+
+    // Phiên có thể bị thu hồi đúng lúc đang refresh: không để phiên "sống lại".
+    if (await this.redisService.isSessionRevoked(payload.sessionId)) {
+      await this.redisService.revokeSession(payload.sub, payload.sessionId);
+      throw new UnauthorizedException(
+        'Phiên đăng nhập đã bị thu hồi hoặc hết hạn',
+      );
+    }
+    return tokens;
   }
 
   async logout(
@@ -366,7 +393,7 @@ export class AuthService {
     }
 
     if (sessionId) {
-      tasks.push(this.redisService.revokeSession(userId, sessionId));
+      tasks.push(this.redisService.revokeSession(userId, sessionId, 'LOGOUT'));
     }
 
     if (typeof this.usersService.setOnlineStatus === 'function') {
@@ -376,6 +403,10 @@ export class AuthService {
     if (tasks.length > 0) {
       await Promise.all(tasks);
     }
+    if (sessionId) {
+      this.realtimeGateway.terminateSessions([sessionId]);
+    }
+    this.notifySessionsUpdated(userId);
 
     return { loggedOut: true };
   }
@@ -422,10 +453,7 @@ export class AuthService {
     let revokedOtherSessionsCount = 0;
     if (dto.revokeOtherSessions) {
       revokedOtherSessionsCount =
-        await this.redisService.revokeOtherUserSessions(
-          user.id,
-          currentUser.sessionId,
-        );
+        await this.revokeOtherSessionsAndNotify(currentUser);
     }
 
     return {
@@ -438,15 +466,22 @@ export class AuthService {
     userId: string,
     currentSessionId?: string,
   ): Promise<AuthSessionItemResponse[]> {
-    const sessions = await this.redisService.listUserSessions(userId);
-    return sessions
-      .map((session) => {
+    const activeSessions = await this.redisService.listUserSessions(userId);
+    const endedSessions = await this.redisService.listEndedSessions(
+      userId,
+      activeSessions.map((session) => session.sessionId),
+    );
+
+    const activeItems = activeSessions
+      .map((session): AuthSessionItemResponse => {
         const parsed = parseUserAgent(session.userAgent);
+        const isCurrent = Boolean(
+          currentSessionId && session.sessionId === currentSessionId,
+        );
         return {
           sessionId: session.sessionId,
-          isCurrent: Boolean(
-            currentSessionId && session.sessionId === currentSessionId,
-          ),
+          status: isCurrent ? 'CURRENT' : 'ACTIVE',
+          isCurrent,
           deviceLabel: parsed.deviceLabel,
           browser: parsed.browser,
           os: parsed.os,
@@ -454,6 +489,8 @@ export class AuthService {
           userAgent: session.userAgent,
           createdAt: session.createdAt,
           lastActiveAt: session.lastActiveAt,
+          endedAt: null,
+          endReason: null,
         };
       })
       .sort((a, b) => {
@@ -465,6 +502,26 @@ export class AuthService {
           new Date(a.lastActiveAt).getTime()
         );
       });
+
+    const endedItems = endedSessions.map((session): AuthSessionItemResponse => {
+      const parsed = parseUserAgent(session.userAgent);
+      return {
+        sessionId: session.sessionId,
+        status: 'ENDED',
+        isCurrent: false,
+        deviceLabel: parsed.deviceLabel,
+        browser: parsed.browser,
+        os: parsed.os,
+        ipMasked: maskIpAddress(session.ip),
+        userAgent: session.userAgent,
+        createdAt: session.createdAt,
+        lastActiveAt: session.lastActiveAt,
+        endedAt: session.endedAt,
+        endReason: session.endReason,
+      };
+    });
+
+    return [...activeItems, ...endedItems];
   }
 
   async revokeSession(
@@ -486,24 +543,42 @@ export class AuthService {
     }
 
     await this.redisService.revokeSession(currentUser.id, sessionId);
+    this.realtimeGateway.terminateSessions([sessionId]);
+    this.notifySessionsUpdated(currentUser.id);
     return { revoked: true, sessionId };
   }
 
   async revokeOtherSessions(
     currentUser: AuthenticatedUser,
   ): Promise<{ revokedCount: number }> {
-    const revokedCount = await this.redisService.revokeOtherUserSessions(
+    return {
+      revokedCount: await this.revokeOtherSessionsAndNotify(currentUser),
+    };
+  }
+
+  private async revokeOtherSessionsAndNotify(
+    currentUser: AuthenticatedUser,
+  ): Promise<number> {
+    const revokedIds = await this.redisService.revokeOtherUserSessions(
       currentUser.id,
       currentUser.sessionId,
     );
-    return { revokedCount };
+    this.realtimeGateway.terminateSessions(revokedIds);
+    this.notifySessionsUpdated(currentUser.id);
+    return revokedIds.length;
+  }
+
+  /** Báo các thiết bị còn lại làm mới danh sách phiên đang mở. */
+  private notifySessionsUpdated(userId: string): void {
+    this.realtimeGateway.emitToUser(userId, 'session.updated', {});
   }
 
   private async issueTokens(
     user: User,
     sessionMeta?: StoredSessionMetadata,
+    existingSessionId?: string,
   ): Promise<AuthTokenResponse> {
-    const sessionId = randomUUID();
+    const sessionId = existingSessionId ?? randomUUID();
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
@@ -536,6 +611,9 @@ export class AuthService {
       REDIS_TTL.DEFAULT_REFRESH_TOKEN_SECONDS,
       sessionMeta,
     );
+    if (!existingSessionId) {
+      this.notifySessionsUpdated(user.id);
+    }
 
     return {
       accessToken,

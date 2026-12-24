@@ -51,8 +51,13 @@ export interface ChangePasswordResponse {
   revokedOtherSessionsCount: number;
 }
 
+/** CURRENT: thiết bị này; ACTIVE: phiên khác còn hiệu lực; ENDED: lịch sử phiên. */
+export type UserSessionStatus = 'CURRENT' | 'ACTIVE' | 'ENDED';
+export type UserSessionEndReason = 'LOGOUT' | 'REVOKED' | 'EXPIRED';
+
 export interface UserSessionItem {
   sessionId: string;
+  status: UserSessionStatus;
   isCurrent: boolean;
   deviceLabel: string;
   browser: string;
@@ -61,6 +66,8 @@ export interface UserSessionItem {
   userAgent: string | null;
   createdAt: string | null;
   lastActiveAt: string | null;
+  endedAt: string | null;
+  endReason: UserSessionEndReason | null;
 }
 
 export interface RevokeOtherSessionsResponse {

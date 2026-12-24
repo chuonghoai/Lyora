@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   clearClientSessionArtifacts,
   clearClientSessionDataSync,
+  getSessionIdFromToken,
   isApiError,
   logger,
   TokenStorage,
@@ -35,6 +36,7 @@ export interface IAuthService {
   revokeOtherSessions(): Promise<RevokeOtherSessionsResponse>;
   refreshSession(force?: boolean): Promise<AuthSession | null>;
   logoutOptimistic(options?: { queryClient?: QueryClient }): void;
+  endRevokedSession(sessionId: string, options?: { queryClient?: QueryClient }): boolean;
   logout(options?: { queryClient?: QueryClient }): Promise<void>;
   getCurrentSession(): AuthSession | null;
   hasActiveSession(): boolean;
@@ -203,6 +205,22 @@ export class AuthService implements IAuthService {
     }
 
     clearClientSessionDataSync(options);
+  }
+
+  /**
+   * Kết thúc phiên cục bộ khi máy chủ báo phiên đã bị thu hồi (không gọi lại API logout).
+   * Bỏ qua nếu trình duyệt đã chuyển sang một phiên đăng nhập khác.
+   */
+  endRevokedSession(sessionId: string, options?: { queryClient?: QueryClient }): boolean {
+    const accessToken = TokenStorage.getAccessToken();
+    if (accessToken && getSessionIdFromToken(accessToken) !== sessionId) {
+      return false;
+    }
+    this.sessionEpoch += 1;
+    this.lastRefreshAt = 0;
+    this.refreshInFlight = null;
+    clearClientSessionDataSync(options);
+    return true;
   }
 
   async logout(options?: { queryClient?: QueryClient }): Promise<void> {

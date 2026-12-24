@@ -23,6 +23,7 @@ export function useUserSessionsQuery(
     queryFn: () => authService.getSessions(),
     enabled,
     staleTime: 30_000,
+    refetchOnMount: 'always',
     ...options,
   });
 }

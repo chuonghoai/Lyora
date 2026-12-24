@@ -10,6 +10,7 @@ import { REDIS_TTL } from '../../common/constants/redis-keys.constant';
 import { UserRole } from '../../common/enums/role.enum';
 import { RedisService } from '../../redis/redis.service';
 import { MailService } from '../mail/mail.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
 
@@ -40,11 +41,19 @@ describe('AuthService Security & OTP Guards', () => {
       | 'revokeSession'
       | 'getSessionRecord'
       | 'listUserSessions'
+      | 'listEndedSessions'
+      | 'isSessionRevoked'
       | 'saveSession'
     >
   >;
 
+  const realtimeGateway = {
+    terminateSessions: jest.fn(),
+    emitToUser: jest.fn(),
+  };
+
   beforeEach(() => {
+    jest.clearAllMocks();
     usersService = {
       findByEmail: jest.fn(),
       createUser: jest.fn(),
@@ -69,11 +78,13 @@ describe('AuthService Security & OTP Guards', () => {
       getResetToken: jest.fn(),
       delResetToken: jest.fn().mockResolvedValue(undefined),
       setResetToken: jest.fn().mockResolvedValue(undefined),
-      revokeAllUserSessions: jest.fn().mockResolvedValue(undefined),
-      revokeOtherUserSessions: jest.fn().mockResolvedValue(0),
+      revokeAllUserSessions: jest.fn().mockResolvedValue(['sess-a']),
+      revokeOtherUserSessions: jest.fn().mockResolvedValue([]),
       revokeSession: jest.fn().mockResolvedValue(undefined),
       getSessionRecord: jest.fn().mockResolvedValue(null),
       listUserSessions: jest.fn().mockResolvedValue([]),
+      listEndedSessions: jest.fn().mockResolvedValue([]),
+      isSessionRevoked: jest.fn().mockResolvedValue(false),
       saveSession: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -87,6 +98,7 @@ describe('AuthService Security & OTP Guards', () => {
       configService,
       redisService as unknown as RedisService,
       mailService,
+      realtimeGateway as unknown as RealtimeGateway,
     );
   });
 
@@ -155,6 +167,7 @@ describe('AuthService Security & OTP Guards', () => {
     );
     expect(redisService.delResetToken).toHaveBeenCalledWith('user@lyora.com');
     expect(redisService.revokeAllUserSessions).toHaveBeenCalledWith('user-1');
+    expect(realtimeGateway.terminateSessions).toHaveBeenCalledWith(['sess-a']);
   });
 
   it('delegates profile update with phoneNumber, bio and location to UsersService', async () => {
@@ -291,7 +304,7 @@ describe('AuthService Security & OTP Guards', () => {
       }),
     ).rejects.toThrow(BadRequestException);
 
-    redisService.revokeOtherUserSessions.mockResolvedValueOnce(2);
+    redisService.revokeOtherUserSessions.mockResolvedValueOnce(['s1', 's2']);
     const result = await authService.changePassword(currentUser, {
       currentPassword: 'oldPass123',
       newPassword: 'newPass456',
@@ -307,6 +320,10 @@ describe('AuthService Security & OTP Guards', () => {
       'sess-current',
     );
     expect(result).toEqual({ changed: true, revokedOtherSessionsCount: 2 });
+    expect(realtimeGateway.terminateSessions).toHaveBeenCalledWith([
+      's1',
+      's2',
+    ]);
   });
 
   it('lists sorted masked sessions and revokes non-current sessions safely', async () => {
@@ -330,7 +347,25 @@ describe('AuthService Security & OTP Guards', () => {
       },
     ]);
 
+    redisService.listEndedSessions.mockResolvedValueOnce([
+      {
+        sessionId: 'sess-ended',
+        userAgent: null,
+        ip: null,
+        createdAt: '2026-11-01T08:00:00.000Z',
+        lastActiveAt: '2026-11-01T09:00:00.000Z',
+        endedAt: '2026-11-02T09:00:00.000Z',
+        endReason: 'REVOKED',
+      },
+    ]);
+
     const sessions = await authService.getSessions('user-1', 'sess-current');
+    expect(sessions.map((s) => s.status)).toEqual([
+      'CURRENT',
+      'ACTIVE',
+      'ENDED',
+    ]);
+    expect(sessions[2].endReason).toBe('REVOKED');
     expect(sessions[0].sessionId).toBe('sess-current');
     expect(sessions[0].isCurrent).toBe(true);
     expect(sessions[0].ipMasked).toBe('10.0.0.***');
@@ -367,5 +402,8 @@ describe('AuthService Security & OTP Guards', () => {
       'user-1',
       'sess-older',
     );
+    expect(realtimeGateway.terminateSessions).toHaveBeenCalledWith([
+      'sess-older',
+    ]);
   });
 });

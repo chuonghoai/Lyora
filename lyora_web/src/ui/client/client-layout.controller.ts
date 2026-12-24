@@ -46,6 +46,7 @@ import {
 } from "@/routes/paths";
 import { subscribeVideoPipReturn } from "./videos/video-pip-session";
 import { useGlobalMessageUnreadRealtime } from "@/ui/shared/useGlobalMessageUnreadRealtime";
+import { useSessionRevokedRealtime } from "@/ui/shared/useSessionRevokedRealtime";
 
 export type AccountMenuPanel = "main" | "accessibility" | "settings" | "help";
 export type FontScalePreference = "normal" | "large";
@@ -284,6 +285,8 @@ export function useClientLayoutController() {
   }, [isAuthenticated, triggerRefreshSession]);
 
   // Socket only invalidates cache; REST remains the persistent source on initial load/reconnect.
+  useSessionRevokedRealtime();
+
   useEffect(() => {
     if (!isAuthenticated) {
       webSocketService.disconnect();

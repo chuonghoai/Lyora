@@ -636,8 +636,12 @@ export default function HomeView(): React.ReactElement {
         </div>
       </div>
 
-      {/* CỘT PHẢI: Chủ đề nổi bật & Danh sách bạn bè */}
-      <aside className="hidden xl:block sticky top-20 space-y-4">
+      {/* CỘT PHẢI: Chủ đề nổi bật, Danh sách bạn bè & Gợi ý kết bạn.
+          Vùng cuộn riêng (ẩn thanh cuộn), độc lập với bảng tin; -mx-2/px-2 để không cắt bóng đổ của thẻ. */}
+      <aside
+        aria-label="Khám phá và bạn bè"
+        className="hidden xl:block sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-2 px-2 pb-1 space-y-4"
+      >
         {(trendingHashtagsQuery.isLoading ||
           (trendingHashtagsQuery.data?.length ?? 0) > 0) && (
           <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">

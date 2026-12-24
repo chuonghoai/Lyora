@@ -297,6 +297,7 @@ describe('AuthService (Data Layer)', () => {
     const mockSessions = [
       {
         sessionId: 'sess-1',
+        status: 'CURRENT' as const,
         isCurrent: true,
         deviceLabel: 'Chrome trên Windows',
         browser: 'Chrome',
@@ -305,6 +306,8 @@ describe('AuthService (Data Layer)', () => {
         userAgent: 'Mozilla/5.0',
         createdAt: '2026-12-17T08:00:00Z',
         lastActiveAt: '2026-12-17T09:00:00Z',
+        endedAt: null,
+        endReason: null,
       },
     ];
     vi.mocked(mockRepository.getSessions!).mockResolvedValueOnce({
@@ -320,6 +323,28 @@ describe('AuthService (Data Layer)', () => {
 
     const revoked = await authService.revokeOtherSessions();
     expect(revoked).toEqual({ revokedCount: 2 });
+  });
+
+  it('should end the local session on remote revocation without calling logout API, ignoring other sessions', () => {
+    const token = `h.${btoa(JSON.stringify({ sub: 'u-1', sessionId: 'sess-mine' }))}.s`;
+    TokenStorage.saveAuthSession(token, 'refresh', {
+      id: 'u-1',
+      email: 'a@lyora.com',
+      fullName: 'A',
+      role: 'CLIENT',
+    });
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['posts'], [1]);
+    vi.mocked(mockRepository.logout).mockClear();
+
+    expect(authService.endRevokedSession('sess-other', { queryClient })).toBe(false);
+    expect(TokenStorage.getAccessToken()).toBe(token);
+
+    expect(authService.endRevokedSession('sess-mine', { queryClient })).toBe(true);
+    expect(TokenStorage.getAccessToken()).toBeNull();
+    expect(TokenStorage.getRefreshToken()).toBeNull();
+    expect(queryClient.getQueryData(['posts'])).toBeUndefined();
+    expect(mockRepository.logout).not.toHaveBeenCalled();
   });
 
   it('should optimistically clear session and QueryClient immediately while sending logout API in background with snapshotted token', () => {

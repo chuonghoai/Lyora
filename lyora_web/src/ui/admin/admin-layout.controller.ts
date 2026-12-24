@@ -33,6 +33,7 @@ import {
 } from '@/features/support';
 import { ROUTES } from '@/routes/paths';
 import { useGlobalMessageUnreadRealtime } from '@/ui/shared/useGlobalMessageUnreadRealtime';
+import { useSessionRevokedRealtime } from '@/ui/shared/useSessionRevokedRealtime';
 import { filterAdminNavItems, type AdminNavItem } from './adminNav';
 
 function getRealtimeNotification(event: unknown): AppNotification | null {
@@ -207,6 +208,8 @@ export function useAdminLayoutController() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  useSessionRevokedRealtime();
 
   // Đồng bộ thông báo realtime qua Socket.IO cho Quản trị viên
   useEffect(() => {

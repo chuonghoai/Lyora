@@ -16,6 +16,7 @@ import {
 import type { Server, Socket } from 'socket.io';
 import type { JwtPayload } from '../../common/interfaces/authenticated-user.interface';
 import { isAdminRole, UserRole } from '../../common/enums/role.enum';
+import { RedisService } from '../../redis/redis.service';
 import { PlatformActivityService } from '../platform-activity/platform-activity.service';
 import {
   REALTIME_AI_CHAT_SERVICE,
@@ -44,7 +45,14 @@ interface SocketActionResponse {
 
 type SocketAcknowledgement = (response: SocketActionResponse) => void;
 
+interface RealtimeClientData {
+  userId?: string;
+  role?: UserRole;
+  sessionId?: string;
+}
+
 const ADMINS_ROOM = 'role:admins';
+const SESSION_REVOKED_EVENT = 'session.revoked';
 const LOCAL_DEV_ORIGIN_PATTERN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const MESSAGE_SEND_RATE_LIMIT_MAX = 30;
 const MESSAGE_SEND_RATE_LIMIT_WINDOW_MS = 10_000;
@@ -122,6 +130,8 @@ export class RealtimeGateway
     private readonly moduleRef: ModuleRef,
     @Optional()
     private readonly platformActivityService?: PlatformActivityService,
+    @Optional()
+    private readonly redisService?: RedisService,
   ) {}
 
   async handleConnection(client: Socket): Promise<void> {
@@ -142,9 +152,13 @@ export class RealtimeGateway
       ) {
         throw new UnauthorizedException();
       }
-      const clientData = client.data as { userId?: string; role?: UserRole };
+      const clientData = client.data as RealtimeClientData;
       clientData.userId = payload.sub;
       clientData.role = payload.role;
+      if (payload.sessionId) {
+        clientData.sessionId = payload.sessionId;
+        await client.join(this.sessionRoom(payload.sessionId));
+      }
       await client.join(this.userRoom(payload.sub));
       if (isAdminRole(payload.role)) {
         await client.join(ADMINS_ROOM);
@@ -159,6 +173,19 @@ export class RealtimeGateway
       if (payload.role === UserRole.CLIENT) {
         this.registerFriendActionHandlers(client, payload.sub);
       }
+      // Kiểm tra sau khi gắn handler để không làm rơi event client gửi ngay khi vừa kết nối.
+      if (
+        payload.sessionId &&
+        (await this.redisService?.isSessionRevoked(payload.sessionId))
+      ) {
+        client.emit(
+          SESSION_REVOKED_EVENT,
+          this.buildSessionRevokedEvent(payload.sessionId),
+        );
+        client.disconnect(true);
+        return;
+      }
+      this.touchSession(client);
     } catch {
       this.logger.warn(`Từ chối kết nối realtime không hợp lệ: ${client.id}`);
       client.disconnect(true);
@@ -167,6 +194,37 @@ export class RealtimeGateway
 
   handleDisconnect(client: Socket): void {
     this.platformActivityService?.unregisterConnection(client.id);
+    this.touchSession(client);
+  }
+
+  /** Báo cho mọi tab/thiết bị của các phiên bị thu hồi tự đăng xuất rồi ngắt socket. */
+  terminateSessions(sessionIds: string[]): void {
+    if (!this.server) return;
+    for (const sessionId of new Set(sessionIds)) {
+      const room = this.sessionRoom(sessionId);
+      this.server
+        .to(room)
+        .emit(SESSION_REVOKED_EVENT, this.buildSessionRevokedEvent(sessionId));
+      this.server.in(room).disconnectSockets(true);
+    }
+  }
+
+  private buildSessionRevokedEvent(
+    sessionId: string,
+  ): RealtimeEvent<{ sessionId: string }> {
+    return {
+      type: SESSION_REVOKED_EVENT,
+      payload: { sessionId },
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  private touchSession(client: Socket): void {
+    const { userId, sessionId } = (client.data ?? {}) as RealtimeClientData;
+    if (!userId || !sessionId || !this.redisService) return;
+    void this.redisService
+      .touchSessionActivity(userId, sessionId)
+      .catch(() => undefined);
   }
 
   emitToUser<T>(userId: string, event: string, payload: T): void {
@@ -192,6 +250,10 @@ export class RealtimeGateway
       payload,
       timestamp: new Date().toISOString(),
     } satisfies RealtimeEvent<T>);
+  }
+
+  private sessionRoom(sessionId: string): string {
+    return `session:${sessionId}`;
   }
 
   private userRoom(userId: string): string {

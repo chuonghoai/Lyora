@@ -396,10 +396,10 @@ export const AdminProfileView: React.FC = () => {
             <div className="rounded-xl border border-border bg-card p-6 space-y-5">
               <div className="border-b border-border pb-4 space-y-1">
                 <h2 className="text-base font-semibold text-foreground">
-                  Phiên đăng nhập đang hoạt động
+                  Phiên đăng nhập
                 </h2>
                 <p className="text-xs text-muted">
-                  Kiểm tra các thiết bị đang đăng nhập vào tài khoản quản trị và thu hồi quyền truy cập nếu phát hiện bất thường.
+                  Kiểm tra các thiết bị đang đăng nhập, xem lại lịch sử phiên và thu hồi quyền truy cập nếu phát hiện bất thường.
                 </p>
               </div>
               <SessionManagementPanel enabled={ctrl.activeTab === 'sessions'} />

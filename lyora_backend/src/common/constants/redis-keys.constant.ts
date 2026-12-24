@@ -3,6 +3,9 @@ export const REDIS_KEYS = {
   userSession: (userId: string, sessionId: string): string =>
     `session:${userId}:${sessionId}`,
   userSessionIndex: (userId: string): string => `user:sessions:${userId}`,
+  userSessionHistory: (userId: string): string =>
+    `user:sessions:history:${userId}`,
+  revokedSession: (sessionId: string): string => `session:revoked:${sessionId}`,
   otp: (action: string, identifier: string): string =>
     `otp:${action}:${identifier}`,
   otpAttempts: (action: string, identifier: string): string =>
@@ -36,6 +39,10 @@ export const REDIS_TTL = {
   RESET_PASSWORD_TOKEN_SECONDS: 300,
   DEFAULT_ACCESS_TOKEN_SECONDS: 7 * 24 * 3600,
   DEFAULT_REFRESH_TOKEN_SECONDS: 30 * 24 * 3600,
+  /** Thời gian giữ một phiên đã kết thúc trong lịch sử. */
+  SESSION_HISTORY_RETENTION_SECONDS: 30 * 24 * 3600,
+  /** TTL của cả hash lịch sử: đủ dài để còn thấy phiên hết hạn tự nhiên (30 ngày) + thời gian lưu. */
+  SESSION_HISTORY_KEY_SECONDS: 60 * 24 * 3600,
   AI_DAILY_QUOTA_SECONDS: 24 * 3600,
   FEED_SNAPSHOT_SECONDS: 10 * 60,
   FEED_SEEN_SECONDS: 3 * 24 * 3600,

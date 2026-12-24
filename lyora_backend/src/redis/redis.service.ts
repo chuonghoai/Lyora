@@ -44,12 +44,40 @@ export interface ActiveSessionEntry extends StoredSessionRecord {
   sessionId: string;
 }
 
+export type SessionEndReason = 'LOGOUT' | 'REVOKED' | 'EXPIRED';
+
+interface SessionHistoryRecord {
+  userAgent: string | null;
+  ip: string | null;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+  endedAt: string | null;
+  endReason: SessionEndReason | null;
+}
+
+export interface EndedSessionEntry {
+  sessionId: string;
+  userAgent: string | null;
+  ip: string | null;
+  createdAt: string;
+  lastActiveAt: string;
+  endedAt: string;
+  endReason: SessionEndReason;
+}
+
+const SESSION_HISTORY_MAX_ITEMS = 20;
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private client: Redis | null = null;
   private readonly memoryStore = new Map<string, MemoryEntry>();
   private readonly memorySessionSets = new Map<string, Set<string>>();
+  private readonly memorySessionHistory = new Map<
+    string,
+    Map<string, SessionHistoryRecord>
+  >();
   private readonly memoryThrottleHits = new Map<
     string,
     MemoryThrottleHitEntry
@@ -115,6 +143,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
     this.memoryStore.clear();
     this.memorySessionSets.clear();
+    this.memorySessionHistory.clear();
     this.memoryThrottleHits.clear();
     this.memoryThrottleBlocks.clear();
   }
@@ -305,6 +334,58 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async readSessionHistory(
+    userId: string,
+  ): Promise<Map<string, SessionHistoryRecord>> {
+    const history = new Map(this.memorySessionHistory.get(userId) ?? []);
+    const res = await this.execClient('HGETALL', (client) =>
+      client.hgetall(REDIS_KEYS.userSessionHistory(userId)),
+    );
+    if (res.ok) {
+      for (const [sessionId, raw] of Object.entries(res.value)) {
+        try {
+          history.set(sessionId, JSON.parse(raw) as SessionHistoryRecord);
+        } catch {
+          // Bỏ qua bản ghi lịch sử hỏng
+        }
+      }
+    }
+    return history;
+  }
+
+  private async writeSessionHistory(
+    userId: string,
+    sessionId: string,
+    record: SessionHistoryRecord,
+  ): Promise<void> {
+    const key = REDIS_KEYS.userSessionHistory(userId);
+    const res = await this.execClient('HSET', async (client) => {
+      await client.hset(key, sessionId, JSON.stringify(record));
+      await client.expire(key, REDIS_TTL.SESSION_HISTORY_KEY_SECONDS);
+    });
+    if (!res.ok) {
+      const entries =
+        this.memorySessionHistory.get(userId) ??
+        new Map<string, SessionHistoryRecord>();
+      entries.set(sessionId, record);
+      this.memorySessionHistory.set(userId, entries);
+    }
+  }
+
+  private async removeSessionHistory(
+    userId: string,
+    sessionIds: string[],
+  ): Promise<void> {
+    if (sessionIds.length === 0) {
+      return;
+    }
+    await this.execClient('HDEL', (client) =>
+      client.hdel(REDIS_KEYS.userSessionHistory(userId), ...sessionIds),
+    );
+    const entries = this.memorySessionHistory.get(userId);
+    sessionIds.forEach((sessionId) => entries?.delete(sessionId));
+  }
+
   async saveSession(
     userId: string,
     sessionId: string,
@@ -337,6 +418,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       set.add(sessionId);
       this.memorySessionSets.set(userId, set);
     }
+
+    await this.writeSessionHistory(userId, sessionId, {
+      userAgent: record.userAgent,
+      ip: record.ip,
+      createdAt: record.createdAt,
+      lastActiveAt: record.lastActiveAt,
+      expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+      endedAt: null,
+      endReason: null,
+    });
   }
 
   async getSessionRecord(
@@ -358,6 +449,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       return [];
     }
 
+    const history = await this.readSessionHistory(userId);
     const entries = await Promise.all(
       allIds.map(async (sessionId) => {
         const record = await this.getSessionRecord(userId, sessionId);
@@ -365,11 +457,85 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
           await this.removeSessionFromIndex(userId, sessionId);
           return null;
         }
-        return { sessionId, ...record };
+        const seenAt = history.get(sessionId)?.lastActiveAt;
+        return {
+          sessionId,
+          ...record,
+          lastActiveAt:
+            seenAt && seenAt > record.lastActiveAt
+              ? seenAt
+              : record.lastActiveAt,
+        };
       }),
     );
 
     return entries.filter((item): item is ActiveSessionEntry => item !== null);
+  }
+
+  /**
+   * Lịch sử các phiên đã kết thúc (mới nhất trước). Phiên chưa có mốc kết thúc
+   * nhưng không còn trong danh sách hoạt động được xem là đã hết hạn.
+   */
+  async listEndedSessions(
+    userId: string,
+    activeSessionIds: string[],
+  ): Promise<EndedSessionEntry[]> {
+    const activeIds = new Set(activeSessionIds);
+    const nowIso = new Date().toISOString();
+    const cutoffIso = new Date(
+      Date.now() - REDIS_TTL.SESSION_HISTORY_RETENTION_SECONDS * 1000,
+    ).toISOString();
+
+    const ended: EndedSessionEntry[] = [];
+    for (const [sessionId, item] of await this.readSessionHistory(userId)) {
+      if (activeIds.has(sessionId)) {
+        continue;
+      }
+      ended.push({
+        sessionId,
+        userAgent: item.userAgent,
+        ip: item.ip,
+        createdAt: item.createdAt,
+        lastActiveAt: item.lastActiveAt,
+        endedAt:
+          item.endedAt ??
+          (item.expiresAt < nowIso ? item.expiresAt : item.lastActiveAt),
+        endReason: item.endReason ?? 'EXPIRED',
+      });
+    }
+    ended.sort((a, b) => b.endedAt.localeCompare(a.endedAt));
+
+    const kept = ended
+      .filter((item) => item.endedAt >= cutoffIso)
+      .slice(0, SESSION_HISTORY_MAX_ITEMS);
+    const keptIds = new Set(kept.map((item) => item.sessionId));
+    await this.removeSessionHistory(
+      userId,
+      ended
+        .map((item) => item.sessionId)
+        .filter((sessionId) => !keptIds.has(sessionId)),
+    );
+    return kept;
+  }
+
+  /**
+   * Cập nhật mốc hoạt động gần nhất. Chỉ ghi vào lịch sử, không ghi đè bản ghi
+   * chứa refresh token để tránh xung đột với thao tác refresh/thu hồi song song.
+   */
+  async touchSessionActivity(userId: string, sessionId: string): Promise<void> {
+    const item = (await this.readSessionHistory(userId)).get(sessionId);
+    if (!item || item.endedAt) {
+      return;
+    }
+    await this.writeSessionHistory(userId, sessionId, {
+      ...item,
+      lastActiveAt: new Date().toISOString(),
+    });
+  }
+
+  /** Access token của phiên đã thu hồi phải bị từ chối ngay dù JWT chưa hết hạn. */
+  async isSessionRevoked(sessionId: string): Promise<boolean> {
+    return (await this.get(REDIS_KEYS.revokedSession(sessionId))) !== null;
   }
 
   async touchSession(userId: string, sessionId: string): Promise<void> {
@@ -402,22 +568,45 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     await this.set(key, JSON.stringify(updated), ttlSeconds);
   }
 
-  async revokeSession(userId: string, sessionId: string): Promise<void> {
+  async revokeSession(
+    userId: string,
+    sessionId: string,
+    reason: SessionEndReason = 'REVOKED',
+  ): Promise<void> {
+    await this.set(
+      REDIS_KEYS.revokedSession(sessionId),
+      reason,
+      REDIS_TTL.DEFAULT_ACCESS_TOKEN_SECONDS,
+    );
+    const [record, history] = await Promise.all([
+      this.getSessionRecord(userId, sessionId),
+      this.readSessionHistory(userId),
+    ]);
     await this.del(REDIS_KEYS.userSession(userId, sessionId));
     await this.removeSessionFromIndex(userId, sessionId);
+
+    const known = history.get(sessionId) ?? record;
+    if (record && known) {
+      const nowIso = new Date().toISOString();
+      await this.writeSessionHistory(userId, sessionId, {
+        userAgent: known.userAgent,
+        ip: known.ip,
+        createdAt: known.createdAt,
+        lastActiveAt: known.lastActiveAt,
+        expiresAt: nowIso,
+        endedAt: nowIso,
+        endReason: reason,
+      });
+    }
   }
 
   async revokeOtherUserSessions(
     userId: string,
     keepSessionId?: string,
-  ): Promise<number> {
+  ): Promise<string[]> {
     const allIds = await this.getSessionIndexIds(userId);
     const targetIds = allIds.filter((id) => id !== keepSessionId);
-    if (targetIds.length === 0) {
-      return 0;
-    }
-
-    let revokedCount = 0;
+    const revokedIds: string[] = [];
     await Promise.all(
       targetIds.map(async (sessionId) => {
         const existing = await this.get(
@@ -425,25 +614,19 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         );
         await this.revokeSession(userId, sessionId);
         if (existing !== null) {
-          revokedCount += 1;
+          revokedIds.push(sessionId);
         }
       }),
     );
 
-    return revokedCount;
+    return revokedIds;
   }
 
-  async revokeAllUserSessions(userId: string): Promise<void> {
-    const indexKey = REDIS_KEYS.userSessionIndex(userId);
-    const allSessionIds = await this.getSessionIndexIds(userId);
-
-    await Promise.all([
-      ...allSessionIds.map((sessionId) =>
-        this.del(REDIS_KEYS.userSession(userId, sessionId)),
-      ),
-      this.del(indexKey),
-    ]);
+  async revokeAllUserSessions(userId: string): Promise<string[]> {
+    const revokedIds = await this.revokeOtherUserSessions(userId);
+    await this.del(REDIS_KEYS.userSessionIndex(userId));
     this.memorySessionSets.delete(userId);
+    return revokedIds;
   }
 
   async setOtp(
