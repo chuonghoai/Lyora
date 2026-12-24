@@ -642,9 +642,46 @@ export class MessagesService implements RealtimeMessagesService {
 
     if (scope === MessageConversationScope.SOCIAL) {
       if (typeof this.conversationMemberRepository.update === 'function') {
+        let nextCheckpointAt: Date | undefined;
+
+        if (
+          typeof this.conversationMemberRepository.findOne === 'function' &&
+          typeof this.messageRepository.createQueryBuilder === 'function'
+        ) {
+          const member = await this.conversationMemberRepository.findOne({
+            where: { conversationId, userId: user.id, deletedAt: IsNull() },
+            select: ['id', 'lastReadAt', 'joinedAt'],
+          });
+          if (member) {
+            const previousReadCursor = member.lastReadAt ?? member.joinedAt;
+            const hasUnreadFromOthers = await this.messageRepository
+              .createQueryBuilder('m')
+              .where('m.deletedAt IS NULL')
+              .andWhere('m.conversationScope = :socialScope', {
+                socialScope: MessageConversationScope.SOCIAL,
+              })
+              .andWhere('m.socialConversationId = :conversationId', {
+                conversationId,
+              })
+              .andWhere('m.senderId != :userId', { userId: user.id })
+              .andWhere('m.createdAt > :previousReadCursor', {
+                previousReadCursor,
+              })
+              .select('m.id', 'id')
+              .take(1)
+              .getRawOne<{ id: string }>();
+
+            if (hasUnreadFromOthers) {
+              nextCheckpointAt = previousReadCursor;
+            }
+          }
+        }
+
         await this.conversationMemberRepository.update(
           { conversationId, userId: user.id },
-          { lastReadAt: readAt },
+          nextCheckpointAt !== undefined
+            ? { lastReadAt: readAt, lastUnreadCheckpointAt: nextCheckpointAt }
+            : { lastReadAt: readAt },
         );
       }
     } else if (typeof this.supportMemberRepository.update === 'function') {

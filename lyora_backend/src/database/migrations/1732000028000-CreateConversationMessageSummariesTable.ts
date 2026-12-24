@@ -1,8 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class CreateConversationMessageSummariesTable1732000028000
-  implements MigrationInterface
-{
+export class CreateConversationMessageSummariesTable1732000028000 implements MigrationInterface {
   name = 'CreateConversationMessageSummariesTable1732000028000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

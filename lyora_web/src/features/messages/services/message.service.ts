@@ -2,6 +2,8 @@ import { webSocketService, type UserRole } from '@/core';
 import { messageRepository, type IMessageRepository } from '../repositories/message.repository';
 import type {
   ChatMessage,
+  ConversationMessageSummary,
+  CreateConversationSummaryPayload,
   GetConversationMediaParams,
   GetMessagesParams,
   LastMessageSummary,
@@ -411,6 +413,41 @@ export class MessageService {
     conversationId: string,
   ): boolean {
     return this.repo.emitTypingStop(scope, conversationId);
+  }
+
+  async getConversationSummaries(
+    conversationId: string,
+  ): Promise<ConversationMessageSummary[]> {
+    const response = await this.repo.getConversationSummaries(conversationId);
+    return Array.isArray(response.data) ? response.data : [];
+  }
+
+  async getConversationSummaryById(
+    conversationId: string,
+    summaryId: string,
+  ): Promise<ConversationMessageSummary> {
+    const response = await this.repo.getConversationSummaryById(
+      conversationId,
+      summaryId,
+    );
+    if (!response.data) {
+      throw new Error('Không tìm thấy bản tóm tắt tin nhắn');
+    }
+    return response.data;
+  }
+
+  async createConversationSummary(
+    conversationId: string,
+    payload?: CreateConversationSummaryPayload,
+  ): Promise<ConversationMessageSummary> {
+    const response = await this.repo.createConversationSummary(
+      conversationId,
+      payload,
+    );
+    if (!response.data) {
+      throw new Error('Không thể tóm tắt tin nhắn lúc này');
+    }
+    return response.data;
   }
 }
 

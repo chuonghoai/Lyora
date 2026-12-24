@@ -26,7 +26,9 @@ import type {
   ChatConversationTypeTag,
   ChatMessage,
   ConversationMediaFilter,
+  ConversationMessageSummary,
   ConversationUpdatedEvent,
+  CreateConversationSummaryPayload,
   MessageConversationScope,
   MessageReactionSummary,
   MessageUnreadSummary,
@@ -36,6 +38,7 @@ import type {
 import { messageKeys } from './messages.keys';
 
 const MESSAGES_STALE_TIME_MS = 3 * 60 * 1000;
+const SUMMARIES_STALE_TIME_MS = 3 * 60 * 1000;
 const MEDIA_STALE_TIME_MS = 3 * 60 * 1000;
 const POST_PREVIEW_STALE_TIME_MS = 5 * 60 * 1000;
 const UNREAD_SUMMARY_STALE_TIME_MS = 2 * 60 * 1000;
@@ -753,6 +756,62 @@ export function useMessageReactionsQuery(
 export function useUploadMessageMediaMutation() {
   return useMutation({
     mutationFn: (files: File[]) => messageService.uploadMedia(files),
+  });
+}
+
+export function useConversationSummariesQuery(
+  conversationId: string | null | undefined,
+  currentUserId: string | null | undefined,
+  options?: { enabled?: boolean },
+) {
+  const id = conversationId?.trim() ?? '';
+  const userId = currentUserId?.trim() ?? '';
+
+  return useQuery({
+    queryKey: messageKeys.summaries(id, userId),
+    queryFn: () => messageService.getConversationSummaries(id),
+    enabled:
+      Boolean(id && userId && !id.startsWith('temp-')) &&
+      (options?.enabled ?? true),
+    staleTime: SUMMARIES_STALE_TIME_MS,
+  });
+}
+
+export function useCreateConversationSummaryMutation(
+  currentUserId: string | null | undefined,
+) {
+  const queryClient = useQueryClient();
+  const userId = currentUserId?.trim() ?? '';
+
+  return useMutation({
+    mutationFn: ({
+      conversationId,
+      payload,
+    }: {
+      conversationId: string;
+      payload?: CreateConversationSummaryPayload;
+    }) => messageService.createConversationSummary(conversationId, payload),
+    onSuccess: (createdSummary, variables) => {
+      if (!userId || createdSummary.ownerId !== userId) {
+        return;
+      }
+      const queryKey = messageKeys.summaries(variables.conversationId, userId);
+      queryClient.setQueryData<ConversationMessageSummary[]>(
+        queryKey,
+        (prev) => {
+          const base = Array.isArray(prev) ? prev : [];
+          const filtered = base.filter(
+            (item) => item.ownerId === userId && item.id !== createdSummary.id,
+          );
+          return [...filtered, createdSummary].sort(
+            (a, b) =>
+              new Date(a.anchorMessageCreatedAt).getTime() -
+                new Date(b.anchorMessageCreatedAt).getTime() ||
+              new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+          );
+        },
+      );
+    },
   });
 }
 

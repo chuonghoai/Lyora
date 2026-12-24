@@ -1,10 +1,16 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, ErrorState, LoadingSpinner } from '@/core';
-import type { ChatMessage, MessageReactionType } from '@/features/messages';
+import type {
+  ChatMessage,
+  ConversationMessageSummary,
+  MessageReactionType,
+} from '@/features/messages';
 import { ChatBubbleOutlineIcon, ChatChevronDownIcon, ChatLockIcon } from './ChatIcons';
 import type { ChatMediaLightboxItem } from './ChatMediaLightboxModal';
 import { ChatMessageBubble } from './ChatMessageBubble';
 import { computeMessageClusterTimestampSet } from './chatMessageHelpers';
+import { ChatMessageSummaryMarker } from './ChatMessageSummaryMarker';
+import { buildMessageSummaryPlacements } from './chatSummaryHelpers';
 import { ChatTypingIndicator, type TypingUserBadge } from './ChatTypingIndicator';
 
 export interface ChatMessageListProps {
@@ -38,6 +44,8 @@ export interface ChatMessageListProps {
   onOpenMessageReactions?: (message: ChatMessage) => void;
   onRetryMessage?: (message: ChatMessage) => void;
   onRemoveFailedMessage?: (message: ChatMessage) => void;
+  messageSummaries?: ConversationMessageSummary[];
+  onOpenMessageSummary?: (summary: ConversationMessageSummary) => void;
 }
 
 function getDateKey(isoString: string): string {
@@ -95,6 +103,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   onOpenMessageReactions,
   onRetryMessage,
   onRemoveFailedMessage,
+  messageSummaries = [],
+  onOpenMessageSummary,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bottomAnchorRef = useRef<HTMLDivElement>(null);
@@ -109,6 +119,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const visibleTimestampIds = useMemo(
     () => computeMessageClusterTimestampSet(messages),
     [messages],
+  );
+
+  const summaryPlacements = useMemo(
+    () =>
+      buildMessageSummaryPlacements(messages, messageSummaries, currentUserId),
+    [messages, messageSummaries, currentUserId],
   );
 
   useEffect(() => {
@@ -356,6 +372,15 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 onRemoveFailedMessage={onRemoveFailedMessage}
                 onJumpToMessage={handleJumpToMessage}
               />
+
+              {onOpenMessageSummary &&
+                summaryPlacements.get(msg.id)?.map((summary) => (
+                  <ChatMessageSummaryMarker
+                    key={summary.id}
+                    summary={summary}
+                    onOpen={onOpenMessageSummary}
+                  />
+                ))}
             </React.Fragment>
           );
         })}

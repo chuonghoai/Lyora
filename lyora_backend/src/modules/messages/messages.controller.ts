@@ -22,6 +22,7 @@ import { ApiResponseDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import { CreateMessageSummaryDto } from './dto/create-message-summary.dto';
 import { GetConversationMediaQueryDto } from './dto/get-conversation-media-query.dto';
 import { GetMessagesQueryDto } from './dto/get-messages-query.dto';
 import { ReactMessageBodyDto } from './dto/react-message.dto';
@@ -29,6 +30,7 @@ import {
   MessageConversationScope,
   MessageReactionType,
 } from './enums/message.enums';
+import { MessageSummaryService } from './message-summary.service';
 import {
   isAllowedMessageMimeType,
   MAX_MESSAGE_UPLOAD_FILE_SIZE,
@@ -52,7 +54,10 @@ function parseConversationScope(rawScope: string): MessageConversationScope {
 @Controller('messages')
 @Roles(UserRole.CLIENT, UserRole.ADMIN)
 export class MessagesController {
-  constructor(private readonly messagesService: MessagesService) {}
+  constructor(
+    private readonly messagesService: MessagesService,
+    private readonly messageSummaryService: MessageSummaryService,
+  ) {}
 
   @Post('upload')
   @Throttle({ default: { limit: 30, ttl: 60000 } })
@@ -194,6 +199,51 @@ export class MessagesController {
       true,
       'Lấy danh sách phương tiện và bài viết hội thoại thành công',
       result,
+    );
+  }
+
+  @Get('SOCIAL/:conversationId/summaries')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy danh sách tóm tắt tin nhắn thành công')
+  async getConversationSummaries(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('conversationId', VietnameseParseUUIDPipe) conversationId: string,
+  ) {
+    return this.messageSummaryService.getSummariesForConversation(
+      { id: currentUser.id, role: currentUser.role },
+      conversationId,
+    );
+  }
+
+  @Get('SOCIAL/:conversationId/summaries/:summaryId')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy chi tiết bản tóm tắt tin nhắn thành công')
+  async getConversationSummaryById(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('conversationId', VietnameseParseUUIDPipe) conversationId: string,
+    @Param('summaryId', VietnameseParseUUIDPipe) summaryId: string,
+  ) {
+    return this.messageSummaryService.getSummaryById(
+      { id: currentUser.id, role: currentUser.role },
+      conversationId,
+      summaryId,
+    );
+  }
+
+  @Post('SOCIAL/:conversationId/summaries')
+  @Roles(UserRole.CLIENT)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.CREATED)
+  @ResponseMessage('Tóm tắt tin nhắn bằng AI thành công')
+  async createConversationSummary(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('conversationId', VietnameseParseUUIDPipe) conversationId: string,
+    @Body() dto: CreateMessageSummaryDto,
+  ) {
+    return this.messageSummaryService.createSummary(
+      { id: currentUser.id, role: currentUser.role },
+      conversationId,
+      dto,
     );
   }
 

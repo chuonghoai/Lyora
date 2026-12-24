@@ -2,17 +2,18 @@ import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { AbstractBaseEntity } from '../../../common/entities/base.entity';
 import { Conversation } from '../../conversations/entities/conversation.entity';
 import { User } from '../../users/entities/user.entity';
-import {
+import type {
   ConversationMessageSummaryParticipantItem,
   ConversationMessageSummaryScope,
 } from '../interfaces/message-summary.interface';
 import { Message } from './message.entity';
 
 @Entity('conversation_message_summaries')
-@Index(
-  'IDX_conv_msg_summaries_conv_owner_anchor',
-  ['conversationId', 'ownerId', 'anchorMessageCreatedAt'],
-)
+@Index('IDX_conv_msg_summaries_conv_owner_anchor', [
+  'conversationId',
+  'ownerId',
+  'anchorMessageCreatedAt',
+])
 export class ConversationMessageSummary extends AbstractBaseEntity {
   @Column({ type: 'uuid', name: 'conversation_id' })
   conversationId: string;

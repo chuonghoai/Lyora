@@ -35,4 +35,7 @@ export const messageKeys = {
   postPreview: (postId: string) => [...messageKeys.postPreviews(), postId] as const,
   reactionsRoot: () => [...messageKeys.all, 'reactions'] as const,
   reactions: (messageId: string) => [...messageKeys.reactionsRoot(), messageId] as const,
+  summariesRoot: () => [...messageKeys.all, 'summaries'] as const,
+  summaries: (conversationId: string, userId?: string | null) =>
+    [...messageKeys.summariesRoot(), conversationId, userId ?? 'anonymous'] as const,
 };

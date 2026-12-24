@@ -1,10 +1,12 @@
 import React from 'react';
-import { AppImage, Button, ErrorState } from '@/core';
+import { AppImage, Button, ErrorState, LoadingSpinner } from '@/core';
 import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
+import { ChatAiSparkleIcon } from '@/ui/shared/ChatIcons';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import { ChatMessageReactionsModal } from '@/ui/shared/ChatMessageReactionsModal';
+import { ChatMessageSummaryModal } from '@/ui/shared/ChatMessageSummaryModal';
 import type { MessagesController } from '../messages.controller';
 import {
   ArrowLeftIcon,
@@ -225,7 +227,32 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         onOpenMessageReactions={controller.handleOpenMessageReactions}
         onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
         onRemoveFailedMessage={controller.handleRemoveFailedMessage}
+        messageSummaries={controller.activeMessageSummaries}
+        onOpenMessageSummary={controller.handleOpenMessageSummary}
       />
+
+      {controller.canShowSummarizeButton && (
+        <div className="flex shrink-0 items-center justify-center border-t border-border/70 bg-card px-4 py-2">
+          <button
+            type="button"
+            disabled={controller.isSummarizingMessages}
+            onClick={() => void controller.handleSummarizeConversationMessages()}
+            className="inline-flex items-center gap-2 rounded-full border border-secondary-strong/70 bg-secondary/60 px-4 py-1.5 text-xs font-semibold text-primary-active transition-colors hover:bg-secondary active:bg-secondary-strong/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {controller.isSummarizingMessages ? (
+              <>
+                <LoadingSpinner size="sm" />
+                <span>Đang tóm tắt tin nhắn...</span>
+              </>
+            ) : (
+              <>
+                <ChatAiSparkleIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>Tóm tắt tin nhắn</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       {isDirectBlocked && (
         <div
@@ -317,6 +344,14 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
           void controller.handleRemoveMessageReaction(msg, type)
         }
         onOpenUserProfile={controller.handleOpenUserProfile}
+      />
+
+      <ChatMessageSummaryModal
+        isOpen={Boolean(controller.activeSummaryModal)}
+        summary={controller.activeSummaryModal}
+        conversationTitle={conversation.title}
+        isGroup={isGroup}
+        onClose={controller.handleCloseMessageSummary}
       />
     </div>
   );

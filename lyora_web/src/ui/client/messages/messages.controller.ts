@@ -33,11 +33,14 @@ import {
   normalizeSharedPostPath,
   syncConversationCachesOnMessage,
   updateOptimisticMessageStatus,
+  useConversationSummariesQuery,
+  useCreateConversationSummaryMutation,
   useMarkConversationReadMutation,
   useMessagesCacheActions,
   useMessageUnreadSummaryQuery,
   useSendMessageRealtimeMutation,
   type ChatMessage,
+  type ConversationMessageSummary,
   type MessageConversationScope,
 } from '@/features/messages';
 import {
@@ -53,6 +56,11 @@ import { useAiRealtimeChat } from '@/ui/shared/ai-chat';
 import { useRealtimeConversationChat } from '@/ui/shared/useRealtimeConversationChat';
 import type { ForwardTargetConversation } from '@/ui/shared/ChatForwardMessageModal';
 import { useBlockUserFlowController } from '@/ui/shared/useBlockUserFlowController';
+import {
+  filterOwnedSummaries,
+  getRealChatMessages,
+  shouldShowSummarizeButton,
+} from '@/ui/shared/chatSummaryHelpers';
 
 export type MessagesFilterType = 'ALL' | ConversationType | 'SUPPORT';
 export type MessagesActiveView = 'list' | 'detail';
@@ -279,6 +287,101 @@ export function useMessagesController() {
   const aiChat = useAiRealtimeChat({
     enabled: isAiChannelSelected,
   });
+
+  // Private AI message summary (SOCIAL direct/group conversations only)
+  const [activeSummaryModal, setActiveSummaryModal] =
+    useState<ConversationMessageSummary | null>(null);
+
+  const activeSocialSummaryConversationId =
+    activeScope === 'SOCIAL' &&
+    selectedConversationId &&
+    !selectedConversationId.startsWith('temp-')
+      ? selectedConversationId
+      : null;
+
+  const messageSummariesQuery = useConversationSummariesQuery(
+    activeSocialSummaryConversationId,
+    currentUser?.id,
+    { enabled: Boolean(activeSocialSummaryConversationId && currentUser?.id) },
+  );
+  const createSummaryMutation = useCreateConversationSummaryMutation(
+    currentUser?.id,
+  );
+
+  useEffect(() => {
+    setActiveSummaryModal(null);
+  }, [activeSocialSummaryConversationId]);
+
+  const activeMessageSummaries = useMemo(
+    () => filterOwnedSummaries(messageSummariesQuery.data, currentUser?.id),
+    [messageSummariesQuery.data, currentUser?.id],
+  );
+
+  const canShowSummarizeButton = useMemo(
+    () =>
+      shouldShowSummarizeButton({
+        conversationId: activeSocialSummaryConversationId,
+        messages: chat.messages,
+        summaries: activeMessageSummaries,
+        currentUserId: currentUser?.id,
+        isLoadingMessages: chat.isLoadingMessages,
+        isMessagesError: chat.isMessagesError,
+      }),
+    [
+      activeSocialSummaryConversationId,
+      chat.messages,
+      activeMessageSummaries,
+      currentUser?.id,
+      chat.isLoadingMessages,
+      chat.isMessagesError,
+    ],
+  );
+
+  const handleSummarizeConversationMessages = useCallback(async () => {
+    if (!activeSocialSummaryConversationId || !currentUser?.id) {
+      return;
+    }
+    const realMessages = getRealChatMessages(chat.messages);
+    const latestMessage = realMessages[realMessages.length - 1];
+    if (!latestMessage) {
+      return;
+    }
+
+    try {
+      const created = await createSummaryMutation.mutateAsync({
+        conversationId: activeSocialSummaryConversationId,
+        payload: { anchorMessageId: latestMessage.id },
+      });
+      if (created.ownerId === currentUser.id) {
+        setActiveSummaryModal(created);
+        toast.success(`Đã tóm tắt xong ${created.messageCount} tin nhắn`);
+      }
+    } catch (error) {
+      const message = isApiError(error)
+        ? error.message
+        : 'Không thể tóm tắt tin nhắn lúc này. Vui lòng thử lại.';
+      toast.error(message);
+    }
+  }, [
+    activeSocialSummaryConversationId,
+    chat.messages,
+    createSummaryMutation,
+    currentUser?.id,
+  ]);
+
+  const handleOpenMessageSummary = useCallback(
+    (summary: ConversationMessageSummary) => {
+      if (!currentUser?.id || summary.ownerId !== currentUser.id) {
+        return;
+      }
+      setActiveSummaryModal(summary);
+    },
+    [currentUser?.id],
+  );
+
+  const handleCloseMessageSummary = useCallback(() => {
+    setActiveSummaryModal(null);
+  }, []);
 
   // Unread summary & auto mark-read when viewing a real conversation
   const unreadSummaryQuery = useMessageUnreadSummaryQuery();
@@ -1466,6 +1569,14 @@ export function useMessagesController() {
     handleOpenPostFromMessage,
     handlePrefetchConversation,
     handlePrefetchSupportConversation,
+    // AI Message Summary
+    activeMessageSummaries,
+    activeSummaryModal,
+    canShowSummarizeButton,
+    isSummarizingMessages: createSummaryMutation.isPending,
+    handleSummarizeConversationMessages,
+    handleOpenMessageSummary,
+    handleCloseMessageSummary,
     // State
     isAiChannelSelected,
     aiChat,

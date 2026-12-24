@@ -1,5 +1,7 @@
 import { apiClient, CORE_CONSTANTS, webSocketService, type ApiResponse } from '@/core';
 import type {
+  ConversationMessageSummary,
+  CreateConversationSummaryPayload,
   GetConversationMediaParams,
   GetMessagesParams,
   MessageAttachment,
@@ -54,6 +56,17 @@ export interface IMessageRepository {
   ): Promise<MessageReactionUpdatedEvent>;
   emitTypingStart(scope: MessageConversationScope, conversationId: string): boolean;
   emitTypingStop(scope: MessageConversationScope, conversationId: string): boolean;
+  getConversationSummaries(
+    conversationId: string,
+  ): Promise<ApiResponse<ConversationMessageSummary[]>>;
+  getConversationSummaryById(
+    conversationId: string,
+    summaryId: string,
+  ): Promise<ApiResponse<ConversationMessageSummary>>;
+  createConversationSummary(
+    conversationId: string,
+    payload?: CreateConversationSummaryPayload,
+  ): Promise<ApiResponse<ConversationMessageSummary>>;
 }
 
 export class MessageRepository implements IMessageRepository {
@@ -206,6 +219,40 @@ export class MessageRepository implements IMessageRepository {
       scope,
       conversationId,
     });
+  }
+
+  getConversationSummaries(
+    conversationId: string,
+  ): Promise<ApiResponse<ConversationMessageSummary[]>> {
+    return apiClient.get<
+      ApiResponse<ConversationMessageSummary[]>,
+      ApiResponse<ConversationMessageSummary[]>
+    >(`${this.endpoint}/SOCIAL/${encodeURIComponent(conversationId)}/summaries`);
+  }
+
+  getConversationSummaryById(
+    conversationId: string,
+    summaryId: string,
+  ): Promise<ApiResponse<ConversationMessageSummary>> {
+    return apiClient.get<
+      ApiResponse<ConversationMessageSummary>,
+      ApiResponse<ConversationMessageSummary>
+    >(
+      `${this.endpoint}/SOCIAL/${encodeURIComponent(conversationId)}/summaries/${encodeURIComponent(summaryId)}`,
+    );
+  }
+
+  createConversationSummary(
+    conversationId: string,
+    payload?: CreateConversationSummaryPayload,
+  ): Promise<ApiResponse<ConversationMessageSummary>> {
+    return apiClient.post<
+      ApiResponse<ConversationMessageSummary>,
+      ApiResponse<ConversationMessageSummary>
+    >(
+      `${this.endpoint}/SOCIAL/${encodeURIComponent(conversationId)}/summaries`,
+      payload ?? {},
+    );
   }
 }
 

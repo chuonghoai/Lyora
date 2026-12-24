@@ -226,6 +226,36 @@ export interface MessageReadEvent {
   readAt: string;
 }
 
+export type MessageSummaryScope = 'UNREAD' | 'LAST_24H';
+
+export interface MessageSummaryParticipant {
+  senderName: string;
+  summary: string;
+}
+
+export interface ConversationMessageSummary {
+  id: string;
+  conversationId: string;
+  ownerId: string;
+  anchorMessageId: string | null;
+  anchorMessageCreatedAt: string;
+  fromMessageId: string | null;
+  fromMessageCreatedAt: string;
+  messageCount: number;
+  summaryScope: MessageSummaryScope;
+  title: string;
+  overview: string;
+  keyPoints: string[];
+  actionItems: string[];
+  participantsSummary: MessageSummaryParticipant[];
+  modelName: string | null;
+  createdAt: string;
+}
+
+export interface CreateConversationSummaryPayload {
+  anchorMessageId?: string;
+}
+
 export interface ConversationUpdatedEvent {
   scope: MessageConversationScope;
   conversationId: string;
