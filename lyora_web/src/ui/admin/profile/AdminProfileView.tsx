@@ -7,6 +7,7 @@ import {
   Input,
   LoadingState,
 } from '@/core';
+import { formatSizeLimitHint, useContentLimits } from '@/features/system';
 import { ChangePasswordForm } from '@/ui/shared/account/ChangePasswordForm';
 import { SessionManagementPanel } from '@/ui/shared/account/SessionManagementPanel';
 import {
@@ -31,6 +32,7 @@ const PROFILE_TABS: Array<{ id: AdminProfileTab; label: string }> = [
 ];
 
 export const AdminProfileView: React.FC = () => {
+  const limits = useContentLimits();
   const ctrl = useAdminProfileController();
 
   if (ctrl.isLoading) {
@@ -149,7 +151,7 @@ export const AdminProfileView: React.FC = () => {
               </div>
 
               <p className="text-xs text-muted">
-                Định dạng JPG, PNG, WEBP, GIF (tối đa 5MB).
+                Định dạng JPG, PNG, WEBP, GIF ({formatSizeLimitHint(limits.profileImageMaxSizeMb)}).
               </p>
 
               {ctrl.avatarError && (

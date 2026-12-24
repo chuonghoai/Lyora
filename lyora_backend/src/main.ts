@@ -2,6 +2,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory, Reflector } from '@nestjs/core';
 import helmet from 'helmet';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
@@ -9,7 +10,9 @@ import { TransformResponseInterceptor } from './common/interceptors/transform.in
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Mặc định 100KB không đủ khi quản trị viên nâng giới hạn ký tự/số tệp của bài viết.
+  app.useBodyParser('json', { limit: '2mb' });
   app.enableShutdownHooks();
   const configService = app.get(ConfigService);
   const reflector = app.get(Reflector);

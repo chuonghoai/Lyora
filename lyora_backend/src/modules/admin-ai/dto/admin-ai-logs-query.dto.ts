@@ -13,7 +13,10 @@ const ALLOWED_LOG_FEATURES = [
   AiFeatureType.POST_MODERATION,
   AiFeatureType.POST_SUGGESTION,
   AiFeatureType.POST_TAGGING,
+  AiFeatureType.FRIEND_PROFILE_TAGGING,
+  AiFeatureType.MESSAGE_SUMMARY,
   AiFeatureType.HEALTH_CHECK,
+  AiFeatureType.SYSTEM_HEALTH_ASSESSMENT,
 ] as const;
 
 const ALLOWED_LOG_STATUSES = [

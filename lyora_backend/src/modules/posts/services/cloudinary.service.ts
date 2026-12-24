@@ -28,6 +28,21 @@ export class CloudinaryService {
     return this.configured;
   }
 
+  /** Gọi Admin API `ping` để xác nhận kết nối và thông tin xác thực. */
+  async ping(): Promise<void> {
+    try {
+      await cloudinary.api.ping();
+    } catch (error) {
+      // SDK trả lỗi dạng { error: { message, http_code } } thay vì Error.
+      const detail = (
+        error as { error?: { message?: string; http_code?: number } } | null
+      )?.error;
+      throw Object.assign(new Error(detail?.message ?? 'Cloudinary lỗi'), {
+        http_code: detail?.http_code,
+      });
+    }
+  }
+
   // Stream buffer lên Cloudinary; âm thanh dùng resource_type 'video'
   uploadStream(
     file: Express.Multer.File,

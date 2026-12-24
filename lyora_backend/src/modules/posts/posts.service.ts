@@ -426,7 +426,7 @@ export class PostsService {
         ? PostVisibility.PUBLIC
         : (dto.visibility ?? PostVisibility.PUBLIC);
 
-    await this.enforceAiPostModeration({
+    const moderationLogId = await this.enforceAiPostModeration({
       currentUser,
       actionType: PostModerationReviewActionType.CREATE,
       targetPostId: null,
@@ -488,6 +488,10 @@ export class PostsService {
           mentionSync: mentions,
         };
       });
+    this.postAiModerationService?.linkUsageLog?.(moderationLogId, {
+      type: 'POST',
+      id: created.id,
+    });
 
     const [author, taggedUsers, loadedMentionsMap] = await Promise.all([
       created.author
@@ -2361,8 +2365,9 @@ export class PostsService {
         ? PostVisibility.PUBLIC
         : (dto?.visibility ?? PostVisibility.PUBLIC);
 
+      let moderationLogId: string | undefined;
       if (repostContent.length > 0) {
-        await this.enforceAiPostModeration({
+        moderationLogId = await this.enforceAiPostModeration({
           currentUser,
           actionType: PostModerationReviewActionType.SHARE,
           targetPostId: targetPost.id,
@@ -2421,6 +2426,10 @@ export class PostsService {
         }
 
         return savedRepost;
+      });
+      this.postAiModerationService?.linkUsageLog?.(moderationLogId, {
+        type: 'POST',
+        id: createdRepost.id,
       });
       await this.invalidateFeedSnapshot(currentUser.id);
 
@@ -2851,6 +2860,10 @@ export class PostsService {
         status: PostModerationReviewStatus.PENDING,
       }),
     );
+    this.postAiModerationService.linkUsageLog?.(snapshot.usageLogId, {
+      type: 'POST_REVIEW',
+      id: saved.id,
+    });
 
     await this.notifyAdminsAboutAiModerationReview({
       currentUser,
@@ -2936,9 +2949,9 @@ export class PostsService {
     media: PostMediaItem[];
     taggedUserIds: string[];
     mentions?: MentionInputItem[];
-  }): Promise<void> {
+  }): Promise<string | undefined> {
     if (!this.postAiModerationService) {
-      return;
+      return undefined;
     }
 
     const evaluation = await this.postAiModerationService.evaluateSubmission({
@@ -2952,7 +2965,7 @@ export class PostsService {
     });
 
     if (evaluation.allowed) {
-      return;
+      return evaluation.usageLogId;
     }
 
     let autoReviewId: string | null = null;
@@ -2988,6 +3001,12 @@ export class PostsService {
           }),
         );
         autoReviewId = savedReview.id ?? null;
+        if (autoReviewId) {
+          this.postAiModerationService.linkUsageLog?.(evaluation.usageLogId, {
+            type: 'POST_REVIEW',
+            id: autoReviewId,
+          });
+        }
 
         await this.notifyAdminsAboutAiModerationReview({
           currentUser: params.currentUser,
@@ -3004,6 +3023,7 @@ export class PostsService {
 
     const { reviewToken, expiresInSeconds } =
       await this.postAiModerationService.saveBlockedSubmissionSnapshot({
+        usageLogId: evaluation.usageLogId,
         reviewId: autoReviewId,
         authorId: params.currentUser.id,
         actionType: params.actionType,

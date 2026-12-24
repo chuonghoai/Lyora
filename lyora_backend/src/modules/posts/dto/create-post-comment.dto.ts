@@ -6,11 +6,11 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { MentionInputDto } from '../../hashtags/dto/mention-input.dto';
 import { MAX_MENTIONS_PER_COMMENT } from '../../hashtags/utils/social-text.util';
+import { MaxCharactersByLimit } from '../../system-settings/validators/content-limit.validators';
 import { PostMediaType } from '../enums/post.enums';
 import { PostMediaItemDto } from './create-post.dto';
 
@@ -24,7 +24,7 @@ export class CommentMediaItemDto extends PostMediaItemDto {
 export class CreatePostCommentDto {
   @IsOptional()
   @IsString({ message: 'Nội dung bình luận phải là chuỗi ký tự' })
-  @MaxLength(1000, { message: 'Bình luận tối đa 1.000 ký tự' })
+  @MaxCharactersByLimit('commentMaxCharacters', 'Bình luận')
   content?: string;
 
   @IsOptional()

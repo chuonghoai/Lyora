@@ -746,6 +746,7 @@ export class PostService implements IPostService {
       ...(params.status && params.status !== 'ALL'
         ? { status: params.status }
         : {}),
+      ...(params.reviewId ? { reviewId: params.reviewId } : {}),
       ...(params.severity ? { severity: params.severity } : {}),
       ...(params.actionType ? { actionType: params.actionType } : {}),
       ...(params.search?.trim() ? { search: params.search.trim() } : {}),

@@ -12,9 +12,7 @@ import {
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
-import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -22,6 +20,7 @@ import { ApiResponseDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import { LimitedUploadInterceptor } from '../system-settings/interceptors/limited-upload.interceptor';
 import { CreateMessageSummaryDto } from './dto/create-message-summary.dto';
 import { GetConversationMediaQueryDto } from './dto/get-conversation-media-query.dto';
 import { GetMessagesQueryDto } from './dto/get-messages-query.dto';
@@ -31,12 +30,7 @@ import {
   MessageReactionType,
 } from './enums/message.enums';
 import { MessageSummaryService } from './message-summary.service';
-import {
-  isAllowedMessageMimeType,
-  MAX_MESSAGE_UPLOAD_FILE_SIZE,
-  MAX_MESSAGE_UPLOAD_FILES,
-  MessagesService,
-} from './messages.service';
+import { isAllowedMessageMimeType, MessagesService } from './messages.service';
 
 function parseConversationScope(rawScope: string): MessageConversationScope {
   const normalized = rawScope.trim().toUpperCase();
@@ -64,12 +58,10 @@ export class MessagesController {
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage('Tải tệp phương tiện tin nhắn lên thành công')
   @UseInterceptors(
-    FilesInterceptor('files', MAX_MESSAGE_UPLOAD_FILES, {
-      storage: memoryStorage(),
-      limits: {
-        fileSize: MAX_MESSAGE_UPLOAD_FILE_SIZE,
-        files: MAX_MESSAGE_UPLOAD_FILES,
-      },
+    LimitedUploadInterceptor({
+      field: 'files',
+      sizeLimitKey: 'messageMaxFileSizeMb',
+      countLimitKey: 'messageMaxFiles',
       fileFilter: (_req, file, callback) => {
         if (!isAllowedMessageMimeType(file.mimetype)) {
           callback(

@@ -14,8 +14,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -23,9 +21,9 @@ import { UserRole } from '../../common/enums/role.enum';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import { LimitedUploadInterceptor } from '../system-settings/interceptors/limited-upload.interceptor';
 import {
   isAllowedProfileImageMime,
-  MAX_PROFILE_IMAGE_SIZE,
   ProfileMediaService,
 } from '../users/services/profile-media.service';
 import { AddSupportMemberDto } from './dto/add-support-member.dto';
@@ -137,9 +135,9 @@ export class AdminSupportController {
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage('Tải ảnh đại diện nhóm quản trị lên thành công')
   @UseInterceptors(
-    FileInterceptor('file', {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_PROFILE_IMAGE_SIZE, files: 1 },
+    LimitedUploadInterceptor({
+      field: 'file',
+      sizeLimitKey: 'profileImageMaxSizeMb',
       fileFilter: (_req, file, callback) => {
         if (!isAllowedProfileImageMime(file.mimetype)) {
           callback(

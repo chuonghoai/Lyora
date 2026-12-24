@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useDebounce } from '@/core';
 import { useInitiatePostAppealOutreachMutation } from '@/features/support';
+import {
+  exceedsSizeLimit,
+  getFileSizeLimitMessage,
+  getPostFilesLimitMessage,
+  getRemainingFileSlots,
+} from '@/features/system';
 import { ROUTES } from '@/routes/paths';
 import {
   moderateHashtagSchema,
@@ -66,7 +72,6 @@ export type AdminPostsMainTab = 'posts' | 'appeals' | 'ai-reviews' | 'hashtags';
 const ADMIN_POSTS_PAGE_SIZE = 10;
 const HASHTAG_PICKER_PAGE_SIZE = 10;
 const MAX_FILTER_HASHTAGS = 30;
-const MAX_COMPOSER_MEDIA = 8;
 const MAX_AI_INLINE_MEDIA_BYTES = 18 * 1024 * 1024;
 
 function parseSelectedHashtags(
@@ -120,6 +125,7 @@ export function useAdminPostsController() {
           ? 'hashtags'
           : 'posts';
   const paramPostId = searchParams.get('postId')?.trim() || null;
+  const focusedAiReviewId = searchParams.get('reviewId')?.trim() || null;
   const rawHashtagsParam = searchParams.get('hashtags');
   const rawSingleHashtagParam = searchParams.get('hashtag');
   const selectedHashtags = useMemo(
@@ -292,7 +298,8 @@ export function useAdminPostsController() {
     {
       page: aiReviewPage,
       limit: ADMIN_POSTS_PAGE_SIZE,
-      status: aiReviewStatusFilter,
+      reviewId: focusedAiReviewId ?? undefined,
+      status: focusedAiReviewId ? 'ALL' : aiReviewStatusFilter,
       severity:
         aiReviewSeverityFilter === 'ALL' ? undefined : aiReviewSeverityFilter,
       actionType:
@@ -610,9 +617,21 @@ export function useAdminPostsController() {
         else if (tab === 'ai-reviews') next.set('tab', 'ai-reviews');
         else if (tab === 'hashtags') next.set('tab', 'hashtags');
         else next.delete('tab');
+        next.delete('reviewId');
         return next;
       },
       { replace: false },
+    );
+  };
+
+  const handleClearFocusedAiReview = () => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('reviewId');
+        return next;
+      },
+      { replace: true },
     );
   };
 
@@ -1399,9 +1418,20 @@ export function useAdminPostsController() {
       return;
     }
 
-    const remainingSlots = MAX_COMPOSER_MEDIA - composerMedia.length;
+    const oversized = validFiles.find((file) =>
+      exceedsSizeLimit(file, 'postMaxFileSizeMb'),
+    );
+    if (oversized) {
+      toast.warning(getFileSizeLimitMessage(oversized.name, 'postMaxFileSizeMb'));
+      return;
+    }
+
+    const remainingSlots = getRemainingFileSlots(
+      'postMaxFiles',
+      composerMedia.length,
+    );
     if (remainingSlots <= 0) {
-      toast.warning(`Tối đa ${MAX_COMPOSER_MEDIA} phương tiện cho mỗi bài viết.`);
+      toast.warning(getPostFilesLimitMessage());
       return;
     }
 
@@ -1918,6 +1948,8 @@ export function useAdminPostsController() {
 
     // Handlers
     handleSelectMainTab,
+    focusedAiReviewId,
+    handleClearFocusedAiReview,
     handleSearchChange,
     handleClearSearch,
     handleSelectStatusFilter,

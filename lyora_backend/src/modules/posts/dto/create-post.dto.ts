@@ -16,6 +16,10 @@ import {
 } from 'class-validator';
 import { MentionInputDto } from '../../hashtags/dto/mention-input.dto';
 import { MAX_MENTIONS_PER_POST } from '../../hashtags/utils/social-text.util';
+import {
+  ArrayMaxByLimit,
+  MaxCharactersByLimit,
+} from '../../system-settings/validators/content-limit.validators';
 import { PostMediaType, PostVisibility } from '../enums/post.enums';
 
 // Chỉ chấp nhận URL Cloudinary do hệ thống upload trả về
@@ -62,7 +66,7 @@ export class PostMediaItemDto {
 export class CreatePostDto {
   @IsOptional()
   @IsString({ message: 'Nội dung bài viết phải là chuỗi ký tự' })
-  @MaxLength(5000, { message: 'Nội dung bài viết tối đa 5.000 ký tự' })
+  @MaxCharactersByLimit('postMaxCharacters', 'Nội dung bài viết')
   content?: string;
 
   @IsOptional()
@@ -71,7 +75,7 @@ export class CreatePostDto {
 
   @IsOptional()
   @IsArray({ message: 'Danh sách phương tiện phải là mảng' })
-  @ArrayMaxSize(8, { message: 'Tối đa 8 phương tiện cho mỗi bài viết' })
+  @ArrayMaxByLimit('postMaxFiles', 'Mỗi bài viết')
   @ValidateNested({ each: true })
   @Type(() => PostMediaItemDto)
   media?: PostMediaItemDto[];

@@ -23,7 +23,10 @@ import {
 import { AiProviderError } from '../../ai/interfaces/ai-provider.interface';
 import { AiMediaFetcherService } from '../../ai/services/ai-media-fetcher.service';
 import { AiRuntimeConfigService } from '../../ai/services/ai-runtime-config.service';
-import { AiUsageRecorderService } from '../../ai/services/ai-usage-recorder.service';
+import {
+  type AiActivityTarget,
+  AiUsageRecorderService,
+} from '../../ai/services/ai-usage-recorder.service';
 import {
   PostAiModerationSeverity,
   PostAiViolationCategory,
@@ -32,6 +35,9 @@ import {
 } from '../enums/post.enums';
 import type { MentionInputItem } from '../../hashtags/interfaces/hashtag.interface';
 import type { PostMediaItem } from '../interfaces/post-media.interface';
+
+/** Đủ bao trùm mức ký tự cao nhất admin cấu hình được, để phần cuối bài dài không lọt kiểm duyệt. */
+const MAX_MODERATION_CONTENT_CHARS = 60000;
 
 export interface EvaluatePostSubmissionInput {
   actionType: PostModerationReviewActionType;
@@ -46,9 +52,11 @@ export interface EvaluatePostSubmissionInput {
 export type EvaluatePostSubmissionResult =
   | {
       allowed: true;
+      usageLogId?: string;
     }
   | {
       allowed: false;
+      usageLogId?: string;
       severity: PostAiModerationSeverity;
       categories: PostAiViolationCategory[];
       summary: string;
@@ -58,6 +66,7 @@ export type EvaluatePostSubmissionResult =
     };
 
 export interface BlockedSubmissionSnapshot {
+  usageLogId?: string;
   reviewId?: string | null;
   authorId: string;
   actionType: PostModerationReviewActionType;
@@ -242,6 +251,13 @@ export class PostAiModerationService {
       return { allowed: true };
     }
 
+    const usageLogId = this.aiUsageRecorderService ? randomUUID() : undefined;
+    const usageLogRef = usageLogId ? { usageLogId } : {};
+    const targets: AiActivityTarget[] = input.targetPostId
+      ? [{ type: 'POST', id: input.targetPostId }]
+      : input.authorId
+        ? [{ type: 'USER', id: input.authorId }]
+        : [];
     const startedAt = Date.now();
     const actorRole = isAdminRole(input.actorRole)
       ? AiActorRole.ADMIN
@@ -250,7 +266,10 @@ export class PostAiModerationService {
         : null;
     const primaryModelName = this.aiService.modelName || null;
 
-    const sanitizedContent = sanitizeUntrustedTagText(input.content, 4000);
+    const sanitizedContent = sanitizeUntrustedTagText(
+      input.content,
+      MAX_MODERATION_CONTENT_CHARS,
+    );
     const mediaList = input.media ?? [];
 
     const mediaParts =
@@ -312,6 +331,8 @@ export class PostAiModerationService {
       if (parsed?.isViolation !== true) {
         if (this.aiUsageRecorderService) {
           void this.aiUsageRecorderService.record({
+            id: usageLogId,
+            targets,
             feature: AiFeatureType.POST_MODERATION,
             status: AiUsageStatus.SUCCESS,
             provider: this.aiService.providerName || 'gemini',
@@ -328,7 +349,7 @@ export class PostAiModerationService {
             },
           });
         }
-        return { allowed: true };
+        return { allowed: true, ...usageLogRef };
       }
 
       const categories = this.sanitizeCategories(parsed.categories);
@@ -346,6 +367,8 @@ export class PostAiModerationService {
 
       if (this.aiUsageRecorderService) {
         void this.aiUsageRecorderService.record({
+          id: usageLogId,
+          targets,
           feature: AiFeatureType.POST_MODERATION,
           status: AiUsageStatus.SUCCESS,
           provider: this.aiService.providerName || 'gemini',
@@ -368,6 +391,7 @@ export class PostAiModerationService {
 
       return {
         allowed: false,
+        ...usageLogRef,
         severity,
         categories: resolvedCategories,
         summary,
@@ -380,6 +404,8 @@ export class PostAiModerationService {
       if (error instanceof AiProviderError && error.code === 'SAFETY_BLOCKED') {
         if (this.aiUsageRecorderService) {
           void this.aiUsageRecorderService.record({
+            id: usageLogId,
+            targets,
             feature: AiFeatureType.POST_MODERATION,
             status: AiUsageStatus.BLOCKED_SAFETY,
             errorCode: 'SAFETY_BLOCKED',
@@ -401,6 +427,7 @@ export class PostAiModerationService {
         }
         return {
           allowed: false,
+          ...usageLogRef,
           severity: PostAiModerationSeverity.HIGH,
           categories: [PostAiViolationCategory.SAFETY_POLICY],
           summary:
@@ -429,6 +456,8 @@ export class PostAiModerationService {
 
       if (this.aiUsageRecorderService) {
         void this.aiUsageRecorderService.record({
+          id: usageLogId,
+          targets,
           feature: AiFeatureType.POST_MODERATION,
           status: errorStatus,
           errorCode,
@@ -449,11 +478,12 @@ export class PostAiModerationService {
       }
 
       if (runtime.failMode === 'FAIL_OPEN') {
-        return { allowed: true };
+        return { allowed: true, ...usageLogRef };
       }
 
       return {
         allowed: false,
+        ...usageLogRef,
         severity: PostAiModerationSeverity.MEDIUM,
         categories: [PostAiViolationCategory.AI_UNAVAILABLE],
         summary: 'Hệ thống kiểm duyệt AI đang tạm bận',
@@ -463,6 +493,12 @@ export class PostAiModerationService {
         isTechnicalFallback: true,
       };
     }
+  }
+
+  /** Gắn bài viết hoặc yêu cầu duyệt vừa tạo vào lượt kiểm duyệt đã ghi trong nhật ký AI. */
+  linkUsageLog(logId: string | undefined, target: AiActivityTarget): void {
+    if (!logId) return;
+    void this.aiUsageRecorderService?.linkTargets(logId, [target]);
   }
 
   async saveBlockedSubmissionSnapshot(

@@ -7,7 +7,10 @@ export type AiFeatureType =
   | 'POST_MODERATION'
   | 'POST_SUGGESTION'
   | 'POST_TAGGING'
-  | 'HEALTH_CHECK';
+  | 'FRIEND_PROFILE_TAGGING'
+  | 'MESSAGE_SUMMARY'
+  | 'HEALTH_CHECK'
+  | 'SYSTEM_HEALTH_ASSESSMENT';
 
 export type CoreAiFeatureType =
   | 'AI_CHAT'
@@ -217,6 +220,13 @@ export interface AdminAiTaggingRetryResult {
   resetCount: number;
 }
 
+export interface AdminAiActivityTarget {
+  type: 'POST' | 'POST_REVIEW' | 'USER' | 'AI_SETTINGS' | 'SYSTEM_HEALTH';
+  id: string | null;
+  label: string;
+  isAvailable: boolean;
+}
+
 export interface AdminAiUsageLogItem {
   id: string;
   createdAt: string;
@@ -237,6 +247,7 @@ export interface AdminAiUsageLogItem {
     email: string;
     role: UserRole;
   } | null;
+  targets?: AdminAiActivityTarget[];
   metadata: Record<string, unknown>;
 }
 

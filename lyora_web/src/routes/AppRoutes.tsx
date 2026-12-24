@@ -78,6 +78,9 @@ const AdminAiView = lazy(() => import('@/ui/admin/ai/AdminAiView'));
 const AdminAnalyticsView = lazy(
   () => import('@/ui/admin/analytics/AdminAnalyticsView'),
 );
+const AdminSettingsView = lazy(
+  () => import('@/ui/admin/settings/AdminSettingsView'),
+);
 const AdminProfileView = lazy(
   () => import('@/ui/admin/profile/AdminProfileView'),
 );
@@ -388,6 +391,14 @@ export const router = createBrowserRouter([
             element: (
               <Suspense fallback={<PageLoader />}>
                 <AdminAnalyticsView />
+              </Suspense>
+            ),
+          },
+          {
+            path: 'settings',
+            element: (
+              <Suspense fallback={<PageLoader />}>
+                <AdminSettingsView />
               </Suspense>
             ),
           },

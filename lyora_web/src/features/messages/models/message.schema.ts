@@ -1,8 +1,6 @@
 import { z } from 'zod';
+import { maxByLimit } from '@/features/system';
 
-export const MAX_MESSAGE_TEXT_LENGTH = 5000;
-export const MAX_MESSAGE_FILES = 8;
-export const MAX_MESSAGE_FILE_SIZE = 25 * 1024 * 1024; // 25MB
 export const MAX_AUDIO_RECORDING_SECONDS = 120;
 
 const UUID_REGEX =
@@ -42,9 +40,11 @@ export const sendTextMessageSchema = z.object({
     .string()
     .trim()
     .min(1, 'Nội dung tin nhắn không được để trống')
-    .max(
-      MAX_MESSAGE_TEXT_LENGTH,
-      `Tin nhắn không được vượt quá ${MAX_MESSAGE_TEXT_LENGTH} ký tự`,
+    .superRefine(
+      maxByLimit(
+        'messageMaxCharacters',
+        (limit) => `Tin nhắn không được vượt quá ${limit} ký tự`,
+      ),
     ),
 });
 

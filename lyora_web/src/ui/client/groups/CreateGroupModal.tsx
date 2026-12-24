@@ -6,6 +6,7 @@ import {
   type GroupJoinPolicy,
   type GroupPrivacy,
 } from '@/features/groups';
+import { formatSizeLimitHint, getContentLimits } from '@/features/system';
 import { CloseIcon, GlobeIcon, ImageIcon, LockIcon, PlusIcon, TrashIcon } from '../home/ClientIcons';
 
 export interface CreateGroupModalProps {
@@ -52,7 +53,7 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
       if (target === 'avatar') setAvatarUrl(uploaded.url);
       else setCoverUrl(uploaded.url);
     } catch {
-      toast.error('Không thể tải ảnh lên. Vui lòng chọn ảnh JPG, PNG hoặc WEBP dưới 10MB.');
+      toast.error(`Không thể tải ảnh lên. Vui lòng chọn ảnh JPG, PNG hoặc WEBP (${formatSizeLimitHint(getContentLimits().groupImageMaxSizeMb)}).`);
     }
   };
 

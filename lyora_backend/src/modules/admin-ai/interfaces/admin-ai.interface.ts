@@ -171,6 +171,14 @@ export interface AdminAiTaggingRetryResponse {
   resetCount: number;
 }
 
+export interface AdminAiActivityTarget {
+  type: 'POST' | 'POST_REVIEW' | 'USER' | 'AI_SETTINGS' | 'SYSTEM_HEALTH';
+  id: string | null;
+  label: string;
+  /** false khi nội dung đã bị xóa nên không còn màn hình để mở. */
+  isAvailable: boolean;
+}
+
 export interface AdminAiUsageLogItem {
   id: string;
   createdAt: string;
@@ -191,6 +199,7 @@ export interface AdminAiUsageLogItem {
     email: string;
     role: UserRole;
   } | null;
+  targets: AdminAiActivityTarget[];
   metadata: Record<string, unknown>;
 }
 

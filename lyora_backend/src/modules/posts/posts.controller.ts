@@ -14,13 +14,12 @@ import {
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
-import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OptionalAuth } from '../../common/decorators/optional-auth.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { LimitedUploadInterceptor } from '../system-settings/interceptors/limited-upload.interceptor';
 import { CreatePostCommentDto } from './dto/create-post-comment.dto';
 import { CreatePostDto } from './dto/create-post.dto';
 import { MyActivityQueryDto } from './dto/my-activity-query.dto';
@@ -40,8 +39,6 @@ import { PostsService } from './posts.service';
 import { PostAiSuggestionService } from './services/post-ai-suggestion.service';
 import {
   isAllowedMimeType,
-  MAX_UPLOAD_FILE_SIZE,
-  MAX_UPLOAD_FILES,
   MediaUploadService,
 } from './services/media-upload.service';
 
@@ -58,9 +55,10 @@ export class PostsController {
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage('Tải tệp lên thành công')
   @UseInterceptors(
-    FilesInterceptor('files', MAX_UPLOAD_FILES, {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_UPLOAD_FILE_SIZE, files: MAX_UPLOAD_FILES },
+    LimitedUploadInterceptor({
+      field: 'files',
+      sizeLimitKey: 'postMaxFileSizeMb',
+      countLimitKey: 'postMaxFiles',
       fileFilter: (_req, file, callback) => {
         if (!isAllowedMimeType(file.mimetype)) {
           callback(
@@ -113,9 +111,10 @@ export class PostsController {
   @HttpCode(HttpStatus.OK)
   @ResponseMessage('Tạo gợi ý nội dung thành công')
   @UseInterceptors(
-    FilesInterceptor('files', MAX_UPLOAD_FILES, {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_UPLOAD_FILE_SIZE, files: MAX_UPLOAD_FILES },
+    LimitedUploadInterceptor({
+      field: 'files',
+      sizeLimitKey: 'postMaxFileSizeMb',
+      countLimitKey: 'postMaxFiles',
       fileFilter: (_req, file, callback) => {
         if (!isAllowedMimeType(file.mimetype)) {
           callback(

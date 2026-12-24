@@ -24,6 +24,10 @@ import type { PostResponse } from '../posts/interfaces/post-response.interface';
 import { PostsService } from '../posts/posts.service';
 import { CloudinaryService } from '../posts/services/cloudinary.service';
 import {
+  exceedsSizeMb,
+  getContentLimits,
+} from '../system-settings/utils/content-limits.util';
+import {
   buildAvatarViolation,
   buildCoverViolation,
 } from '../users/dto/flag-profile-media-violation.dto';
@@ -73,7 +77,6 @@ import type {
   PaginatedGroupsResponse,
 } from './interfaces/group-response.interface';
 
-const MAX_GROUP_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
 const MAX_PINNED_GROUP_POSTS = 3;
 const ALLOWED_GROUP_IMAGE_MIMES = new Set([
   'image/jpeg',
@@ -137,8 +140,9 @@ export class GroupsService {
         'Chỉ hỗ trợ tệp ảnh định dạng JPG, PNG hoặc WEBP',
       );
     }
-    if (file.size > MAX_GROUP_IMAGE_SIZE) {
-      throw new BadRequestException('Dung lượng ảnh tối đa là 10MB');
+    const maxSizeMb = getContentLimits().groupImageMaxSizeMb;
+    if (exceedsSizeMb(file.size, maxSizeMb)) {
+      throw new BadRequestException(`Dung lượng ảnh tối đa là ${maxSizeMb}MB`);
     }
     if (!this.cloudinaryService.isConfigured) {
       throw new ServiceUnavailableException(

@@ -1,6 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { AppImage, Button, Input } from '@/core';
+import { formatSizeLimitHint, useContentLimits } from '@/features/system';
 import { CameraIcon, CloseIcon } from '../home/ClientIcons';
 import type { ProfileController } from './profile.controller';
 
@@ -11,6 +12,7 @@ export interface ProfileEditModalProps {
 export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   controller,
 }) => {
+  const limits = useContentLimits();
   if (!controller.isEditModalOpen || typeof document === 'undefined') {
     return null;
   }
@@ -77,7 +79,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
                   )}
                   <div>
                     <p className="text-sm font-semibold text-foreground">Ảnh đại diện</p>
-                    <p className="text-xs text-muted">Định dạng JPG, PNG, WEBP, GIF (tối đa 5MB).</p>
+                    <p className="text-xs text-muted">Định dạng JPG, PNG, WEBP, GIF ({formatSizeLimitHint(limits.profileImageMaxSizeMb)}).</p>
                   </div>
                 </div>
 

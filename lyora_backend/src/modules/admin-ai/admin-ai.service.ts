@@ -34,7 +34,9 @@ import { AdminAiAnalyticsQueryDto } from './dto/admin-ai-analytics-query.dto';
 import { AdminAiLogsQueryDto } from './dto/admin-ai-logs-query.dto';
 import { AdminAiReportExportQueryDto } from './dto/admin-ai-report-export-query.dto';
 import { UpdateAiSettingsDto } from './dto/update-ai-settings.dto';
+import { AiActivityTargetsService } from './services/ai-activity-targets.service';
 import type {
+  AdminAiActivityTarget,
   AdminAiAnalyticsResponse,
   AdminAiCsvExportResponse,
   AdminAiDailySeriesPoint,
@@ -72,6 +74,7 @@ const FEATURE_LABELS_VI: Record<AiFeatureType, string> = {
   [AiFeatureType.FRIEND_PROFILE_TAGGING]: 'AI Phân tích sở thích hồ sơ',
   [AiFeatureType.MESSAGE_SUMMARY]: 'AI Tóm tắt tin nhắn',
   [AiFeatureType.HEALTH_CHECK]: 'Kiểm tra kết nối AI',
+  [AiFeatureType.SYSTEM_HEALTH_ASSESSMENT]: 'AI Đánh giá hệ thống',
 };
 
 const STATUS_LABELS_VI: Record<AiUsageStatus, string> = {
@@ -190,6 +193,8 @@ export class AdminAiService {
     private readonly configService: ConfigService,
     @Optional()
     private readonly postTaggingService?: PostTaggingService,
+    @Optional()
+    private readonly aiActivityTargetsService?: AiActivityTargetsService,
   ) {}
 
   getInfrastructureInfo(): AdminAiInfrastructureInfo {
@@ -239,6 +244,7 @@ export class AdminAiService {
     const checkedAt = new Date().toISOString();
 
     await this.aiUsageRecorderService.record({
+      targets: [{ type: 'AI_SETTINGS' }],
       feature: AiFeatureType.HEALTH_CHECK,
       status: result.ok
         ? AiUsageStatus.SUCCESS
@@ -717,6 +723,10 @@ export class AdminAiService {
       .take(limit)
       .getManyAndCount();
 
+    const targetsByLogId =
+      (await this.aiActivityTargetsService?.resolve(rows)) ??
+      new Map<string, AdminAiActivityTarget[]>();
+
     const items: AdminAiUsageLogItem[] = rows.map((row) => ({
       id: row.id,
       createdAt: row.createdAt.toISOString(),
@@ -739,6 +749,7 @@ export class AdminAiService {
             role: row.user.role,
           }
         : null,
+      targets: targetsByLogId.get(row.id) ?? [],
       metadata: row.metadata ?? {},
     }));
 

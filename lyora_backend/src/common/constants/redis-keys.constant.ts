@@ -21,6 +21,7 @@ export const REDIS_KEYS = {
   postTaggingLock: (): string => 'lock:post-tagging',
   postAiBlockToken: (token: string): string => `post:ai:block:${token}`,
   aiRuntimeSettings: (): string => 'ai:settings:global',
+  contentLimits: (): string => 'system:content-limits:global',
   trendingHashtags: (limit: number): string => `hashtags:trending:${limit}`,
   friendSuggestionsSnapshot: (
     userId: string,
@@ -49,6 +50,7 @@ export const REDIS_TTL = {
   POST_TAGGING_LOCK_SECONDS: 110,
   POST_AI_BLOCK_TOKEN_SECONDS: 30 * 60,
   AI_RUNTIME_SETTINGS_SECONDS: 60,
+  CONTENT_LIMITS_SECONDS: 5 * 60,
   TRENDING_HASHTAGS_SECONDS: 180,
   FRIEND_SUGGESTIONS_SNAPSHOT_SECONDS: 10 * 60,
   FRIEND_SUGGESTIONS_INVALIDATION_SECONDS: 15 * 60,

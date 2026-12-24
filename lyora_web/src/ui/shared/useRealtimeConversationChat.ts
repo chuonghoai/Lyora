@@ -17,8 +17,6 @@ import {
   hasPendingMessageReaction,
   incrementPendingMessageReaction,
   MAX_AUDIO_RECORDING_SECONDS,
-  MAX_MESSAGE_FILES,
-  MAX_MESSAGE_FILE_SIZE,
   messageService,
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
@@ -39,6 +37,12 @@ import {
   type SendMessageRealtimePayload,
   type TypingUserEvent,
 } from '@/features/messages';
+import {
+  exceedsSizeLimit,
+  getContentLimits,
+  getFileSizeLimitMessage,
+  getRemainingFileSlots,
+} from '@/features/system';
 import type {
   PendingChatFile,
   RecordedChatAudio,
@@ -545,14 +549,16 @@ export function useRealtimeConversationChat(
 
       for (const file of selected) {
         if (
-          pendingFilesRef.current.length + nextItems.length >=
-          MAX_MESSAGE_FILES
+          getRemainingFileSlots(
+            'messageMaxFiles',
+            pendingFilesRef.current.length + nextItems.length,
+          ) === 0
         ) {
-          toast.warning(`Mỗi lần chọn tối đa ${MAX_MESSAGE_FILES} tệp.`);
+          toast.warning(`Mỗi lần chọn tối đa ${getContentLimits().messageMaxFiles} tệp.`);
           break;
         }
-        if (file.size > MAX_MESSAGE_FILE_SIZE) {
-          toast.error(`Tệp "${file.name}" vượt quá dung lượng tối đa 25MB.`);
+        if (exceedsSizeLimit(file, 'messageMaxFileSizeMb')) {
+          toast.error(getFileSizeLimitMessage(file.name, 'messageMaxFileSizeMb'));
           continue;
         }
 

@@ -6,6 +6,11 @@ import {
   useUpdateExtendedProfileMutation,
   useUploadProfileImageMutation,
 } from '@/features/user';
+import {
+  exceedsSizeLimit,
+  formatSizeLimitHint,
+  getContentLimits,
+} from '@/features/system';
 
 export type AdminProfileTab = 'profile' | 'password' | 'sessions';
 
@@ -22,7 +27,6 @@ const ALLOWED_AVATAR_MIME_TYPES = new Set([
   'image/webp',
   'image/gif',
 ]);
-const MAX_AVATAR_SIZE_BYTES = 5 * 1024 * 1024;
 
 function buildFormState(source: {
   fullName?: string | null;
@@ -207,8 +211,8 @@ export function useAdminProfileController() {
       setAvatarError('Chỉ hỗ trợ định dạng JPG, PNG, WEBP hoặc GIF.');
       return;
     }
-    if (file.size > MAX_AVATAR_SIZE_BYTES) {
-      setAvatarError('Dung lượng ảnh đại diện tối đa 5MB.');
+    if (exceedsSizeLimit(file, 'profileImageMaxSizeMb')) {
+      setAvatarError(`Dung lượng ảnh đại diện ${formatSizeLimitHint(getContentLimits().profileImageMaxSizeMb)}.`);
       return;
     }
 

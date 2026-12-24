@@ -40,6 +40,7 @@ import { PlatformActivityModule } from './modules/platform-activity/platform-act
 import { PostsModule } from './modules/posts/posts.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
+import { SystemSettingsModule } from './modules/system-settings/system-settings.module';
 import { SupportModule } from './modules/support/support.module';
 import { UsersModule } from './modules/users/users.module';
 
@@ -104,6 +105,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     ReportsModule,
     AdminAiModule,
     SupportModule,
+    SystemSettingsModule,
   ],
   controllers: [AppController],
   providers: [

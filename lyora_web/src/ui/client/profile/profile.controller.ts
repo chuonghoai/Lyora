@@ -20,6 +20,11 @@ import {
   type ProfileTabKey,
   type PublicUserProfile,
 } from "@/features/user";
+import {
+  exceedsSizeLimit,
+  formatSizeLimitHint,
+  getContentLimits,
+} from "@/features/system";
 import { useCreateDirectConversationMutation } from "@/features/conversations";
 import {
   useBookmarkPostMutation,
@@ -65,7 +70,6 @@ export interface UnfriendTargetState {
   fullName: string;
 }
 
-const MAX_IMAGE_FILE_SIZE = 5 * 1024 * 1024;
 
 function buildEditFormState(
   profile?: PublicUserProfile | null,
@@ -549,8 +553,8 @@ export function useProfileController() {
       toast.warning("Vui lòng chọn tệp hình ảnh hợp lệ cho ảnh đại diện.");
       return;
     }
-    if (file.size > MAX_IMAGE_FILE_SIZE) {
-      toast.warning("Ảnh đại diện có dung lượng tối đa 5MB.");
+    if (exceedsSizeLimit(file, 'profileImageMaxSizeMb')) {
+      toast.warning(`Ảnh đại diện có dung lượng ${formatSizeLimitHint(getContentLimits().profileImageMaxSizeMb)}.`);
       return;
     }
 
@@ -569,8 +573,8 @@ export function useProfileController() {
       toast.warning("Vui lòng chọn tệp hình ảnh hợp lệ cho ảnh bìa.");
       return;
     }
-    if (file.size > MAX_IMAGE_FILE_SIZE) {
-      toast.warning("Ảnh bìa có dung lượng tối đa 5MB.");
+    if (exceedsSizeLimit(file, 'profileImageMaxSizeMb')) {
+      toast.warning(`Ảnh bìa có dung lượng ${formatSizeLimitHint(getContentLimits().profileImageMaxSizeMb)}.`);
       return;
     }
 

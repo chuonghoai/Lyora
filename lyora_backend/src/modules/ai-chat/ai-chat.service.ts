@@ -844,6 +844,7 @@ export class AiChatService implements RealtimeAiChatService, OnModuleDestroy {
         Boolean(primaryModelName) &&
         resolvedModelName !== primaryModelName;
       void this.aiUsageRecorderService.record({
+        targets: [{ type: 'USER', id: user.id }],
         feature: AiFeatureType.AI_CHAT,
         status,
         errorCode: errorCode ?? null,

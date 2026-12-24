@@ -14,9 +14,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
-import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OptionalAuth } from '../../common/decorators/optional-auth.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
@@ -26,6 +24,7 @@ import { UserRole } from '../../common/enums/role.enum';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import { LimitedUploadInterceptor } from '../system-settings/interceptors/limited-upload.interceptor';
 import { UpdateProfileDto } from '../auth/dto/update-profile.dto';
 import { AdminOnlineStatusQueryDto } from './dto/admin-online-status-query.dto';
 import { AdminUsersQueryDto } from './dto/admin-users-query.dto';
@@ -35,7 +34,6 @@ import { LockUserDto } from './dto/lock-user.dto';
 import { UserStatisticsQueryDto } from './dto/user-statistics-query.dto';
 import {
   isAllowedProfileImageMime,
-  MAX_PROFILE_IMAGE_SIZE,
   ProfileMediaService,
 } from './services/profile-media.service';
 import { UsersService } from './users.service';
@@ -113,9 +111,9 @@ export class UsersController {
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage('Tải ảnh hồ sơ lên thành công')
   @UseInterceptors(
-    FileInterceptor('file', {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_PROFILE_IMAGE_SIZE, files: 1 },
+    LimitedUploadInterceptor({
+      field: 'file',
+      sizeLimitKey: 'profileImageMaxSizeMb',
       fileFilter: (_req, file, callback) => {
         if (!isAllowedProfileImageMime(file.mimetype)) {
           callback(

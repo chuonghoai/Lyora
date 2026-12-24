@@ -33,6 +33,7 @@ import {
 } from '@/features/support';
 import { ROUTES } from '@/routes/paths';
 import { useGlobalMessageUnreadRealtime } from '@/ui/shared/useGlobalMessageUnreadRealtime';
+import { useSyncContentLimits } from '@/features/system';
 import { useSessionRevokedRealtime } from '@/ui/shared/useSessionRevokedRealtime';
 import { filterAdminNavItems, type AdminNavItem } from './adminNav';
 
@@ -210,6 +211,7 @@ export function useAdminLayoutController() {
   }, []);
 
   useSessionRevokedRealtime();
+  useSyncContentLimits(isAuthenticated);
 
   // Đồng bộ thông báo realtime qua Socket.IO cho Quản trị viên
   useEffect(() => {

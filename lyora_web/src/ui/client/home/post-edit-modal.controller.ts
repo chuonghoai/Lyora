@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, toast } from '@/core';
+import {
+  exceedsSizeLimit,
+  getFileSizeLimitMessage,
+  getPostFilesLimitMessage,
+  getRemainingFileSlots,
+} from '@/features/system';
 import type { TextMentionInput } from '@/features/hashtags';
 import {
   parseAiModerationBlockError,
@@ -22,7 +28,6 @@ import {
   type PostFeedProfileUser,
 } from './post-feed.controller';
 
-const MAX_POST_MEDIA = 8;
 const UUID_V4_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -280,14 +285,22 @@ export function usePostEditModalController({
         return;
       }
 
-      const remainingSlots = Math.max(0, MAX_POST_MEDIA - media.length);
+      const oversized = validFiles.find((file) =>
+        exceedsSizeLimit(file, 'postMaxFileSizeMb'),
+      );
+      if (oversized) {
+        toast.warning(getFileSizeLimitMessage(oversized.name, 'postMaxFileSizeMb'));
+        return;
+      }
+
+      const remainingSlots = getRemainingFileSlots('postMaxFiles', media.length);
       if (remainingSlots === 0) {
-        toast.warning('Mỗi bài viết chỉ đính kèm tối đa 8 ảnh, video hoặc bản ghi âm.');
+        toast.warning(getPostFilesLimitMessage());
         return;
       }
 
       if (validFiles.length > remainingSlots) {
-        toast.warning('Mỗi bài viết chỉ đính kèm tối đa 8 ảnh, video hoặc bản ghi âm.');
+        toast.warning(getPostFilesLimitMessage());
       }
 
       const selected = validFiles.slice(0, remainingSlots);
@@ -378,8 +391,8 @@ export function usePostEditModalController({
       toast.warning('Trình duyệt của bạn chưa hỗ trợ ghi âm.');
       return;
     }
-    if (media.length >= MAX_POST_MEDIA) {
-      toast.warning('Mỗi bài viết chỉ đính kèm tối đa 8 ảnh, video hoặc bản ghi âm.');
+    if (getRemainingFileSlots('postMaxFiles', media.length) === 0) {
+      toast.warning(getPostFilesLimitMessage());
       return;
     }
     if (media.some((item) => item.type === 'AUDIO')) {

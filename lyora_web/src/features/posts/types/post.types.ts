@@ -576,6 +576,7 @@ export interface AdminPostModerationReviewItem {
 export interface AdminPostModerationReviewsQueryParams {
   page?: number;
   limit?: number;
+  reviewId?: string;
   status?: AdminPostModerationReviewStatusFilter;
   severity?: PostAiModerationSeverity;
   actionType?: PostModerationReviewActionType;

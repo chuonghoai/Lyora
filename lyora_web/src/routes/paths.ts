@@ -29,6 +29,7 @@ export const ROUTES = {
     MESSAGES: '/admin/messages',
     AI: '/admin/ai',
     ANALYTICS: '/admin/analytics',
+    SETTINGS: '/admin/settings',
     PROFILE: '/admin/profile',
   },
   AUTH: {

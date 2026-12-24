@@ -7,6 +7,12 @@ import {
   toast,
   useAuthStore,
 } from '@/core';
+import {
+  exceedsSizeLimit,
+  getFileSizeLimitMessage,
+  getPostFilesLimitMessage,
+  getRemainingFileSlots,
+} from '@/features/system';
 import type { TextMentionInput } from '@/features/hashtags';
 import {
   createCommentSchema,
@@ -113,7 +119,6 @@ export interface UsePostFeedControllerOptions {
 }
 
 const DEFAULT_COMPOSER_DRAFT_KEY = 'lyora:post-composer-draft';
-const MAX_COMPOSER_MEDIA = 8;
 export const MAX_AUDIO_RECORDING_SECONDS = 60;
 const UUID_V4_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -546,14 +551,22 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
         return;
       }
 
-      const remainingSlots = Math.max(0, MAX_COMPOSER_MEDIA - composerMedia.length);
+      const oversized = validFiles.find((file) =>
+        exceedsSizeLimit(file, 'postMaxFileSizeMb'),
+      );
+      if (oversized) {
+        toast.warning(getFileSizeLimitMessage(oversized.name, 'postMaxFileSizeMb'));
+        return;
+      }
+
+      const remainingSlots = getRemainingFileSlots('postMaxFiles', composerMedia.length);
       if (remainingSlots === 0) {
-        toast.warning('Mỗi bài viết chỉ đính kèm tối đa 8 ảnh, video hoặc bản ghi âm.');
+        toast.warning(getPostFilesLimitMessage());
         return;
       }
 
       if (validFiles.length > remainingSlots) {
-        toast.warning('Mỗi bài viết chỉ đính kèm tối đa 8 ảnh, video hoặc bản ghi âm.');
+        toast.warning(getPostFilesLimitMessage());
       }
 
       const selected = validFiles.slice(0, remainingSlots);
@@ -674,8 +687,8 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       toast.warning('Trình duyệt của bạn chưa hỗ trợ ghi âm.');
       return;
     }
-    if (composerMedia.length >= MAX_COMPOSER_MEDIA) {
-      toast.warning('Mỗi bài viết chỉ đính kèm tối đa 8 ảnh, video hoặc bản ghi âm.');
+    if (getRemainingFileSlots('postMaxFiles', composerMedia.length) === 0) {
+      toast.warning(getPostFilesLimitMessage());
       return;
     }
     if (composerMedia.some((item) => item.type === 'AUDIO')) {

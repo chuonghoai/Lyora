@@ -11,6 +11,10 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import {
+  ArrayMaxByLimit,
+  MaxCharactersByLimit,
+} from '../../system-settings/validators/content-limit.validators';
 import { PostMediaType, PostVisibility } from '../enums/post.enums';
 
 export enum PostSuggestionTone {
@@ -78,7 +82,7 @@ export class SuggestPostContentDto {
 
   @IsOptional()
   @IsString({ message: 'Nội dung hiện tại phải là chuỗi ký tự' })
-  @MaxLength(5000, { message: 'Nội dung hiện tại tối đa 5.000 ký tự' })
+  @MaxCharactersByLimit('postMaxCharacters', 'Nội dung hiện tại')
   currentContent?: string;
 
   @IsEnum(PostSuggestionTone, { message: 'Giọng điệu không hợp lệ' })
@@ -102,7 +106,7 @@ export class SuggestPostContentDto {
   @IsOptional()
   @Transform(({ value }) => parseMediaItemsField(value))
   @IsArray({ message: 'Danh sách phương tiện phải là mảng' })
-  @ArrayMaxSize(8, { message: 'Tối đa 8 phương tiện đính kèm' })
+  @ArrayMaxByLimit('postMaxFiles', 'Mỗi bài viết')
   @ValidateNested({ each: true })
   @Type(() => SuggestPostMediaItemDto)
   mediaItems?: SuggestPostMediaItemDto[];

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { AppImage, Button } from '@/core';
+import { formatSizeLimitHint, useContentLimits } from '@/features/system';
 import {
   CloseIcon,
   ImageIcon,
@@ -33,6 +34,7 @@ export const RenameAdminGroupModal: React.FC<RenameAdminGroupModalProps> = ({
   onSubmit,
   onClose,
 }) => {
+  const limits = useContentLimits();
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -129,7 +131,7 @@ export const RenameAdminGroupModal: React.FC<RenameAdminGroupModalProps> = ({
                 )}
               </div>
               <p className="text-[11px] text-muted">
-                Hỗ trợ JPG, PNG, WebP hoặc GIF (tối đa 5MB).
+                Hỗ trợ JPG, PNG, WebP hoặc GIF ({formatSizeLimitHint(limits.profileImageMaxSizeMb)}).
               </p>
             </div>
           </div>

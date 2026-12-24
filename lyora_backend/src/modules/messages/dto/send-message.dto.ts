@@ -1,6 +1,5 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
   IsArray,
   IsEnum,
   IsIn,
@@ -13,9 +12,11 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import {
+  ArrayMaxByLimit,
+  MaxCharactersByLimit,
+} from '../../system-settings/validators/content-limit.validators';
 import { MessageConversationScope, MessageType } from '../enums/message.enums';
-
-export const MAX_MESSAGE_ATTACHMENTS_PER_MESSAGE = 8;
 
 export class MessageAttachmentDto {
   @IsString({ message: 'Mã tệp đính kèm không hợp lệ' })
@@ -81,16 +82,12 @@ export class SendMessageDto {
 
   @IsOptional()
   @IsString({ message: 'Nội dung tin nhắn phải là chuỗi ký tự' })
-  @MaxLength(5000, {
-    message: 'Nội dung tin nhắn không được vượt quá 5000 ký tự',
-  })
+  @MaxCharactersByLimit('messageMaxCharacters', 'Nội dung tin nhắn')
   content?: string;
 
   @IsOptional()
   @IsArray({ message: 'Danh sách tệp đính kèm không hợp lệ' })
-  @ArrayMaxSize(MAX_MESSAGE_ATTACHMENTS_PER_MESSAGE, {
-    message: `Mỗi tin nhắn chỉ hỗ trợ tối đa ${MAX_MESSAGE_ATTACHMENTS_PER_MESSAGE} tệp đính kèm`,
-  })
+  @ArrayMaxByLimit('messageMaxFiles', 'Mỗi tin nhắn')
   @ValidateNested({ each: true })
   @Type(() => MessageAttachmentDto)
   attachments?: MessageAttachmentDto[];

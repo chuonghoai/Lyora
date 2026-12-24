@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppImage, Button } from '@/core';
+import { formatLimitNumber, useContentLimits } from '@/features/system';
 import { POST_SUGGESTION_TONES } from '@/features/posts';
 import {
   CloseIcon,
@@ -19,6 +20,7 @@ export interface AdminCreatePostModalProps {
 export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
   controller,
 }) => {
+  const limits = useContentLimits();
   return (
     <AdminDialog
       open={controller.isCreateModalOpen}
@@ -74,14 +76,14 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
                 Nội dung thông báo / bài viết
               </label>
               <span className="text-[11px] text-muted tabular-nums">
-                {controller.composerContent.length.toLocaleString('vi-VN')} /
-                5.000
+                {controller.composerContent.length.toLocaleString('vi-VN')} /{' '}
+                {formatLimitNumber(limits.postMaxCharacters)}
               </span>
             </div>
             <SocialAutocompleteTextarea
               id="admin-post-content-input"
               autoFocus
-              maxLength={5000}
+              maxLength={limits.postMaxCharacters ?? undefined}
               enableHashtag
               enableMention={false}
               value={controller.composerContent}

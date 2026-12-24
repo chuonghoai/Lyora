@@ -184,6 +184,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  get isConfigured(): boolean {
+    return this.client !== null;
+  }
+
+  /** Ping trực tiếp Redis, không dùng bộ nhớ dự phòng, để đo tình trạng kết nối thật. */
+  async ping(): Promise<void> {
+    if (!this.client || this.client.status !== 'ready') {
+      throw Object.assign(new Error('Redis client is not ready'), {
+        code: 'ECONNREFUSED',
+      });
+    }
+    await this.client.ping();
+  }
+
   async get(key: string): Promise<string | null> {
     const res = await this.execClient('GET', (client) => client.get(key));
     if (res.ok) {

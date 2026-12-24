@@ -1,4 +1,5 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { MaxCharactersByLimit } from '../../system-settings/validators/content-limit.validators';
 import { PostShareMode, PostVisibility } from '../enums/post.enums';
 
 export class SharePostDto {
@@ -8,7 +9,7 @@ export class SharePostDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(5000, { message: 'Nội dung chia sẻ tối đa 5.000 ký tự' })
+  @MaxCharactersByLimit('postMaxCharacters', 'Nội dung chia sẻ')
   content?: string;
 
   @IsOptional()

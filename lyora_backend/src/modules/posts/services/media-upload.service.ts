@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PostMediaType } from '../enums/post.enums';
 import { PostMediaItem } from '../interfaces/post-media.interface';
+import {
+  exceedsLimit,
+  getContentLimits,
+} from '../../system-settings/utils/content-limits.util';
 import { CloudinaryService } from './cloudinary.service';
-
-export const MAX_UPLOAD_FILES = 8;
-export const MAX_UPLOAD_FILE_SIZE = 25 * 1024 * 1024; // 25MB
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -44,9 +45,10 @@ export class MediaUploadService {
     if (!files || files.length === 0) {
       throw new BadRequestException('Vui lòng chọn ít nhất một tệp để tải lên');
     }
-    if (files.length > MAX_UPLOAD_FILES) {
+    const maxFiles = getContentLimits().postMaxFiles;
+    if (exceedsLimit(files.length, maxFiles)) {
       throw new BadRequestException(
-        `Mỗi lần chỉ được tải lên tối đa ${MAX_UPLOAD_FILES} tệp`,
+        `Mỗi lần chỉ được tải lên tối đa ${maxFiles} tệp`,
       );
     }
 

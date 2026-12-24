@@ -480,6 +480,7 @@ export class MessageSummaryService {
       modelName = result.modelName ?? this.aiService.modelName ?? null;
 
       void this.aiUsageRecorderService?.record({
+        targets: [{ type: 'USER', id: user.id }],
         feature: AiFeatureType.MESSAGE_SUMMARY,
         status: AiUsageStatus.SUCCESS,
         provider: this.aiService.providerName,
@@ -506,6 +507,7 @@ export class MessageSummaryService {
             : AiUsageStatus.ERROR;
 
       void this.aiUsageRecorderService?.record({
+        targets: [{ type: 'USER', id: user.id }],
         feature: AiFeatureType.MESSAGE_SUMMARY,
         status,
         provider: this.aiService.providerName,

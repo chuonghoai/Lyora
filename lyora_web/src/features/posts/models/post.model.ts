@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isApiError } from '@/core';
+import { maxByLimit } from '@/features/system';
 import type {
   PostAiModerationBlockDetails,
   PostAiModerationSeverity,
@@ -10,6 +11,15 @@ import type {
   ReactionBreakdown,
   ReactionType,
 } from '../types/post.types';
+
+const postContentLimit = maxByLimit(
+  'postMaxCharacters',
+  (limit) => `Nội dung bài viết tối đa ${limit} ký tự`,
+);
+const postFilesLimit = maxByLimit(
+  'postMaxFiles',
+  (limit) => `Tối đa ${limit} ảnh, video hoặc bản ghi âm cho mỗi bài viết`,
+);
 
 export const postMediaItemSchema = z.object({
   id: z.string().optional(),
@@ -23,9 +33,9 @@ export const postMediaItemSchema = z.object({
 
 export const createPostSchema = z
   .object({
-    content: z.string().trim().max(5000, 'Nội dung bài viết tối đa 5.000 ký tự'),
+    content: z.string().trim().superRefine(postContentLimit),
     visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']),
-    media: z.array(postMediaItemSchema).max(8, 'Tối đa 8 ảnh, video hoặc bản ghi âm cho mỗi bài viết').optional().default([]),
+    media: z.array(postMediaItemSchema).superRefine(postFilesLimit).optional().default([]),
   })
   .refine((data) => data.content.length > 0 || (data.media && data.media.length > 0), {
     message: 'Vui lòng nhập nội dung bài viết hoặc đính kèm ít nhất 1 ảnh, video, bản ghi âm',
@@ -38,18 +48,20 @@ export const updatePostSchema = createPostSchema;
 export type UpdatePostFormValues = CreatePostFormValues;
 
 export const updateSharedPostSchema = z.object({
-  content: z.string().trim().max(5000, 'Nội dung bài viết tối đa 5.000 ký tự'),
+  content: z.string().trim().superRefine(postContentLimit),
   visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']),
   media: z
     .array(postMediaItemSchema)
-    .max(8, 'Tối đa 8 ảnh, video hoặc bản ghi âm cho mỗi bài viết')
+    .superRefine(postFilesLimit)
     .optional()
     .default([]),
 });
 
 export const createCommentSchema = z
   .object({
-    content: z.string().trim().max(1000, 'Bình luận tối đa 1.000 ký tự'),
+    content: z.string().trim().superRefine(
+      maxByLimit('commentMaxCharacters', (limit) => `Bình luận tối đa ${limit} ký tự`),
+    ),
     media: postMediaItemSchema.nullable().optional(),
   })
   .refine((data) => data.content.length > 0 || Boolean(data.media), {
@@ -63,7 +75,7 @@ export const sharePostFeedSchema = z.object({
   content: z
     .string()
     .trim()
-    .max(5000, 'Nội dung chia sẻ tối đa 5.000 ký tự')
+    .superRefine(postContentLimit)
     .optional()
     .default(''),
   visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']),
@@ -223,15 +235,15 @@ export const suggestPostContentSchema = z
     currentContent: z
       .string()
       .trim()
-      .max(5000, 'Nội dung hiện tại tối đa 5.000 ký tự')
+      .superRefine(postContentLimit)
       .optional(),
     tone: z.enum(['FRIENDLY', 'FUNNY', 'PROFESSIONAL', 'INSPIRING', 'CONCISE'], {
       message: 'Giọng điệu không hợp lệ',
     }),
     visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']).optional(),
     taggedUserNames: z.array(z.string().trim().max(120)).max(20).optional(),
-    mediaItems: z.array(suggestPostMediaContextSchema).max(8).optional(),
-    mediaFiles: z.array(z.custom<File>()).max(8).optional(),
+    mediaItems: z.array(suggestPostMediaContextSchema).superRefine(postFilesLimit).optional(),
+    mediaFiles: z.array(z.custom<File>()).superRefine(postFilesLimit).optional(),
   })
   .refine(
     (data) =>

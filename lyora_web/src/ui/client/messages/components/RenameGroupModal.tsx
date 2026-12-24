@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppImage, Button, Input } from '@/core';
+import { exceedsSizeLimit, formatSizeLimitHint, useContentLimits } from '@/features/system';
 import {
   CloseIcon,
   ImageIcon,
@@ -14,7 +15,6 @@ const ALLOWED_AVATAR_MIMES = new Set([
   'image/webp',
   'image/gif',
 ]);
-const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
 export interface RenameGroupSubmitPayload {
   title: string;
@@ -39,6 +39,7 @@ export const RenameGroupModal: React.FC<RenameGroupModalProps> = ({
   isUpdating,
   onSubmit,
 }) => {
+  const limits = useContentLimits();
   const [title, setTitle] = useState(currentTitle);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(
@@ -106,8 +107,8 @@ export const RenameGroupModal: React.FC<RenameGroupModalProps> = ({
       setErrorMsg('Chỉ hỗ trợ tệp ảnh định dạng JPG, PNG, WEBP hoặc GIF.');
       return;
     }
-    if (file.size > MAX_AVATAR_BYTES) {
-      setErrorMsg('Dung lượng ảnh đại diện nhóm tối đa 5MB.');
+    if (exceedsSizeLimit(file, 'profileImageMaxSizeMb')) {
+      setErrorMsg(`Dung lượng ảnh đại diện nhóm ${formatSizeLimitHint(limits.profileImageMaxSizeMb)}.`);
       return;
     }
     revokeObjectUrl();
@@ -255,7 +256,7 @@ export const RenameGroupModal: React.FC<RenameGroupModalProps> = ({
                 )}
               </div>
               <p className="text-[11px] text-muted">
-                Hỗ trợ JPG, PNG, WebP hoặc GIF (tối đa 5MB).
+                Hỗ trợ JPG, PNG, WebP hoặc GIF ({formatSizeLimitHint(limits.profileImageMaxSizeMb)}).
               </p>
             </div>
           </div>

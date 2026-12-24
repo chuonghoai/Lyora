@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type {
   AdminAiRange,
+  AdminAiUsageLogItem,
   AiActorRole,
   AiFeatureType,
   AiUsageStatus,
@@ -91,7 +92,10 @@ export const AI_FEATURE_LABELS: Record<AiFeatureType, string> = {
   POST_MODERATION: AI_FEATURE_META.POST_MODERATION.label,
   POST_SUGGESTION: AI_FEATURE_META.POST_SUGGESTION.label,
   POST_TAGGING: AI_FEATURE_META.POST_TAGGING.label,
+  FRIEND_PROFILE_TAGGING: 'AI Phân tích sở thích hồ sơ',
+  MESSAGE_SUMMARY: 'AI Tóm tắt tin nhắn',
   HEALTH_CHECK: 'Kiểm tra kết nối AI',
+  SYSTEM_HEALTH_ASSESSMENT: 'AI Đánh giá hệ thống',
 };
 
 export const AI_USAGE_STATUS_LABELS: Record<AiUsageStatus, string> = {
@@ -224,4 +228,39 @@ export function formatShortViDate(isoDate: string): string {
   const parts = isoDate.split('-');
   if (parts.length !== 3) return isoDate;
   return `${parts[2]}/${parts[1]}`;
+}
+
+const AI_ACTIVITY_DONE_TEXT: Record<AiFeatureType, string> = {
+  AI_CHAT: 'Trả lời câu hỏi trong khung chat Lyora AI',
+  POST_MODERATION: 'Kiểm duyệt bài viết: đạt tiêu chuẩn',
+  POST_SUGGESTION: 'Gợi ý nội dung bài viết',
+  POST_TAGGING: 'Gắn chủ đề cho bài viết',
+  FRIEND_PROFILE_TAGGING: 'Phân tích sở thích hồ sơ để gợi ý kết bạn',
+  MESSAGE_SUMMARY: 'Tóm tắt tin nhắn trong hội thoại',
+  HEALTH_CHECK: 'Kiểm tra kết nối AI',
+  SYSTEM_HEALTH_ASSESSMENT: 'Đánh giá tình trạng hệ thống',
+};
+
+/** Mô tả ngắn việc AI đã làm trong một bản ghi nhật ký. */
+export function describeAiActivity(
+  item: Pick<AdminAiUsageLogItem, 'feature' | 'status' | 'metadata'>,
+): string {
+  const meta = item.metadata ?? {};
+  if (item.feature === 'POST_MODERATION') {
+    if (meta.isTechnicalFallback === true) {
+      return meta.allowed === true
+        ? 'Kiểm duyệt gián đoạn, bài viết được cho qua'
+        : 'Kiểm duyệt gián đoạn, bài viết tạm bị giữ lại';
+    }
+    if (meta.allowed === false) {
+      const category = Array.isArray(meta.categories)
+        ? meta.categories[0]
+        : undefined;
+      return typeof category === 'string'
+        ? `Chặn bài viết: ${getAiCategoryLabel(category)}`
+        : 'Chặn bài viết vi phạm';
+    }
+  }
+  const text = AI_ACTIVITY_DONE_TEXT[item.feature] ?? item.feature;
+  return item.status === 'SUCCESS' ? text : `${text} (chưa hoàn tất)`;
 }

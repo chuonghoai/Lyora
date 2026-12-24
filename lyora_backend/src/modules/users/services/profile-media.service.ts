@@ -7,10 +7,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
+import {
+  exceedsSizeMb,
+  getContentLimits,
+} from '../../system-settings/utils/content-limits.util';
 import * as streamifier from 'streamifier';
 import { ProfileMediaUploadResponseDto } from '../dto/public-profile-response.dto';
-
-export const MAX_PROFILE_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
 
 const ALLOWED_PROFILE_IMAGE_MIMES = new Set([
   'image/jpeg',
@@ -66,8 +68,9 @@ export class ProfileMediaService {
       );
     }
 
-    if (file.size > MAX_PROFILE_IMAGE_SIZE) {
-      throw new BadRequestException('Dung lượng ảnh tối đa là 5MB');
+    const maxSizeMb = getContentLimits().profileImageMaxSizeMb;
+    if (exceedsSizeMb(file.size, maxSizeMb)) {
+      throw new BadRequestException(`Dung lượng ảnh tối đa là ${maxSizeMb}MB`);
     }
 
     if (!this.configured) {

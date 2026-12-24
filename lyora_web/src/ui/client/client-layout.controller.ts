@@ -46,6 +46,7 @@ import {
 } from "@/routes/paths";
 import { subscribeVideoPipReturn } from "./videos/video-pip-session";
 import { useGlobalMessageUnreadRealtime } from "@/ui/shared/useGlobalMessageUnreadRealtime";
+import { useSyncContentLimits } from "@/features/system";
 import { useSessionRevokedRealtime } from "@/ui/shared/useSessionRevokedRealtime";
 
 export type AccountMenuPanel = "main" | "accessibility" | "settings" | "help";
@@ -286,6 +287,7 @@ export function useClientLayoutController() {
 
   // Socket only invalidates cache; REST remains the persistent source on initial load/reconnect.
   useSessionRevokedRealtime();
+  useSyncContentLimits(isAuthenticated);
 
   useEffect(() => {
     if (!isAuthenticated) {

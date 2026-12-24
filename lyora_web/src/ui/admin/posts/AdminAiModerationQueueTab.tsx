@@ -143,6 +143,22 @@ export const AdminAiModerationQueueTab: React.FC<
       aria-label="Hàng chờ kiểm duyệt thủ công các bài viết bị AI chặn"
       className="rounded-xl border border-border bg-card overflow-hidden"
     >
+      {controller.focusedAiReviewId && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-secondary/60 px-5 py-3">
+          <p className="text-xs text-foreground">
+            Đang xem một yêu cầu duyệt được mở từ nhật ký hoạt động AI.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={controller.handleClearFocusedAiReview}
+            className="h-8 px-3 py-1 text-xs"
+          >
+            Xem tất cả yêu cầu
+          </Button>
+        </div>
+      )}
+
       {/* Toolbar lọc */}
       <div className="border-b border-border p-4 sm:p-5 space-y-3 bg-card">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">

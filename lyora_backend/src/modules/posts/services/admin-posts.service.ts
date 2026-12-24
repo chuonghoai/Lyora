@@ -581,6 +581,9 @@ export class AdminPostsService {
       .leftJoinAndSelect('review.author', 'author')
       .leftJoinAndSelect('review.reviewedBy', 'reviewedBy');
 
+    if (query.reviewId) {
+      qb.andWhere('review.id = :reviewId', { reviewId: query.reviewId });
+    }
     if (query.status && query.status !== 'ALL') {
       qb.andWhere('review.status = :status', { status: query.status });
     }

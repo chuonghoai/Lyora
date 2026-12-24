@@ -25,13 +25,13 @@ import {
 } from '@/features/ai-chat';
 import {
   MAX_AUDIO_RECORDING_SECONDS,
-  MAX_MESSAGE_FILE_SIZE,
   messageService,
   normalizeSharedPostPath,
   type ChatMessage,
   type MessageAttachment,
   type MessageSharedPostPreview,
 } from '@/features/messages';
+import { exceedsSizeLimit, getFileSizeLimitMessage } from '@/features/system';
 import type {
   PendingChatFile,
   RecordedChatAudio,
@@ -374,8 +374,8 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
           );
           break;
         }
-        if (file.size > MAX_MESSAGE_FILE_SIZE) {
-          toast.error(`Tệp "${file.name}" vượt quá dung lượng tối đa 25MB.`);
+        if (exceedsSizeLimit(file, 'messageMaxFileSizeMb')) {
+          toast.error(getFileSizeLimitMessage(file.name, 'messageMaxFileSizeMb'));
           continue;
         }
 

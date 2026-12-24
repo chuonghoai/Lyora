@@ -1,6 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/core';
+import { formatLimitNumber, useContentLimits } from '@/features/system';
 import type { Post, PostVisibility } from '@/features/posts';
 import {
   ChatBubbleOutlineIcon,
@@ -47,6 +48,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({
   onShareToFeed,
   onCopyLink,
 }) => {
+  const limits = useContentLimits();
   const controller = useSharePostModalController({
     post,
     isSubmitting,
@@ -151,7 +153,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({
                   disabled={!controller.canRepostToFeed || controller.isBusy}
                   onChange={(e) => controller.handleContentChange(e.target.value)}
                   rows={3}
-                  maxLength={5000}
+                  maxLength={limits.postMaxCharacters ?? undefined}
                   placeholder={
                     controller.canRepostToFeed
                       ? 'Hãy nói gì đó về nội dung này (tùy chọn)...'
@@ -170,7 +172,8 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({
                     </span>
                   )}
                   <span className="text-muted tabular-nums">
-                    {controller.content.length.toLocaleString('vi-VN')} / 5.000
+                    {controller.content.length.toLocaleString('vi-VN')} /{' '}
+                    {formatLimitNumber(limits.postMaxCharacters)}
                   </span>
                 </div>
               </div>

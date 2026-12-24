@@ -324,6 +324,10 @@ export class FriendProfileTaggingService {
         result.modelName !== this.aiService.modelName;
 
       await this.aiUsageRecorderService?.record({
+        targets: taggable.map((user) => ({
+          type: 'USER' as const,
+          id: user.id,
+        })),
         feature: AiFeatureType.FRIEND_PROFILE_TAGGING,
         status: AiUsageStatus.SUCCESS,
         actorRole: AiActorRole.SYSTEM,
@@ -353,6 +357,10 @@ export class FriendProfileTaggingService {
       }
 
       await this.aiUsageRecorderService?.record({
+        targets: taggable.map((user) => ({
+          type: 'USER' as const,
+          id: user.id,
+        })),
         feature: AiFeatureType.FRIEND_PROFILE_TAGGING,
         status: AiUsageStatus.ERROR,
         actorRole: AiActorRole.SYSTEM,

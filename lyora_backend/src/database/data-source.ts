@@ -35,6 +35,7 @@ import { SupportConversationMember } from '../modules/support/entities/support-c
 import { SupportConversation } from '../modules/support/entities/support-conversation.entity';
 import { SupportRequestHistory } from '../modules/support/entities/support-request-history.entity';
 import { SupportRequest } from '../modules/support/entities/support-request.entity';
+import { ContentLimitSetting } from '../modules/system-settings/entities/content-limit-setting.entity';
 import { AccountAppeal } from '../modules/reports/entities/account-appeal.entity';
 import { ViolationWarning } from '../modules/reports/entities/violation-warning.entity';
 import { Report } from '../modules/reports/entities/report.entity';
@@ -79,6 +80,7 @@ export const AppDataSource = new DataSource({
     PostMention,
     CommentMention,
     AiFeatureSetting,
+    ContentLimitSetting,
     AiUsageLog,
     AiConversation,
     AiMessage,

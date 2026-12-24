@@ -36,6 +36,10 @@ export type AdminPostModerationReviewStatusQuery =
 
 export class AdminPostModerationReviewsQueryDto extends PaginationQueryDto {
   @IsOptional()
+  @IsUUID('4', { message: 'Mã yêu cầu duyệt không hợp lệ' })
+  reviewId?: string;
+
+  @IsOptional()
   @IsIn(
     [
       'ALL',

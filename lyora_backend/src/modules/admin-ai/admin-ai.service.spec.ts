@@ -439,6 +439,7 @@ describe('AdminAiService', () => {
           email: 'a@lyora.vn',
           role: UserRole.CLIENT,
         },
+        targets: [],
         metadata: { source: 'chat' },
       },
     ]);

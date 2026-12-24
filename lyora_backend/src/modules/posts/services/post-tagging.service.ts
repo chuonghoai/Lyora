@@ -399,6 +399,7 @@ export class PostTaggingService {
         usedModel !== primaryModelName;
       const isFailedCall = Boolean(callError);
       void this.aiUsageRecorderService.record({
+        targets: posts.map((post) => ({ type: 'POST' as const, id: post.id })),
         feature: AiFeatureType.POST_TAGGING,
         status: isFailedCall ? AiUsageStatus.ERROR : AiUsageStatus.SUCCESS,
         errorCode: isFailedCall ? 'UPSTREAM_ERROR' : null,

@@ -13,14 +13,13 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
-import { memoryStorage } from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OptionalAuth } from '../../common/decorators/optional-auth.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import { LimitedUploadInterceptor } from '../system-settings/interceptors/limited-upload.interceptor';
 import { CreateGroupDto } from './dto/create-group.dto';
 import { GroupMemberQueryDto } from './dto/group-member-query.dto';
 import { GroupMyPostsQueryDto } from './dto/group-my-posts-query.dto';
@@ -36,7 +35,6 @@ import { UpdateGroupMemberRoleDto } from './dto/update-group-member-role.dto';
 import { UpdateGroupDto } from './dto/update-group.dto';
 import { GroupsService } from './groups.service';
 
-const MAX_GROUP_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 @Controller('groups')
@@ -48,9 +46,9 @@ export class GroupsController {
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage('Tải ảnh hội nhóm lên thành công')
   @UseInterceptors(
-    FileInterceptor('file', {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_GROUP_IMAGE_BYTES, files: 1 },
+    LimitedUploadInterceptor({
+      field: 'file',
+      sizeLimitKey: 'groupImageMaxSizeMb',
       fileFilter: (_req, file, callback) => {
         const mime = (file.mimetype || '').split(';')[0].trim().toLowerCase();
         if (!ALLOWED_IMAGE_MIMES.has(mime)) {

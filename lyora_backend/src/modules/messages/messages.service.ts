@@ -25,6 +25,10 @@ import {
 } from '../posts/enums/post.enums';
 import { CloudinaryService } from '../posts/services/cloudinary.service';
 import {
+  exceedsLimit,
+  getContentLimits,
+} from '../system-settings/utils/content-limits.util';
+import {
   type RealtimeMessagesActor,
   type RealtimeMessagesService,
 } from '../realtime/realtime.constants';
@@ -207,9 +211,6 @@ export function buildMessageReactionSummary(
     reactors,
   };
 }
-
-export const MAX_MESSAGE_UPLOAD_FILES = 8;
-export const MAX_MESSAGE_UPLOAD_FILE_SIZE = 25 * 1024 * 1024; // 25MB
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1019,9 +1020,10 @@ export class MessagesService implements RealtimeMessagesService {
     if (!files || files.length === 0) {
       throw new BadRequestException('Vui lòng chọn ít nhất một tệp để tải lên');
     }
-    if (files.length > MAX_MESSAGE_UPLOAD_FILES) {
+    const maxFiles = getContentLimits().messageMaxFiles;
+    if (exceedsLimit(files.length, maxFiles)) {
       throw new BadRequestException(
-        `Mỗi lần chỉ được tải lên tối đa ${MAX_MESSAGE_UPLOAD_FILES} tệp`,
+        `Mỗi lần chỉ được tải lên tối đa ${maxFiles} tệp`,
       );
     }
 

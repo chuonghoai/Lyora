@@ -278,6 +278,7 @@ export class PostAiSuggestionService {
       await this.redisService.decrementCounter(quotaKey);
       if (this.aiUsageRecorderService) {
         void this.aiUsageRecorderService.record({
+          targets: [{ type: 'USER', id: currentUser.id }],
           feature: AiFeatureType.POST_SUGGESTION,
           status: AiUsageStatus.RATE_LIMITED,
           errorCode: 'DAILY_QUOTA_EXCEEDED',
@@ -350,6 +351,7 @@ export class PostAiSuggestionService {
           Boolean(primaryModelName) &&
           usedModel !== primaryModelName;
         void this.aiUsageRecorderService.record({
+          targets: [{ type: 'USER', id: currentUser.id }],
           feature: AiFeatureType.POST_SUGGESTION,
           status: AiUsageStatus.SUCCESS,
           provider: this.aiService.providerName || 'gemini',
@@ -386,6 +388,7 @@ export class PostAiSuggestionService {
               ? AiUsageStatus.TIMEOUT
               : AiUsageStatus.ERROR;
         void this.aiUsageRecorderService.record({
+          targets: [{ type: 'USER', id: currentUser.id }],
           feature: AiFeatureType.POST_SUGGESTION,
           status,
           errorCode:

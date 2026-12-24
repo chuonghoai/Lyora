@@ -5,10 +5,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
 import { PassThrough } from 'stream';
-import {
-  MAX_PROFILE_IMAGE_SIZE,
-  ProfileMediaService,
-} from './profile-media.service';
+import { ProfileMediaService } from './profile-media.service';
 
 jest.mock('cloudinary', () => ({
   v2: {
@@ -55,7 +52,7 @@ describe('ProfileMediaService', () => {
       service.uploadProfileImage({
         originalname: 'big.png',
         mimetype: 'image/png',
-        size: MAX_PROFILE_IMAGE_SIZE + 1,
+        size: 5 * 1024 * 1024 + 1,
         buffer: Buffer.from('x'),
       }),
     ).rejects.toThrow(BadRequestException);

@@ -49,6 +49,15 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
     this.transporter?.close();
   }
 
+  get isConfigured(): boolean {
+    return this.transporter !== null;
+  }
+
+  /** Mở kết nối SMTP và xác thực tài khoản, không gửi thư. */
+  async verifyConnection(): Promise<void> {
+    await this.transporter?.verify();
+  }
+
   async sendOtpEmail(
     to: string,
     otp: string,

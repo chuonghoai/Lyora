@@ -42,6 +42,11 @@ import {
   type SupportConversationSummary,
   type SupportUserSummary,
 } from '@/features/support';
+import {
+  exceedsSizeLimit,
+  formatSizeLimitHint,
+  getContentLimits,
+} from '@/features/system';
 import { useAdminUserDetailQuery } from '@/features/user';
 import { ROUTES } from '@/routes/paths';
 import { useAiRealtimeChat } from '@/ui/shared/ai-chat';
@@ -63,7 +68,6 @@ export interface DraftDirectAdminTarget {
 }
 
 const ADMIN_MESSAGES_LIST_LIMIT = 50;
-const MAX_GROUP_AVATAR_BYTES = 5 * 1024 * 1024;
 const ALLOWED_GROUP_AVATAR_MIMES = new Set([
   'image/jpeg',
   'image/png',
@@ -1238,8 +1242,8 @@ export function useAdminMessagesController() {
       );
       return;
     }
-    if (file.size > MAX_GROUP_AVATAR_BYTES) {
-      setRenameError('Dung lượng ảnh đại diện nhóm tối đa 5MB.');
+    if (exceedsSizeLimit(file, 'profileImageMaxSizeMb')) {
+      setRenameError(`Dung lượng ảnh đại diện nhóm ${formatSizeLimitHint(getContentLimits().profileImageMaxSizeMb)}.`);
       return;
     }
     setRenameError(null);
