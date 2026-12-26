@@ -1,5 +1,12 @@
 {
   "installCommand": "rm -f ../package-lock.json package-lock.json && if [ -f ../package.json ]; then npm --prefix .. install --workspace=lyora_web --include-workspace-root=false --include=dev; else npm install --include=dev; fi",
+  "git": {
+    "deploymentEnabled": {
+      "*": false,
+      "**": false,
+      "main": true
+    }
+  },
   "rewrites": [
     {
       "source": "/(.*)",
