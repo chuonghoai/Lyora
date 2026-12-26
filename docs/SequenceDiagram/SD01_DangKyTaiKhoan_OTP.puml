@@ -1,0 +1,126 @@
+@startuml SD01_DangKyTaiKhoan_OTP
+title SD01: Đăng ký tài khoản xác thực OTP qua Email (UC01)
+
+skinparam monochrome true
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam maxMessageSize 220
+skinparam sequenceMessageAlign center
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #000000
+skinparam sequence {
+  ArrowColor #000000
+  ArrowThickness 1.3
+  LifeLineBorderColor #000000
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBorderColor #000000
+  ParticipantBackgroundColor #FFFFFF
+  ParticipantFontColor #000000
+  ParticipantFontStyle bold
+  ActorBorderColor #000000
+  ActorBackgroundColor #FFFFFF
+  DatabaseBorderColor #000000
+  DatabaseBackgroundColor #FFFFFF
+  BoxBorderColor #000000
+  BoxBackgroundColor #FFFFFF
+  GroupBorderColor #000000
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontColor #000000
+  DividerBackgroundColor #FFFFFF
+  DividerBorderColor #000000
+  NoteBorderColor #000000
+  NoteBackgroundColor #FFFFFF
+}
+autonumber
+hide footbox
+
+actor "Khách (Guest)" as Guest
+participant "Lyora Web\n(React)" as Web
+participant "AuthController /\nAuthService" as Auth
+participant "UsersService" as Users
+database "Redis" as Redis
+participant "MailService\n(SMTP)" as Mail
+database "PostgreSQL" as DB
+
+== Giai đoạn 1: Yêu cầu gửi mã OTP ==
+
+Guest -> Web : Nhập email và nhấn "Gửi mã OTP"
+Web -> Auth : POST /auth/register/send-otp (email)
+activate Auth
+Auth -> Auth : Chuẩn hóa email (trim, lowercase)
+Auth -> Users : findByEmail(normalizedEmail)
+activate Users
+Users -> DB : SELECT * FROM users WHERE email = ?
+DB --> Users : Bản ghi user hoặc null
+Users --> Auth : existingUser / null
+deactivate Users
+
+alt Email đã tồn tại trong hệ thống
+  Auth --> Web : 409 Conflict ("Email này đã được đăng ký")
+  Web --> Guest : Hiển thị thông báo lỗi email đã tồn tại
+else Email chưa đăng ký
+  Auth -> Redis : isOtpInCooldown("register", email)
+  Redis --> Auth : true / false
+
+  alt Đang trong thời gian chờ 60 giây
+    Auth --> Web : 400 Bad Request ("Vui lòng đợi 60 giây...")
+    Web --> Guest : Hiển thị đếm ngược thời gian gửi lại
+  else Cho phép gửi mã OTP mới
+    Auth -> Auth : Sinh mã OTP 6 chữ số (randomInt)
+    Auth -> Redis : setOtp("register", email, otp) kèm TTL & cooldown 60s
+    Redis --> Auth : OK
+    Auth -> Mail : sendOtpEmail(email, otp, "REGISTER")
+    activate Mail
+
+    alt Gửi email thất bại (lỗi SMTP)
+      Mail --> Auth : Throw Error
+      deactivate Mail
+      Auth -> Redis : delOtp() & delOtpCooldown()
+      Redis --> Auth : OK
+      Auth --> Web : 503 Service Unavailable ("Không thể gửi email xác thực")
+      Web --> Guest : Hiển thị lỗi, cho phép thử lại
+    else Gửi email thành công
+      Mail --> Auth : OK (Email đã gửi)
+      deactivate Mail
+      Auth --> Web : 200 OK { email, cooldownSeconds: 60 }
+      Web --> Guest : Hiển thị form nhập OTP, họ tên, mật khẩu
+    end
+  end
+end
+deactivate Auth
+
+== Giai đoạn 2: Xác thực OTP & Tạo tài khoản ==
+
+Guest -> Web : Nhập họ tên, mật khẩu, mã OTP và nhấn "Đăng ký"
+Web -> Auth : POST /auth/register (email, otp, fullName, password)
+activate Auth
+Auth -> Redis : verifyOtpOrThrow("register", email, otp)
+Redis --> Auth : Giá trị OTP lưu trữ (hoặc null)
+
+alt OTP sai hoặc đã hết hạn
+  Auth --> Web : 400 Bad Request ("Mã OTP không hợp lệ hoặc đã hết hạn")
+  Web --> Guest : Hiển thị lỗi xác thực OTP
+else OTP hợp lệ
+  Auth -> Users : createUser({ email, password, fullName, role: CLIENT })
+  activate Users
+  Users -> Users : Hash mật khẩu bằng bcrypt
+  Users -> DB : INSERT INTO users (...)
+  DB --> Users : Bản ghi user mới
+  Users --> Auth : user
+  deactivate Users
+
+  Auth -> Redis : delOtp("register", email)
+  Redis --> Auth : OK
+  Auth -> Auth : issueTokens(user, sessionMeta)\n(sinh JWT Access Token & Refresh Token)
+  Auth -> Redis : Lưu phiên đăng nhập thiết bị (sessionId)
+  Redis --> Auth : OK
+  Auth --> Web : 201 Created { accessToken, refreshToken, user }
+  Web -> Web : Lưu token & thông tin phiên
+  Web --> Guest : Điều hướng vào Bảng tin Lyora
+end
+deactivate Auth
+
+@enduml

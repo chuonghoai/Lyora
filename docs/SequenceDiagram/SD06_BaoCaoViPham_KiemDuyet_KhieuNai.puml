@@ -1,0 +1,134 @@
+@startuml SD06_BaoCaoViPham_KiemDuyet_KhieuNai
+title SD06: Báo cáo vi phạm, Xử lý kiểm duyệt & Khiếu nại đa vai trò (UC15, UC18, UC19)
+
+skinparam monochrome true
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam maxMessageSize 220
+skinparam sequenceMessageAlign center
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #000000
+skinparam sequence {
+  ArrowColor #000000
+  ArrowThickness 1.3
+  LifeLineBorderColor #000000
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBorderColor #000000
+  ParticipantBackgroundColor #FFFFFF
+  ParticipantFontColor #000000
+  ParticipantFontStyle bold
+  ActorBorderColor #000000
+  ActorBackgroundColor #FFFFFF
+  DatabaseBorderColor #000000
+  DatabaseBackgroundColor #FFFFFF
+  BoxBorderColor #000000
+  BoxBackgroundColor #FFFFFF
+  GroupBorderColor #000000
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontColor #000000
+  DividerBackgroundColor #FFFFFF
+  DividerBorderColor #000000
+  NoteBorderColor #000000
+  NoteBackgroundColor #FFFFFF
+}
+autonumber
+hide footbox
+
+actor "Người báo cáo /\nChủ nội dung" as Client
+actor "Quản trị viên\n(Admin)" as Admin
+participant "Lyora Web" as Web
+participant "ReportsService /\nAppealsService" as Rep
+participant "AdminPostsService /\nUsersService" as Mod
+database "PostgreSQL" as DB
+participant "RealtimeGateway\n(Socket.IO)" as RT
+
+== Giai đoạn 1: Gửi báo cáo vi phạm ==
+
+Client -> Web : Chọn báo cáo bài viết hoặc tài khoản (lý do vi phạm)
+Web -> Rep : POST /reports (targetType, targetId, reason, description)
+activate Rep
+Rep -> DB : resolveTargetOwner(targetType, targetId)
+DB --> Rep : targetOwnerId
+Rep -> DB : INSERT INTO reports (status: PENDING)
+DB --> Rep : report
+Rep -> DB : Tạo thông báo cho đội ngũ Admin
+Rep -> RT : broadcastPendingCount() tới room Admin
+RT --> Web : Cập nhật badge số vụ việc chờ duyệt realtime
+Rep --> Web : 201 Created (report)
+deactivate Rep
+Web --> Client : Xác nhận đã gửi báo cáo thành công
+
+== Giai đoạn 2: Quản trị viên xử lý vụ việc (Case) ==
+
+Admin -> Web : Mở chi tiết vụ việc & chọn hình thức xử lý + ghi chú
+Web -> Rep : POST /admin/reports/cases/resolve (targetType, targetId, action, note, lockOwner)
+activate Rep
+Rep -> DB : Lấy toàn bộ báo cáo PENDING của đối tượng
+DB --> Rep : Danh sách reports đang chờ
+
+alt Ẩn hoặc gỡ bài viết (HIDE_POST / REMOVE_POST)
+  Rep -> Mod : adminPostsService.hidePost / removePost(targetId, reason)
+  activate Mod
+  Mod -> DB : Cập nhật trạng thái kiểm duyệt bài viết
+  DB --> Mod : OK
+  Mod --> Rep : Hoàn tất xử lý bài viết
+  deactivate Mod
+else Khóa tài khoản (LOCK_USER hoặc bật lockOwner)
+  Rep -> Mod : usersService.lockUser(ownerId, reason)
+  activate Mod
+  Mod -> DB : Cập nhật isActive = false, lockReason, lockedAt
+  DB --> Mod : OK
+  Mod -> RT : terminateSessions(ownerSessions)
+  note right of RT
+    Ngắt kết nối Socket & thu hồi
+    toàn bộ phiên của tài khoản bị khóa
+  end note
+  Mod --> Rep : Đã khóa tài khoản
+  deactivate Mod
+else Cảnh cáo (WARN) hoặc Bỏ qua (DISMISS)
+  Rep -> Rep : Ghi nhận hành động tương ứng
+end
+
+opt Có áp dụng chế tài (action != DISMISS)
+  Rep -> DB : recordWarning(ownerId, action, note)
+  DB --> Rep : warning
+  Rep -> RT : emitToUser(ownerId, "violation.warning", { id, action, postId })
+  RT --> Web : Đẩy thông báo cảnh cáo realtime cho chủ nội dung
+end
+
+Rep -> DB : UPDATE reports SET status = RESOLVED/DISMISSED, action, resolvedById
+DB --> Rep : OK
+Rep -> DB : notifyReporters() (không lộ ghi chú nội bộ)
+Rep -> RT : broadcastPendingCount() cập nhật lại số lượng chờ
+Rep --> Web : 200 OK (Chi tiết vụ việc đã xử lý)
+deactivate Rep
+Web --> Admin : Hiển thị trạng thái vụ việc đã đóng
+
+== Giai đoạn 3: Gửi và duyệt khiếu nại (Tùy chọn) ==
+
+opt Chủ nội dung / Tài khoản bị khóa gửi khiếu nại
+  Client -> Web : Gửi khiếu nại bài viết bị ẩn hoặc mở khóa tài khoản
+  Web -> Rep : POST /posts/:id/appeals hoặc /auth/account-appeals
+  activate Rep
+  Rep -> DB : Lưu bản ghi khiếu nại (PENDING)
+  Rep -> RT : Thông báo realtime tới đội ngũ Admin
+  Rep --> Web : 201 Created (mã tra cứu khiếu nại)
+  deactivate Rep
+
+  Admin -> Web : Xem xét & duyệt / từ chối khiếu nại
+  Web -> Rep : PATCH /admin/.../appeals/:id (decision, note)
+  activate Rep
+  alt Admin chấp thuận khiếu nại
+    Rep -> Mod : Khôi phục bài viết hoặc mở khóa tài khoản (isActive = true)
+    Mod -> DB : Cập nhật trạng thái hợp lệ trong PostgreSQL
+  end
+  Rep -> DB : Cập nhật trạng thái khiếu nại & tạo thông báo kết quả
+  Rep -> RT : Phát thông báo kết quả tới chủ nội dung
+  Rep --> Web : 200 OK
+  deactivate Rep
+end
+
+@enduml

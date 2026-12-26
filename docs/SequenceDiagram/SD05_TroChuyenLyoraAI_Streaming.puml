@@ -1,0 +1,126 @@
+@startuml SD05_TroChuyenLyoraAI_Streaming
+title SD05: Trò chuyện Streaming thời gian thực với Trợ lý Lyora AI (UC14)
+
+skinparam monochrome true
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam maxMessageSize 220
+skinparam sequenceMessageAlign center
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #000000
+skinparam sequence {
+  ArrowColor #000000
+  ArrowThickness 1.3
+  LifeLineBorderColor #000000
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBorderColor #000000
+  ParticipantBackgroundColor #FFFFFF
+  ParticipantFontColor #000000
+  ParticipantFontStyle bold
+  ActorBorderColor #000000
+  ActorBackgroundColor #FFFFFF
+  DatabaseBorderColor #000000
+  DatabaseBackgroundColor #FFFFFF
+  BoxBorderColor #000000
+  BoxBackgroundColor #FFFFFF
+  GroupBorderColor #000000
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontColor #000000
+  DividerBackgroundColor #FFFFFF
+  DividerBorderColor #000000
+  NoteBorderColor #000000
+  NoteBackgroundColor #FFFFFF
+}
+autonumber
+hide footbox
+
+actor "Người dùng" as User
+participant "Lyora Web" as Web
+participant "RealtimeGateway\n(Socket.IO)" as RT
+participant "AiChatService" as AiChat
+database "PostgreSQL" as DB
+participant "Google Gemini AI" as Gemini
+participant "AiUsageRecorder\nService" as Usage
+
+User -> Web : Nhập câu hỏi (hoặc đính kèm ảnh / thoại / bài viết)
+Web -> RT : Socket emit "ai.chat.send"\n(type, content, attachments, clientMessageId)
+activate RT
+RT -> AiChat : sendMessageRealtime(user, payload)
+activate AiChat
+
+AiChat -> AiChat : Kiểm tra aiService.isAvailable,\nisAiChatEnabled() & activeStreams.has(userId)
+
+alt AI đang tắt hoặc đang có luồng phản hồi khác
+  AiChat --> RT : Throw ServiceUnavailable / BadRequest
+  RT --> Web : Ack lỗi (không thể gửi câu hỏi)
+  Web --> User : Hiển thị thông báo tạm dừng / chờ luồng hiện tại
+else Đủ điều kiện xử lý
+  AiChat -> DB : ensureConversation(userId) & kiểm tra trùng clientMessageId
+  DB --> AiChat : conversation
+
+  opt Tin nhắn chia sẻ bài viết (type = POST)
+    AiChat -> DB : Kiểm tra quyền xem bài viết (resolvePostPreview)
+    DB --> AiChat : postPreview
+  end
+
+  AiChat -> DB : BEGIN TRANSACTION
+  AiChat -> DB : INSERT INTO ai_messages (senderRole: USER, status: COMPLETED)
+  AiChat -> DB : Cập nhật updatedAt / lastReadAt của ai_conversations
+  AiChat -> DB : COMMIT TRANSACTION
+  DB --> AiChat : savedUserMsg
+
+  AiChat -> RT : emitToUser(userId, "ai.chat.message.created", hydratedUserMsg)
+  RT --> Web : Đồng bộ tin nhắn người dùng trên các tab
+  AiChat -> AiChat : Sinh streamId & gọi bất đồng bộ launchAssistantStream()
+  AiChat --> RT : Ack { conversationId, userMessage, streamId }
+  deactivate AiChat
+  RT --> Web : Phản hồi Ack kèm streamId (bật trạng thái "Đang trả lời...")
+  deactivate RT
+
+  activate AiChat
+  AiChat -> DB : loadRecentHistoryBefore() & buildBudgetedHistoryTurns()
+  DB --> AiChat : Ngữ cảnh hội thoại theo giới hạn token
+  AiChat -> Gemini : Mở luồng streaming sinh câu trả lời ( kèm AbortController )
+  activate Gemini
+
+  loop Nhận từng chunk văn bản từ Gemini AI
+    Gemini --> AiChat : Chunk văn bản mới
+    AiChat -> RT : Phát sự kiện streaming chunk (streamId, delta)
+    RT --> Web : Đẩy chunk realtime
+    Web --> User : Hiển thị nội dung tăng dần trên khung chat
+  end
+
+  alt Stream hoàn tất bình thường
+    Gemini --> AiChat : Hoàn tất (usage tokens, modelName)
+    deactivate Gemini
+    AiChat -> DB : persistAssistantMessage(status: COMPLETED, content, latencyMs)
+    DB --> AiChat : savedAssistantMsg
+    AiChat -> Usage : record(AI_CHAT, SUCCESS, tokens, latencyMs)
+    AiChat -> RT : Phát sự kiện hoàn tất stream kèm message đã lưu
+    RT --> Web : Kết thúc trạng thái đang tạo
+    Web --> User : Hiển thị câu trả lời hoàn chỉnh
+  else Người dùng nhấn "Dừng tạo" giữa chừng
+    User -> Web : Nhấn nút "Dừng tạo"
+    Web -> RT : Socket emit "ai.chat.stop" (streamId)
+    RT -> AiChat : stopActiveStream(user, streamId)
+    AiChat -> AiChat : active.abortController.abort()
+    AiChat -> DB : Lưu phần nội dung đã sinh (status: STOPPED)
+    AiChat -> RT : Phát sự kiện đã dừng stream
+    RT --> Web : Hiển thị trạng thái đã dừng
+  end
+  deactivate AiChat
+
+  opt Người dùng nhấn "Thử lại" phản hồi
+    User -> Web : Nhấn "Thử lại" tại câu hỏi trước đó
+    Web -> RT : Socket emit "ai.chat.retry" (userMessageId)
+    RT -> AiChat : retryFromUserMessage(user, payload)
+    AiChat -> AiChat : Cấp streamId mới & chạy lại launchAssistantStream()
+    AiChat --> RT : Ack { streamId mới }
+    RT --> Web : Tiếp tục stream phản hồi mới
+  end
+end
+
+@enduml

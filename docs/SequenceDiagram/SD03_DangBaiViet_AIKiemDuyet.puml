@@ -1,0 +1,134 @@
+@startuml SD03_DangBaiViet_AIKiemDuyet
+title SD03: Đăng bài viết đa phương tiện kèm AI kiểm duyệt tự động (UC06)
+
+skinparam monochrome true
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam maxMessageSize 220
+skinparam sequenceMessageAlign center
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #000000
+skinparam sequence {
+  ArrowColor #000000
+  ArrowThickness 1.3
+  LifeLineBorderColor #000000
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBorderColor #000000
+  ParticipantBackgroundColor #FFFFFF
+  ParticipantFontColor #000000
+  ParticipantFontStyle bold
+  ActorBorderColor #000000
+  ActorBackgroundColor #FFFFFF
+  DatabaseBorderColor #000000
+  DatabaseBackgroundColor #FFFFFF
+  BoxBorderColor #000000
+  BoxBackgroundColor #FFFFFF
+  GroupBorderColor #000000
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontColor #000000
+  DividerBackgroundColor #FFFFFF
+  DividerBorderColor #000000
+  NoteBorderColor #000000
+  NoteBackgroundColor #FFFFFF
+}
+autonumber
+hide footbox
+
+actor "Người dùng\n(Client)" as Client
+participant "Lyora Web" as Web
+participant "PostsController /\nPostsService" as Posts
+participant "Cloudinary" as Cloud
+participant "PostAiModeration\nService" as AiMod
+participant "Google Gemini AI" as Gemini
+database "PostgreSQL" as DB
+participant "RealtimeGateway\n(Socket.IO)" as RT
+
+opt Có đính kèm ảnh / video / âm thanh
+  Client -> Web : Chọn tệp đa phương tiện
+  Web -> Posts : Tải tệp media lên server (MediaUploadService)
+  activate Posts
+  Posts -> Posts : Kiểm tra giới hạn tệp (ContentLimitsService)
+  Posts -> Cloud : Upload tệp đa phương tiện
+  activate Cloud
+  Cloud --> Posts : URL media & metadata
+  deactivate Cloud
+  Posts --> Web : Danh sách media hợp lệ
+  deactivate Posts
+end
+
+Client -> Web : Nhập nội dung, #hashtag, @mention, chọn quyền riêng tư / nhóm\nvà nhấn "Đăng bài"
+Web -> Posts : POST /posts (content, media, visibility, mentions, groupId)
+activate Posts
+
+Posts -> DB : Kiểm tra hashtag bị cấm (assertNoBlockedHashtags)
+DB --> Posts : Hợp lệ
+
+opt Đăng bài trong hội nhóm (có groupId)
+  Posts -> DB : Kiểm tra nhóm tồn tại, không bị khóa & quyền thành viên
+  DB --> Posts : Thông tin nhóm, vai trò & trạng thái duyệt bài (APPROVED / PENDING)
+end
+
+Posts -> AiMod : evaluateSubmission(content, media, actionType: CREATE)
+activate AiMod
+AiMod -> AiMod : resolveModerationRuntime() kiểm tra bật/tắt AI
+
+opt AI kiểm duyệt đang bật
+  opt Bài viết có media đính kèm
+    AiMod -> Cloud : Tải media dạng parts (AiMediaFetcherService)
+    Cloud --> AiMod : Dữ liệu mediaParts
+  end
+
+  AiMod -> Gemini : generateStructuredForModeration(prompt, schema, mediaParts)
+  activate Gemini
+  Gemini --> AiMod : JSON { isViolation, categories, severity, summary, explanation }
+  deactivate Gemini
+  AiMod -> DB : Ghi log sử dụng AI (AiUsageRecorderService)
+  DB --> AiMod : OK
+end
+
+alt AI đánh giá nội dung hợp lệ (isViolation = false)
+  AiMod --> Posts : { allowed: true, usageLogId }
+  deactivate AiMod
+
+  Posts -> DB : BEGIN TRANSACTION
+  Posts -> DB : INSERT INTO posts (...)
+  opt Đăng vào nhóm không cần duyệt trước
+    Posts -> DB : Tăng postsCount của hội nhóm
+  end
+  Posts -> DB : Đồng bộ #hashtag (syncPostHashtags) & @mention (syncPostMentions)
+  Posts -> DB : COMMIT TRANSACTION
+  DB --> Posts : Bài viết đã lưu (created)
+
+  Posts -> DB : linkUsageLog(usageLogId, postId)
+  Posts -> Posts : invalidateFeedSnapshot(authorId)
+
+  opt Có người được @mention hoặc bài nhóm chờ duyệt
+    Posts -> DB : Tạo bản ghi thông báo (NotificationsService)
+    Posts -> RT : Phát thông báo realtime tới người được @mention / Admin nhóm
+  end
+
+  Posts --> Web : 201 Created (PostResponse)
+  Web --> Client : Hiển thị bài viết mới trên Bảng tin
+
+else AI phát hiện vi phạm (isViolation = true)
+  AiMod -> DB : Lưu BlockedSubmissionSnapshot\n(nội dung, danh mục vi phạm, mức độ, lý do AI)
+  DB --> AiMod : snapshotId
+  AiMod --> Posts : { allowed: false, snapshotId, summary, explanation }
+  Posts --> Web : Lỗi chặn đăng bài kèm giải thích chi tiết từ AI
+  Web --> Client : Hiển thị cảnh báo AI chặn bài & nút chỉnh sửa / gửi duyệt thủ công
+
+  opt Người dùng chọn gửi duyệt thủ công cho Admin
+    Client -> Web : Nhấn "Gửi yêu cầu xem xét thủ công"
+    Web -> Posts : Gửi yêu cầu duyệt kèm snapshotId
+    Posts -> DB : Consume snapshot & đưa bài vào hàng đợi kiểm duyệt Admin
+    Posts -> RT : Thông báo realtime tới Quản trị viên (Admin)
+    Posts --> Web : 201 Created (Trạng thái chờ duyệt)
+    Web --> Client : Xác nhận đã gửi bài chờ Quản trị viên xem xét
+  end
+end
+deactivate Posts
+
+@enduml

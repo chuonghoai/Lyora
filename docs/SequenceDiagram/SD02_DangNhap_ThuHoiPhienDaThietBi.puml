@@ -1,0 +1,133 @@
+@startuml SD02_DangNhap_ThuHoiPhienDaThietBi
+title SD02: Đăng nhập JWT kép & Thu hồi phiên đa thiết bị thời gian thực (UC02)
+
+skinparam monochrome true
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam maxMessageSize 220
+skinparam sequenceMessageAlign center
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #000000
+skinparam sequence {
+  ArrowColor #000000
+  ArrowThickness 1.3
+  LifeLineBorderColor #000000
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBorderColor #000000
+  ParticipantBackgroundColor #FFFFFF
+  ParticipantFontColor #000000
+  ParticipantFontStyle bold
+  ActorBorderColor #000000
+  ActorBackgroundColor #FFFFFF
+  DatabaseBorderColor #000000
+  DatabaseBackgroundColor #FFFFFF
+  BoxBorderColor #000000
+  BoxBackgroundColor #FFFFFF
+  GroupBorderColor #000000
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontColor #000000
+  DividerBackgroundColor #FFFFFF
+  DividerBorderColor #000000
+  NoteBorderColor #000000
+  NoteBackgroundColor #FFFFFF
+}
+autonumber
+hide footbox
+
+actor "Người dùng\n(Thiết bị A)" as DevA
+actor "Thiết bị B\n(Đang đăng nhập)" as DevB
+participant "Lyora Web" as Web
+participant "AuthController /\nAuthService" as Auth
+database "PostgreSQL" as DB
+database "Redis" as Redis
+participant "RealtimeGateway\n(Socket.IO)" as RT
+
+== Giai đoạn 1: Đăng nhập & Thiết lập kênh Realtime ==
+
+DevA -> Web : Nhập email, mật khẩu và nhấn "Đăng nhập"
+Web -> Auth : POST /auth/login (email, password, sessionMeta)
+activate Auth
+Auth -> DB : SELECT user (kèm passwordHash, isActive, lockReason)
+DB --> Auth : user / null
+
+alt Không tìm thấy tài khoản
+  Auth --> Web : 401 Unauthorized ("Email hoặc mật khẩu không chính xác")
+  Web --> DevA : Hiển thị thông báo lỗi đăng nhập
+else Tài khoản bị khóa (isActive = false)
+  Auth --> Web : 403 Forbidden (code: ACCOUNT_LOCKED, lockReason, lockedAt)
+  Web --> DevA : Hiển thị lý do khóa & tùy chọn gửi khiếu nại mở khóa
+else Mật khẩu không khớp
+  Auth -> Auth : bcrypt.compare(password, passwordHash) -> false
+  Auth --> Web : 401 Unauthorized ("Email hoặc mật khẩu không chính xác")
+  Web --> DevA : Hiển thị thông báo lỗi đăng nhập
+else Thông tin đăng nhập hợp lệ
+  Auth -> Auth : issueTokens(user, sessionMeta)\n(sinh Access Token & Refresh Token)
+  Auth -> Redis : Lưu bản ghi phiên (sessionId, IP, thiết bị, refreshToken)
+  Redis --> Auth : OK
+  Auth --> Web : 200 OK { accessToken, refreshToken, sessionId, user }
+  Web -> RT : Kết nối Socket.IO /realtime (kèm Access Token)
+  activate RT
+  RT -> RT : handleConnection() xác thực JWT & phiên trên Redis
+  RT -> RT : Đưa socket vào room user:{userId} và session:{sessionId}
+  RT --> Web : Kết nối Realtime thành công
+  deactivate RT
+  Web --> DevA : Hiển thị giao diện chính Lyora
+end
+deactivate Auth
+
+== Giai đoạn 2: Làm mới Access Token (Tùy chọn) ==
+
+opt Access Token hết hạn trong quá trình sử dụng
+  Web -> Auth : POST /auth/refresh (refreshToken)
+  activate Auth
+  Auth -> Redis : Xác thực phiên & đối chiếu Refresh Token
+  Redis --> Auth : Hợp lệ
+  Auth -> Auth : Xoay vòng cặp Access Token / Refresh Token mới
+  Auth -> Redis : Cập nhật Refresh Token mới cho phiên
+  Redis --> Auth : OK
+  Auth --> Web : 200 OK { accessToken, refreshToken }
+  deactivate Auth
+end
+
+== Giai đoạn 3: Thu hồi phiên thiết bị khác từ xa ==
+
+DevA -> Web : Mở mục Quản lý phiên đăng nhập
+Web -> Auth : GET /auth/sessions
+activate Auth
+Auth -> Redis : Lấy danh sách phiên hoạt động & đã kết thúc
+Redis --> Auth : Danh sách sessions
+Auth --> Web : 200 OK (sessions)
+deactivate Auth
+Web --> DevA : Hiển thị danh sách thiết bị đang đăng nhập
+
+DevA -> Web : Chọn "Thu hồi" phiên của Thiết bị B
+Web -> Auth : DELETE /auth/sessions/:sessionId
+activate Auth
+Auth -> Redis : getSessionRecord(userId, sessionId)
+Redis --> Auth : Bản ghi phiên Thiết bị B
+
+alt Không tìm thấy phiên hoặc chọn đúng phiên hiện tại
+  Auth --> Web : 400 / 404 Lỗi không thể thu hồi phiên
+  Web --> DevA : Hiển thị thông báo lỗi
+else Thu hồi hợp lệ
+  Auth -> Redis : revokeSession(userId, sessionId)
+  Redis --> Auth : OK
+  Auth -> RT : terminateSessions([sessionId])
+  activate RT
+  RT -> DevB : Phát sự kiện thu hồi phiên tới room session:{sessionId} & ngắt Socket
+  deactivate RT
+  note right of DevB
+    Thiết bị B bị buộc đăng xuất
+    và xóa token ngay lập tức
+  end note
+  Auth -> RT : emitToUser(userId, "session.updated", {})
+  RT --> Web : Đồng bộ lại danh sách phiên
+  Auth --> Web : 200 OK { revoked: true, sessionId }
+  Web --> DevA : Cập nhật trạng thái phiên Thiết bị B đã bị thu hồi
+end
+deactivate Auth
+
+@enduml

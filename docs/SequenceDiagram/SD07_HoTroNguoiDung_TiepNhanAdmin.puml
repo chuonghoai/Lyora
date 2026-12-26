@@ -1,0 +1,129 @@
+@startuml SD07_HoTroNguoiDung_TiepNhanAdmin
+title SD07: Gửi yêu cầu hỗ trợ & Tiếp nhận trao đổi trực tiếp Client – Admin (UC16, UC20)
+
+skinparam monochrome true
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam maxMessageSize 220
+skinparam sequenceMessageAlign center
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #000000
+skinparam sequence {
+  ArrowColor #000000
+  ArrowThickness 1.3
+  LifeLineBorderColor #000000
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBorderColor #000000
+  ParticipantBackgroundColor #FFFFFF
+  ParticipantFontColor #000000
+  ParticipantFontStyle bold
+  ActorBorderColor #000000
+  ActorBackgroundColor #FFFFFF
+  DatabaseBorderColor #000000
+  DatabaseBackgroundColor #FFFFFF
+  BoxBorderColor #000000
+  BoxBackgroundColor #FFFFFF
+  GroupBorderColor #000000
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontColor #000000
+  DividerBackgroundColor #FFFFFF
+  DividerBorderColor #000000
+  NoteBorderColor #000000
+  NoteBackgroundColor #FFFFFF
+}
+autonumber
+hide footbox
+
+actor "Người dùng\n(Client)" as Client
+actor "Quản trị viên\n(Admin)" as Admin
+participant "Lyora Web" as Web
+participant "SupportService" as Sup
+participant "MessagesService" as Msg
+database "PostgreSQL" as DB
+participant "RealtimeGateway\n(Socket.IO)" as RT
+
+== Giai đoạn 1: Tạo yêu cầu hỗ trợ ==
+
+Client -> Web : Điền tiêu đề, danh mục, nội dung và nhấn "Gửi yêu cầu"
+Web -> Sup : POST /support/requests (title, category, content)
+activate Sup
+Sup -> DB : INSERT INTO support_requests (status: PENDING)
+Sup -> DB : INSERT INTO support_request_history (action: CREATED)
+DB --> Sup : supportRequest
+Sup -> DB : Tạo thông báo yêu cầu hỗ trợ mới cho Admin
+Sup -> RT : Phát cập nhật adminPendingCount realtime tới đội ngũ Admin
+RT --> Web : Cập nhật số yêu cầu chờ trên giao diện Admin
+Sup --> Web : 201 Created (SupportRequestDetail)
+deactivate Sup
+Web --> Client : Hiển thị yêu cầu ở trạng thái "Chờ tiếp nhận"
+
+== Giai đoạn 2: Admin tiếp nhận yêu cầu (Khóa đồng thời) ==
+
+Admin -> Web : Mở danh sách hỗ trợ & nhấn "Tiếp nhận"
+Web -> Sup : POST /admin/support/requests/:id/accept
+activate Sup
+Sup -> DB : BEGIN TRANSACTION
+Sup -> DB : SELECT support_requests WHERE id = ? FOR UPDATE (pessimistic_write)
+DB --> Sup : request
+
+alt Yêu cầu đã được Admin khác tiếp nhận (status != PENDING)
+  Sup -> DB : ROLLBACK
+  Sup --> Web : 409 Conflict ("Yêu cầu hỗ trợ này đã được tiếp nhận")
+  Web --> Admin : Hiển thị thông báo yêu cầu đã có người xử lý
+else Yêu cầu đang ở trạng thái PENDING
+  Sup -> DB : Tạo mới hoặc mở khóa SupportConversation (status: ACTIVE)
+  Sup -> DB : ensureSupportMembershipActive(CLIENT & PRIMARY_ADMIN)
+  Sup -> DB : UPDATE support_requests SET status = IN_PROGRESS,\nprimaryAdminId, conversationId, acceptedAt
+  Sup -> DB : INSERT INTO support_request_history (action: ACCEPTED)
+  Sup -> DB : COMMIT TRANSACTION
+  DB --> Sup : updatedRequest, conversationId
+
+  Sup -> DB : Tạo thông báo SUPPORT_REQUEST_ACCEPTED\n(kèm targetPath phòng chat hỗ trợ)
+  Sup -> RT : emitToUser(clientId, thông báo tiếp nhận)
+  RT --> Web : Thông báo realtime cho Client kèm nút mở phòng chat
+  Sup --> Web : 200 OK (SupportRequestDetailResponse)
+  Web --> Admin : Mở phòng hội thoại hỗ trợ trực tiếp với Client
+end
+deactivate Sup
+
+== Giai đoạn 3: Trao đổi trực tiếp & Hoàn tất hỗ trợ ==
+
+loop Trao đổi realtime giữa Client và Admin
+  Client -> Web : Gửi tin nhắn trong phòng hỗ trợ
+  Web -> RT : Socket emit "message.send" (scope: SUPPORT, conversationId, content)
+  activate RT
+  RT -> Msg : sendMessageRealtime(user, payload)
+  activate Msg
+  Msg -> DB : Lưu Message & cập nhật SupportConversation
+  DB --> Msg : savedMessage
+  Msg -> RT : emitToUsers([clientId, adminIds], "message.created")
+  Msg --> RT : Ack thành công
+  deactivate Msg
+  RT --> Web : Đẩy tin nhắn 2 chiều realtime tới Client & Admin
+  deactivate RT
+end
+
+opt Mời thêm Admin phối hợp xử lý
+  Admin -> Web : Chọn thêm Admin phụ vào phòng hỗ trợ
+  Web -> Sup : POST /admin/support/conversations/:id/members
+  activate Sup
+  Sup -> DB : Thêm thành viên Admin phụ & ghi lịch sử phối hợp
+  Sup -> RT : Thông báo realtime cho Admin phụ được mời
+  Sup --> Web : 200 OK
+  deactivate Sup
+end
+
+Admin -> Web : Cập nhật trạng thái yêu cầu sang "Đã giải quyết / Đóng"
+Web -> Sup : PATCH /admin/support/requests/:id/status (status, note)
+activate Sup
+Sup -> DB : Cập nhật trạng thái SupportRequest & ghi SupportRequestHistory
+Sup -> DB : Tạo thông báo hoàn tất hỗ trợ
+Sup -> RT : Phát thông báo realtime tới Client
+Sup --> Web : 200 OK (Trạng thái mới)
+deactivate Sup
+Web --> Client : Hiển thị yêu cầu hỗ trợ đã hoàn tất
+
+@enduml

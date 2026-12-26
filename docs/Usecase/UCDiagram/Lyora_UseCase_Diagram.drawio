@@ -1,0 +1,235 @@
+<mxfile host="app.diagrams.net" modified="2026-12-26T01:48:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="lyora-use-case-diagram" name="Use Case Diagram - Lyora">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1350" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- System Boundary -->
+        <mxCell id="system_boundary" value="Hệ thống mạng xã hội Lyora" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fontSize=16;spacingTop=12;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="280" y="60" width="1040" height="1220" as="geometry" />
+        </mxCell>
+
+        <!-- Actors (Left) -->
+        <mxCell id="actor_guest" value="Khách (Guest)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="105" y="220" width="45" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="actor_client" value="Người dùng (Client)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="105" y="590" width="45" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="actor_group_admin" value="Quản trị nhóm" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="105" y="885" width="45" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Actors (Right) -->
+        <mxCell id="actor_admin" value="Quản trị viên (Admin)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1450" y="640" width="45" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="actor_super_admin" value="Quản trị cấp cao&#xa;(Super Admin)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1450" y="960" width="45" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Use Cases - Column 1 (Left inside boundary) -->
+        <mxCell id="UC01" value="UC01: Đăng ký tài khoản" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="60" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC03" value="UC03: Quên mật khẩu" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="168" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC05" value="UC05: Xem bảng tin, Video &amp; Tìm kiếm nội dung" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="276" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC15" value="UC15: Báo cáo vi phạm &amp; Gửi khiếu nại" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="384" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC08" value="UC08: Quản lý kết bạn &amp; Gợi ý kết bạn" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="492" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC09" value="UC09: Chặn người dùng" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="600" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC10" value="UC10: Tham gia &amp; Tương tác trong nhóm cộng đồng" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="708" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC11" value="UC11: Tạo &amp; Quản trị Hội nhóm cộng đồng" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="816" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC13" value="UC13: Tóm tắt cuộc hội thoại bằng AI" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="924" width="300" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC16" value="UC16: Gửi yêu cầu hỗ trợ &amp; Trao đổi với Quản trị viên" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="80" y="1032" width="300" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- Use Cases - Column 2 (Right inside boundary) -->
+        <mxCell id="UC02" value="UC02: Đăng nhập" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="55" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC04" value="UC04: Quản lý hồ sơ cá nhân &amp; Đổi mật khẩu" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="155" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC06" value="UC06: Quản lý bài viết" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="255" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC07" value="UC07: Gợi ý nội dung bài viết bằng AI" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="355" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC12" value="UC12: Nhắn tin / Nhóm chat" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="455" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC14" value="UC14: Trò chuyện với Trợ lý Lyora AI" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="555" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC17" value="UC17: Quản lý tài khoản người dùng" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="655" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC18" value="UC18: Kiểm duyệt nội dung (Bài viết, Bình luận, Hashtag &amp; Hội nhóm)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="755" width="310" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="UC19" value="UC19: Xử lý báo cáo vi phạm &amp; Khiếu nại" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="859" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC20" value="UC20: Tiếp nhận hỗ trợ người dùng &amp; Nhắn tin quản trị" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="959" width="310" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="UC21" value="UC21: Quản trị AI, Thống kê hoạt động &amp; Cài đặt hệ thống" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontSize=12;" vertex="1" parent="system_boundary">
+          <mxGeometry x="650" y="1059" width="310" height="72" as="geometry" />
+        </mxCell>
+
+        <!-- Actor Generalization (Inheritance) -->
+        <mxCell id="gen_group_admin_client" style="endArrow=block;endFill=0;endSize=12;html=1;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;" edge="1" parent="1" source="actor_group_admin" target="actor_client">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="gen_super_admin_admin" style="endArrow=block;endFill=0;endSize=12;html=1;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;" edge="1" parent="1" source="actor_super_admin" target="actor_admin">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Associations: Guest -->
+        <mxCell id="e_guest_uc01" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_guest" target="UC01">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_guest_uc02" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_guest" target="UC02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_guest_uc03" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_guest" target="UC03">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_guest_uc05" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_guest" target="UC05">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_guest_uc15" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_guest" target="UC15">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Associations: Client -->
+        <mxCell id="e_client_uc02" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc04" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC04">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc05" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC05">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc06" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC06">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc07" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC07">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc08" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC08">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc09" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC09">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc10" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC10">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc12" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc13" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC13">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc14" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC14">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc15" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC15">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_client_uc16" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_client" target="UC16">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Associations: Group Admin -->
+        <mxCell id="e_group_admin_uc11" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_group_admin" target="UC11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Associations: Admin -->
+        <mxCell id="e_admin_uc02" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc04" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC04">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc06" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC06">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc07" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC07">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc12" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc14" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC14">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc17" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC17">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc18" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC18">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc19" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC19">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc20" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC20">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_admin_uc21" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;" edge="1" parent="1" source="actor_admin" target="UC21">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Associations: Super Admin (exclusive extended privileges) -->
+        <mxCell id="e_super_admin_uc17" value="xóa tài khoản" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="actor_super_admin" target="UC17">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_super_admin_uc21" value="sửa giới hạn nội dung" style="endArrow=none;html=1;strokeColor=#000000;fontColor=#000000;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="actor_super_admin" target="UC21">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Extend Relationships -->
+        <mxCell id="ext_uc03_uc02" value="«extend»" style="endArrow=open;dashed=1;html=1;endSize=8;strokeColor=#000000;fontColor=#000000;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="system_boundary" source="UC03" target="UC02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_uc07_uc06" value="«extend»" style="endArrow=open;dashed=1;html=1;endSize=8;strokeColor=#000000;fontColor=#000000;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="system_boundary" source="UC07" target="UC06">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_uc13_uc12" value="«extend»" style="endArrow=open;dashed=1;html=1;endSize=8;strokeColor=#000000;fontColor=#000000;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="system_boundary" source="UC13" target="UC12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_uc15_uc06" value="«extend»" style="endArrow=open;dashed=1;html=1;endSize=8;strokeColor=#000000;fontColor=#000000;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="system_boundary" source="UC15" target="UC06">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_uc15_uc02" value="«extend»" style="endArrow=open;dashed=1;html=1;endSize=8;strokeColor=#000000;fontColor=#000000;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="system_boundary" source="UC15" target="UC02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_uc20_uc19" value="«extend»" style="endArrow=open;dashed=1;html=1;endSize=8;strokeColor=#000000;fontColor=#000000;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="system_boundary" source="UC20" target="UC19">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

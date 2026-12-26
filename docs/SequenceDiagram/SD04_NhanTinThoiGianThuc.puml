@@ -1,0 +1,118 @@
+@startuml SD04_NhanTinThoiGianThuc
+title SD04: Nhắn tin thời gian thực (1-1 / Nhóm chat) & Chia sẻ bài viết (UC12)
+
+skinparam monochrome true
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam maxMessageSize 220
+skinparam sequenceMessageAlign center
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #000000
+skinparam sequence {
+  ArrowColor #000000
+  ArrowThickness 1.3
+  LifeLineBorderColor #000000
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBorderColor #000000
+  ParticipantBackgroundColor #FFFFFF
+  ParticipantFontColor #000000
+  ParticipantFontStyle bold
+  ActorBorderColor #000000
+  ActorBackgroundColor #FFFFFF
+  DatabaseBorderColor #000000
+  DatabaseBackgroundColor #FFFFFF
+  BoxBorderColor #000000
+  BoxBackgroundColor #FFFFFF
+  GroupBorderColor #000000
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontColor #000000
+  DividerBackgroundColor #FFFFFF
+  DividerBorderColor #000000
+  NoteBorderColor #000000
+  NoteBackgroundColor #FFFFFF
+}
+autonumber
+hide footbox
+
+actor "Người gửi" as Sender
+participant "Lyora Web\n(Sender)" as WebS
+participant "RealtimeGateway\n(Socket.IO)" as RT
+participant "MessagesService" as Msg
+participant "Cloudinary" as Cloud
+database "PostgreSQL" as DB
+participant "Lyora Web\n(Người nhận)" as WebR
+
+opt Tin nhắn có đính kèm ảnh / video / ghi âm
+  Sender -> WebS : Chọn tệp đính kèm
+  WebS -> Msg : POST /messages/upload
+  activate Msg
+  Msg -> Cloud : Upload tệp tin nhắn (uploadMessageMedia)
+  activate Cloud
+  Cloud --> Msg : URL an toàn & metadata tệp
+  deactivate Cloud
+  Msg --> WebS : Danh sách attachments hợp lệ
+  deactivate Msg
+end
+
+Sender -> WebS : Nhập tin nhắn / chia sẻ bài viết và nhấn "Gửi"
+WebS -> RT : Socket emit "message.send"\n(scope, conversationId, type, content, clientMessageId)
+activate RT
+RT -> Msg : sendMessageRealtime(user, payload)
+activate Msg
+
+Msg -> Msg : Validate SendMessageDto (chặn loại SYSTEM, kiểm tra URL an toàn)
+Msg -> DB : resolveConversationAccess()\n(kiểm tra thành viên hội thoại & trạng thái chặn BlocksService)
+DB --> Msg : memberIds, conversationType (hoặc lỗi quyền)
+
+alt Không có quyền truy cập hoặc đang bị chặn
+  Msg --> RT : Throw Forbidden / BadRequest
+  RT --> WebS : Ack lỗi (không thể gửi tin nhắn)
+  WebS --> Sender : Hiển thị thông báo lỗi gửi tin nhắn
+else Đủ quyền gửi tin nhắn
+  Msg -> DB : Kiểm tra clientMessageId chống gửi trùng (idempotency)
+  DB --> Msg : Chưa tồn tại
+
+  opt Loại tin nhắn là POST (chia sẻ bài viết)
+    Msg -> DB : resolvePostPreview(user, sharedPostId)\n(kiểm tra quyền xem bài viết gốc)
+    DB --> Msg : Thông tin preview bài viết
+  end
+
+  Msg -> DB : BEGIN TRANSACTION
+  Msg -> DB : INSERT INTO messages (...)
+  Msg -> DB : Cập nhật lastMessage / updatedAt của hội thoại
+  Msg -> DB : COMMIT TRANSACTION
+  DB --> Msg : savedMessage
+
+  alt Chia sẻ bài viết có giới hạn quyền riêng tư
+    Msg -> Msg : emitMessageCreatedWithPostPrivacy()\n(lọc preview bài viết theo quyền từng người nhận)
+  else Tin nhắn thông thường
+    Msg -> Msg : Chuẩn bị payload tin nhắn chuẩn (hydrate)
+  end
+
+  Msg -> RT : emitToUsers(memberIds, "message.created", payload)
+  RT --> WebR : Đẩy tin nhắn mới thời gian thực
+  WebR -> WebR : Cập nhật khung chat & số tin chưa đọc
+  Msg --> RT : savedMessage (MessageResponse)
+  deactivate Msg
+  RT --> WebS : Ack thành công { message }
+  deactivate RT
+  WebS --> Sender : Hiển thị tin nhắn ở trạng thái "Đã gửi"
+end
+
+opt Tương tác phụ thời gian thực (Đang nhập / Cảm xúc tin nhắn)
+  Sender -> WebS : Gõ phím hoặc thả cảm xúc vào tin nhắn
+  WebS -> RT : Socket emit "typing" hoặc "message.react"
+  activate RT
+  opt Là sự kiện thả cảm xúc (message.react)
+    RT -> Msg : handleMessageReact(user, messageId, reaction)
+    Msg -> DB : Lưu/cập nhật cảm xúc tin nhắn
+    DB --> Msg : Reaction summary mới
+  end
+  RT --> WebR : Phát realtime trạng thái đang nhập / cảm xúc tới thành viên
+  deactivate RT
+end
+
+@enduml
