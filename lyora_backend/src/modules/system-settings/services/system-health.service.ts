@@ -272,13 +272,15 @@ export class SystemHealthService {
         service: 'EMAIL',
         isConfigured: this.mailService.isConfigured,
         notConfiguredMessage:
-          'Chưa cấu hình tài khoản gửi email, không thể gửi mã OTP.',
-        endpoint: mailHost
-          ? {
-              host: mailHost,
-              port: this.configService.get<number>('mail.port', 587),
-            }
-          : null,
+          'Chưa cấu hình dịch vụ gửi email (SMTP hoặc Google Apps Script), không thể gửi mã OTP.',
+        endpoint:
+          this.mailService.getHealthEndpoint?.() ??
+          (mailHost
+            ? {
+                host: mailHost,
+                port: this.configService.get<number>('mail.port', 587),
+              }
+            : null),
         samples: 1,
         run: () => this.mailService.verifyConnection(),
       },
