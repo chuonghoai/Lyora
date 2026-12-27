@@ -153,18 +153,18 @@ export function getQuickPromptsByRole(role: UserRole): string[] {
   if (isAdminRole(role)) {
     return [
       'Hướng dẫn quy trình duyệt khiếu nại bài viết bị ẩn trên /admin/posts',
-      'Cách tạm khóa, gỡ bài viết và quản lý hội nhóm cộng đồng trên /admin/groups',
-      'Cách khóa tài khoản và gắn cờ vi phạm ảnh đại diện người dùng',
-      'Cách tạo và quản lý nhóm Admin nội bộ trong mục Tin nhắn',
-      'Những phân hệ quản trị nào hiện đã hoạt động và mục nào đang sắp ra mắt?',
+      'Cách xử lý báo cáo vi phạm và khiếu nại tài khoản trên /admin/reports',
+      'Cách quản lý hội nhóm 5 tab, gắn cờ vi phạm và tạm khóa trên /admin/groups',
+      'Cách cấu hình Giới hạn nội dung và kiểm tra Tình trạng hệ thống trên /admin/settings',
+      'Cách tạo nhóm Admin nội bộ và quản lý phiên đăng nhập trên /admin/profile',
     ];
   }
 
   return [
+    'Làm sao tìm bạn quanh đây, kết nối theo điểm chung và quản lý Danh sách đã chặn?',
+    'Cách báo cáo vi phạm, xem Cảnh cáo vi phạm và lưu bài viết để xem lại',
+    'Cách thả cảm xúc tin nhắn, dùng Tóm tắt tin nhắn AI và đổi ảnh đại diện nhóm chat',
+    'Làm sao đổi mật khẩu và đăng xuất các thiết bị khác trong Quản lý phiên đăng nhập?',
     'Làm sao tạo hội nhóm cộng đồng, duyệt thành viên và kiểm duyệt bài viết?',
-    'Làm sao để tạo nhóm chat và chia sẻ bài viết trên Lyora?',
-    'Bài viết của mình bị ẩn thì gửi khiếu nại ở đâu?',
-    'Cách đổi ảnh đại diện, cỡ chữ và gửi yêu cầu Liên hệ hỗ trợ',
-    'Vì sao mình không nhắn tin 1-1 được cho một tài khoản khác?',
   ];
 }

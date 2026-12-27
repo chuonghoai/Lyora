@@ -7,7 +7,7 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
 
   it('validates schema integrity across all playbooks (unique IDs, non-empty steps/keywords, valid relatedGuideIds)', () => {
     const guides = retriever.getAllGuides();
-    expect(guides.length).toBeGreaterThanOrEqual(28);
+    expect(guides.length).toBeGreaterThanOrEqual(35);
 
     const ids = new Set<string>();
     for (const guide of guides) {
@@ -43,6 +43,10 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
       'Bài viết bị AI chặn trong mục Kiểm duyệt nội dung trên /admin duyệt thế nào?',
       'Cách tạm khóa, mở khóa hoặc giải tán hội nhóm trên /admin/groups?',
       'Làm sao gỡ bài viết trong trang Quản lý hội nhóm cộng đồng của admin?',
+      'Cách xử lý báo cáo vi phạm và khiếu nại tài khoản trên /admin/reports',
+      'Chỉnh sửa Giới hạn nội dung và xem Tình trạng hệ thống trên /admin/settings',
+      'Cách xem Nhật ký hoạt động AI và quyền Quản trị cấp cao',
+      'Cập nhật Hồ sơ quản trị viên tại /admin/profile như thế nào?',
     ];
 
     for (const query of adminQueries) {
@@ -59,6 +63,12 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
       expect(prompt).not.toContain('/admin/posts/likes-leaderboard');
       expect(prompt).not.toContain('/admin/groups');
       expect(prompt).not.toContain('Quản lý hội nhóm cộng đồng');
+      expect(prompt).not.toContain('/admin/reports');
+      expect(prompt).not.toContain('/admin/settings');
+      expect(prompt).not.toContain('/admin/profile');
+      expect(prompt).not.toContain('Báo cáo & Kiểm duyệt');
+      expect(prompt).not.toContain('Cài đặt hệ thống');
+      expect(prompt).not.toContain('Hồ sơ quản trị viên');
     }
   });
 
@@ -216,6 +226,71 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
         query:
           'xem chi tiết hội nhóm, đổi quyền riêng tư và gỡ bài viết trong nhóm trên trang quản trị',
         expectedId: 'admin-groups-management',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'cách chặn và bỏ chặn người dùng trong Danh sách đã chặn',
+        expectedId: 'client-block-users',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'báo cáo bài viết vi phạm và xem cảnh cáo vi phạm ở đâu?',
+        expectedId: 'client-report-violations-and-warnings',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'lưu bài viết để xem lại và mở lịch sử tương tác ở đâu?',
+        expectedId: 'client-saved-posts-and-activity-history',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'cách bật tìm bạn quanh đây và lọc gợi ý kết bạn theo điểm chung',
+        expectedId: 'client-friends-management',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'cách thả cảm xúc tin nhắn và dùng Tóm tắt tin nhắn AI 24 giờ',
+        expectedId: 'client-chat-reactions-and-ai-summary',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'cách đổi ảnh đại diện nhóm chat và chỉnh sửa thông tin nhóm',
+        expectedId: 'client-group-chat-management',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'đổi mật khẩu và đăng xuất các thiết bị khác trong quản lý phiên đăng nhập',
+        expectedId: 'common-account-security-password-sessions',
+      },
+      {
+        role: UserRole.CLIENT,
+        query: 'tài khoản bị khóa thì gửi khiếu nại ở đâu trên màn hình đăng nhập?',
+        expectedId: 'common-auth-login-register-forgot',
+      },
+      {
+        role: UserRole.ADMIN,
+        query: 'cách xử lý báo cáo bài viết, báo cáo tài khoản và khiếu nại tài khoản trên /admin/reports',
+        expectedId: 'admin-reports-and-account-appeals',
+      },
+      {
+        role: UserRole.ADMIN,
+        query: 'chỉnh sửa giới hạn nội dung, xem nhật ký hoạt động AI và kiểm tra tình trạng hệ thống trên /admin/settings',
+        expectedId: 'admin-system-settings',
+      },
+      {
+        role: UserRole.ADMIN,
+        query: 'cập nhật hồ sơ quản trị viên, đổi mật khẩu và xem phiên đăng nhập tại /admin/profile',
+        expectedId: 'admin-profile-and-security',
+      },
+      {
+        role: UserRole.ADMIN,
+        query: 'trang chi tiết hội nhóm 5 tab và gắn cờ vi phạm ảnh bìa trên /admin/groups/:groupId',
+        expectedId: 'admin-groups-management',
+      },
+      {
+        role: UserRole.ADMIN,
+        query: '10 phân hệ quản trị hiện đã hoạt động đầy đủ trên thanh điều hướng admin',
+        expectedId: 'admin-navigation-and-dashboard',
       },
     ];
 

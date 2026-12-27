@@ -45,13 +45,13 @@ export const AiConversationInfoPanel: React.FC<AiConversationInfoPanelProps> = (
   const scopeBullets =
     roleVariant === 'ADMIN'
       ? [
-          'Hướng dẫn thao tác toàn bộ 8 phân hệ quản trị (Bảng điều khiển gồm Hoạt động nền tảng, Tương tác bài viết & Kiểm duyệt nội dung AI; Người dùng; Bài viết & Hashtag; Hội nhóm; Hỗ trợ; Tin nhắn; Quản lý AI; Báo cáo & Phân tích) và hành vi phía Người dùng.',
-          'Giải thích trạng thái các tính năng hiện có và các mục đang ở trạng thái Chưa mở / Sắp ra mắt.',
+          'Hướng dẫn thao tác toàn bộ 10 phân hệ quản trị đã hoạt động (Bảng điều khiển gồm Hoạt động nền tảng, Tương tác bài viết & Kiểm duyệt nội dung AI; Người dùng; Bài viết & Hashtag; Hội nhóm chi tiết 5 tab; Hỗ trợ; Tin nhắn; Báo cáo & Kiểm duyệt; Quản lý AI; Báo cáo & Phân tích; Cài đặt hệ thống) cùng Hồ sơ quản trị viên (/admin/profile) và hành vi phía Người dùng.',
+          'Giải thích quyền hạn theo vai trò (Quản trị viên và Quản trị cấp cao với Giới hạn nội dung) cũng như các tính năng nền tảng chưa hỗ trợ.',
           'Phân tích ảnh chụp màn hình, tin nhắn thoại và tóm tắt bài viết Lyora được chia sẻ.',
           'Chỉ hỗ trợ phạm vi web Lyora, từ chối nội dung ngoài phạm vi hoặc vi phạm tiêu chuẩn cộng đồng.',
         ]
       : [
-          'Hướng dẫn chi tiết cách thao tác trên web Lyora: đăng bài, dùng #hashtag và @mention, tìm bài viết theo hashtag, hội nhóm cộng đồng, kết bạn, nhắn tin 1-1/nhóm chat, hồ sơ, khiếu nại và gửi yêu cầu hỗ trợ.',
+          'Hướng dẫn chi tiết cách thao tác trên web Lyora: đăng bài, lưu bài viết & lịch sử tương tác, #hashtag và @mention, tìm bạn quanh đây, hội nhóm cộng đồng, chặn người dùng, báo cáo & cảnh cáo vi phạm, nhắn tin 1-1/nhóm chat (cảm xúc & tóm tắt tin nhắn AI), đổi mật khẩu/phiên đăng nhập, khiếu nại và gửi yêu cầu hỗ trợ.',
           'Phân tích ảnh chụp màn hình lỗi/giao diện Lyora và trả lời câu hỏi qua tin nhắn thoại.',
           'Tóm tắt nội dung hoặc gợi ý bình luận văn minh cho bài viết Lyora bạn chia sẻ vào chat.',
           'Chỉ hỗ trợ phạm vi web Lyora, từ chối câu hỏi ngoài phạm vi hoặc vi phạm tiêu chuẩn cộng đồng.',

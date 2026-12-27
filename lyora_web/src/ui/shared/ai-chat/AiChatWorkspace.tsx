@@ -188,8 +188,8 @@ export const AiChatWorkspace: React.FC<AiChatWorkspaceProps> = ({
         emptyTitle="Xin chào! Mình là Lyora AI"
         emptyDescription={
           roleVariant === 'ADMIN'
-            ? 'Mình hỗ trợ hướng dẫn thao tác quản trị (kiểm duyệt bài viết, khiếu nại, quản lý người dùng, hỗ trợ & nhắn tin nội bộ) và phân tích ảnh, tin nhắn thoại hoặc bài viết Lyora bạn gửi vào đây.'
-            : 'Mình hỗ trợ hướng dẫn cách sử dụng web Lyora (đăng bài, kết bạn, nhắn tin, khiếu nại, hỗ trợ) và phân tích ảnh chụp màn hình, tin nhắn thoại hoặc bài viết Lyora bạn chia sẻ.'
+            ? 'Mình hỗ trợ hướng dẫn toàn bộ 10 phân hệ quản trị (Bảng điều khiển, Người dùng, Bài viết & Hashtag, Hội nhóm 5 tab, Hỗ trợ, Tin nhắn, Báo cáo & Kiểm duyệt, Quản lý AI, Báo cáo & Phân tích, Cài đặt hệ thống), Hồ sơ quản trị viên và phân tích ảnh, tin nhắn thoại hoặc bài viết Lyora bạn gửi vào đây.'
+            : 'Mình hỗ trợ hướng dẫn cách sử dụng web Lyora (đăng bài, lưu bài viết, tìm bạn quanh đây, hội nhóm, chặn, báo cáo & cảnh cáo vi phạm, nhắn tin kèm cảm xúc/tóm tắt AI, bảo mật tài khoản, khiếu nại, hỗ trợ) và phân tích ảnh chụp màn hình, tin nhắn thoại hoặc bài viết Lyora bạn chia sẻ.'
         }
         emptyExtra={
           quickPrompts.length > 0 ? (
