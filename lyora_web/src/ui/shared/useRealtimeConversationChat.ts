@@ -32,11 +32,15 @@ import {
   type MessageReactionSummary,
   type MessageReactionType,
   type MessageReactionUpdatedEvent,
+  type MessageRecalledEvent,
   type MessageReplyPreview,
   type MessageSharedPostPreview,
   type SendMessageRealtimePayload,
   type TypingUserEvent,
 } from '@/features/messages';
+import { messageKeys } from '@/features/messages/hooks/messages.keys';
+import type { InfiniteData } from '@tanstack/react-query';
+import type { PaginatedMessages } from '@/features/messages';
 import {
   exceedsSizeLimit,
   getContentLimits,
@@ -489,11 +493,64 @@ export function useRealtimeConversationChat(
       syncConversationMetaCaches(queryClient, payload);
     });
 
+    const unsubscribeRecalled = webSocketService.subscribe<{
+      payload?: MessageRecalledEvent;
+    }>('message.recalled', (event) => {
+      const payload = event?.payload;
+      if (!payload || !payload.messageId || !payload.conversationId || !payload.scope) {
+        return;
+      }
+      queryClient.setQueryData<InfiniteData<PaginatedMessages>>(
+        messageKeys.list(payload.scope, payload.conversationId),
+        (prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            pages: prev.pages.map((page) => ({
+              ...page,
+              items: page.items.map((msg) => {
+                let next = msg;
+                if (msg.id === payload.messageId) {
+                  next = {
+                    ...next,
+                    isRecalled: true,
+                    recalledAt: payload.recalledAt,
+                    content: 'Tin nhắn đã được thu hồi',
+                    attachments: [],
+                    sharedPostId: null,
+                    sharedPostUrl: null,
+                    sharedPost: null,
+                    reactions: createEmptyMessageReactionSummary(),
+                  };
+                }
+                if (next.replyTo?.id === payload.messageId) {
+                  next = {
+                    ...next,
+                    replyTo: {
+                      ...next.replyTo,
+                      isRecalled: true,
+                      content: 'Tin nhắn đã được thu hồi',
+                      previewText: 'Tin nhắn đã được thu hồi',
+                      attachments: [],
+                      sharedPost: null,
+                    },
+                  };
+                }
+                return next;
+              }),
+            })),
+          };
+        },
+      );
+      void invalidateConversationMedia(payload.scope, payload.conversationId);
+    });
+
     return () => {
       unsubscribeMessage();
       unsubscribeTyping();
       unsubscribeReaction();
       unsubscribeConversationUpdated();
+      unsubscribeRecalled();
       unsubscribeStatus();
     };
   }, [
@@ -538,7 +595,7 @@ export function useRealtimeConversationChat(
   const handlePickFiles = useCallback(
     (
       files: FileList | File[] | null,
-      kind: 'IMAGE' | 'VIDEO' | 'AUTO' = 'AUTO',
+      kind: 'IMAGE' | 'VIDEO' | 'FILE' | 'AUTO' = 'AUTO',
     ) => {
       if (!files || isLocked) return;
 
@@ -569,8 +626,22 @@ export function useRealtimeConversationChat(
         const isVideoFile =
           mime.startsWith('video/') ||
           /\.(mp4|webm|mov|m4v|mkv|avi)$/i.test(file.name);
+        const isDocFile =
+          /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|zip)$/i.test(file.name) ||
+          [
+            'application/pdf',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'text/plain',
+            'application/zip',
+            'application/x-zip-compressed',
+          ].includes(mime);
 
-        let resolvedType: 'IMAGE' | 'VIDEO' | null = null;
+        let resolvedType: 'IMAGE' | 'VIDEO' | 'FILE' | null = null;
         if (kind === 'IMAGE') {
           if (!isImageFile) {
             toast.error(`Tệp "${file.name}" không phải hình ảnh hợp lệ.`);
@@ -583,12 +654,21 @@ export function useRealtimeConversationChat(
             continue;
           }
           resolvedType = 'VIDEO';
+        } else if (kind === 'FILE') {
+          if (!isDocFile) {
+            toast.error(
+              `Tệp "${file.name}" không thuộc định dạng hỗ trợ (PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, ZIP).`,
+            );
+            continue;
+          }
+          resolvedType = 'FILE';
         } else {
           if (isImageFile) resolvedType = 'IMAGE';
           else if (isVideoFile) resolvedType = 'VIDEO';
+          else if (isDocFile) resolvedType = 'FILE';
           else {
             toast.error(
-              `Tệp "${file.name}" không phải hình ảnh hoặc video được hỗ trợ.`,
+              `Tệp "${file.name}" không thuộc định dạng được hỗ trợ.`,
             );
             continue;
           }
@@ -597,7 +677,7 @@ export function useRealtimeConversationChat(
         nextItems.push({
           id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
           file,
-          previewUrl: URL.createObjectURL(file),
+          previewUrl: resolvedType === 'FILE' ? '' : URL.createObjectURL(file),
           mediaType: resolvedType,
         });
       }
@@ -1507,6 +1587,67 @@ export function useRealtimeConversationChat(
     [sendMutation],
   );
 
+  const handleRecallMessage = useCallback(
+    async (message: ChatMessage) => {
+      if (!message || message.isRecalled || message.id.startsWith('temp-')) return;
+      try {
+        const result = await messageService.recallMessage(message.id);
+        queryClient.setQueryData<InfiniteData<PaginatedMessages>>(
+          messageKeys.list(result.scope, result.conversationId),
+          (prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              pages: prev.pages.map((page) => ({
+                ...page,
+                items: page.items.map((msg) => {
+                  let next = msg;
+                  if (msg.id === result.messageId) {
+                    next = {
+                      ...next,
+                      isRecalled: true,
+                      recalledAt: result.recalledAt,
+                      content: 'Tin nhắn đã được thu hồi',
+                      attachments: [],
+                      sharedPostId: null,
+                      sharedPostUrl: null,
+                      sharedPost: null,
+                      reactions: createEmptyMessageReactionSummary(),
+                    };
+                  }
+                  if (next.replyTo?.id === result.messageId) {
+                    next = {
+                      ...next,
+                      replyTo: {
+                        ...next.replyTo,
+                        isRecalled: true,
+                        content: 'Tin nhắn đã được thu hồi',
+                        previewText: 'Tin nhắn đã được thu hồi',
+                        attachments: [],
+                        sharedPost: null,
+                      },
+                    };
+                  }
+                  return next;
+                }),
+              })),
+            };
+          },
+        );
+        void invalidateConversationMedia(result.scope, result.conversationId);
+        toast.info('Đã thu hồi tin nhắn');
+      } catch (error: unknown) {
+        const msg = isApiError(error)
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Không thể thu hồi tin nhắn lúc này';
+        toast.error(msg);
+      }
+    },
+    [invalidateConversationMedia, queryClient],
+  );
+
   const handleComposerKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1588,6 +1729,7 @@ export function useRealtimeConversationChat(
     handleSendMessage,
     handleRetryFailedMessage,
     handleRemoveFailedMessage,
+    handleRecallMessage,
     handleReplyMessage,
     handleCancelReply,
     handleOpenForwardModal,

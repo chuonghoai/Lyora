@@ -235,6 +235,16 @@ const ALLOWED_MESSAGE_MIME_TYPES = new Set([
   'audio/mp4',
   'audio/aac',
   'audio/x-m4a',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain',
+  'application/zip',
+  'application/x-zip-compressed',
 ]);
 
 const BLOCKED_ATTACHMENT_HOST_PATTERNS = [
@@ -294,10 +304,11 @@ export function isAllowedMessageMimeType(mimetype: string): boolean {
 
 function resolveAttachmentMediaType(
   mimetype: string,
-): 'IMAGE' | 'VIDEO' | 'AUDIO' {
+): 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' {
   if (mimetype.startsWith('image/')) return 'IMAGE';
   if (mimetype.startsWith('audio/')) return 'AUDIO';
-  return 'VIDEO';
+  if (mimetype.startsWith('video/')) return 'VIDEO';
+  return 'FILE';
 }
 
 export function extractPostIdFromLinkInput(raw?: string | null): string | null {
@@ -313,7 +324,11 @@ export function buildLastMessagePreviewText(
   type: MessageType,
   content: string,
   attachments: MessageAttachment[],
+  isRecalled = false,
 ): string {
+  if (isRecalled) {
+    return 'Tin nhắn đã được thu hồi';
+  }
   const trimmed = content.trim();
   if (type === MessageType.TEXT) {
     return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
@@ -334,6 +349,14 @@ export function buildLastMessagePreviewText(
   }
   if (type === MessageType.AUDIO) {
     return 'Đã gửi một tin nhắn thoại';
+  }
+  if (type === MessageType.FILE) {
+    if (attachments.length === 1 && attachments[0]?.fileName) {
+      return `Tệp đính kèm: ${attachments[0].fileName}`;
+    }
+    return attachments.length > 1
+      ? `Đã gửi ${attachments.length} tệp đính kèm`
+      : 'Đã gửi một tệp đính kèm';
   }
   if (type === MessageType.POST) {
     return 'Đã chia sẻ một bài viết';
@@ -802,6 +825,7 @@ export class MessagesService implements RealtimeMessagesService {
       MessageType.IMAGE,
       MessageType.VIDEO,
       MessageType.AUDIO,
+      MessageType.FILE,
       MessageType.POST,
     ];
     const targetTypes =
@@ -809,11 +833,12 @@ export class MessagesService implements RealtimeMessagesService {
         ? allMediaTypes
         : [filterType as unknown as MessageType];
 
-    // 1. Đếm tổng số item theo từng loại trực tiếp trong SQL (trả tối đa 4 dòng)
-    const counts = { all: 0, image: 0, video: 0, audio: 0, post: 0 };
+    // 1. Đếm tổng số item theo từng loại trực tiếp trong SQL (trả tối đa 5 dòng)
+    const counts = { all: 0, image: 0, video: 0, audio: 0, file: 0, post: 0 };
     const countQb = this.messageRepository
       .createQueryBuilder('m')
       .where('m.deletedAt IS NULL')
+      .andWhere('m.isRecalled = false')
       .andWhere('m.conversationScope = :scope', { scope })
       .andWhere('m.type IN (:...allMediaTypes)', { allMediaTypes });
 
@@ -849,6 +874,7 @@ export class MessagesService implements RealtimeMessagesService {
         if (entry.type === String(MessageType.IMAGE)) counts.image += num;
         else if (entry.type === String(MessageType.VIDEO)) counts.video += num;
         else if (entry.type === String(MessageType.AUDIO)) counts.audio += num;
+        else if (entry.type === String(MessageType.FILE)) counts.file += num;
         else if (entry.type === String(MessageType.POST)) counts.post += num;
       }
       countsResolvedBySql = true;
@@ -859,6 +885,7 @@ export class MessagesService implements RealtimeMessagesService {
       .createQueryBuilder('m')
       .leftJoinAndSelect('m.sender', 'sender')
       .where('m.deletedAt IS NULL')
+      .andWhere('m.isRecalled = false')
       .andWhere('m.conversationScope = :scope', { scope })
       .andWhere('m.type IN (:...mediaTypes)', {
         mediaTypes: countsResolvedBySql ? targetTypes : allMediaTypes,
@@ -928,6 +955,7 @@ export class MessagesService implements RealtimeMessagesService {
           if (att.type === 'IMAGE') counts.image += 1;
           else if (att.type === 'VIDEO') counts.video += 1;
           else if (att.type === 'AUDIO') counts.audio += 1;
+          else if (att.type === 'FILE') counts.file += 1;
         }
 
         flattened.push({
@@ -983,7 +1011,9 @@ export class MessagesService implements RealtimeMessagesService {
             ? counts.video
             : filterType === 'AUDIO'
               ? counts.audio
-              : counts.post
+              : filterType === 'FILE'
+                ? counts.file
+                : counts.post
       : filtered.length;
 
     return {
@@ -1159,7 +1189,8 @@ export class MessagesService implements RealtimeMessagesService {
     } else if (
       dto.type === MessageType.IMAGE ||
       dto.type === MessageType.VIDEO ||
-      dto.type === MessageType.AUDIO
+      dto.type === MessageType.AUDIO ||
+      dto.type === MessageType.FILE
     ) {
       if (attachments.length === 0) {
         throw new BadRequestException(
@@ -1859,11 +1890,12 @@ export class MessagesService implements RealtimeMessagesService {
       map.set(convId, {
         id: row.id,
         type: row.type,
-        content: row.content,
+        content: row.isRecalled ? 'Tin nhắn đã được thu hồi' : row.content,
         previewText: buildLastMessagePreviewText(
           row.type,
           row.content,
-          attachments,
+          row.isRecalled ? [] : attachments,
+          Boolean(row.isRecalled),
         ),
         senderId: row.senderId,
         senderName: row.sender?.fullName ?? 'Người dùng Lyora',
@@ -1979,16 +2011,22 @@ export class MessagesService implements RealtimeMessagesService {
             senderId: target.senderId,
             senderName: target.sender?.fullName ?? 'Người dùng Lyora',
             type: target.type,
-            content: target.content ?? '',
+            content: target.isRecalled
+              ? 'Tin nhắn đã được thu hồi'
+              : (target.content ?? ''),
             previewText: buildLastMessagePreviewText(
               target.type,
               target.content ?? '',
-              targetAttachments,
+              target.isRecalled ? [] : targetAttachments,
+              Boolean(target.isRecalled),
             ),
-            ...(targetAttachments.length > 0
+            ...(target.isRecalled ? { isRecalled: true } : {}),
+            ...(!target.isRecalled && targetAttachments.length > 0
               ? { attachments: targetAttachments.slice(0, 4) }
               : {}),
-            ...(replySharedPost ? { sharedPost: replySharedPost } : {}),
+            ...(!target.isRecalled && replySharedPost
+              ? { sharedPost: replySharedPost }
+              : {}),
           };
         } else {
           replyTo = {
@@ -2010,16 +2048,25 @@ export class MessagesService implements RealtimeMessagesService {
         senderId: msg.senderId,
         sender,
         type: msg.type,
-        content: msg.content ?? '',
-        attachments: Array.isArray(msg.attachments) ? msg.attachments : [],
-        sharedPostId: msg.sharedPostId ?? null,
-        sharedPostUrl: msg.sharedPostUrl ?? null,
-        sharedPost,
+        content: msg.isRecalled
+          ? 'Tin nhắn đã được thu hồi'
+          : (msg.content ?? ''),
+        attachments: msg.isRecalled
+          ? []
+          : Array.isArray(msg.attachments)
+            ? msg.attachments
+            : [],
+        sharedPostId: msg.isRecalled ? null : (msg.sharedPostId ?? null),
+        sharedPostUrl: msg.isRecalled ? null : (msg.sharedPostUrl ?? null),
+        sharedPost: msg.isRecalled ? null : sharedPost,
         replyToMessageId: msg.replyToMessageId ?? null,
         replyTo,
-        reactions:
-          reactionsMap.get(msg.id) ?? createEmptyMessageReactionSummary(),
+        reactions: msg.isRecalled
+          ? createEmptyMessageReactionSummary()
+          : (reactionsMap.get(msg.id) ?? createEmptyMessageReactionSummary()),
         clientMessageId: msg.clientMessageId ?? null,
+        isRecalled: Boolean(msg.isRecalled),
+        recalledAt: msg.recalledAt ? msg.recalledAt.toISOString() : null,
         createdAt: msg.createdAt.toISOString(),
         updatedAt: msg.updatedAt.toISOString(),
       };
@@ -2116,6 +2163,178 @@ export class MessagesService implements RealtimeMessagesService {
       return friendIds.has(post.authorId);
     }
     return false;
+  }
+
+  async recallMessage(
+    user: RealtimeMessagesActor,
+    messageId: string,
+  ): Promise<{
+    scope: MessageConversationScope;
+    conversationId: string;
+    messageId: string;
+    recalledBy: string;
+    recalledAt: string;
+  }> {
+    const message = await this.messageRepository.findOne({
+      where: { id: messageId, deletedAt: IsNull() },
+      relations: ['sender'],
+    });
+    if (!message) {
+      throw new NotFoundException('Không tìm thấy tin nhắn cần thu hồi');
+    }
+    const conversationId =
+      message.conversationScope === MessageConversationScope.SOCIAL
+        ? (message.socialConversationId ?? '')
+        : (message.supportConversationId ?? '');
+    if (!conversationId) {
+      throw new NotFoundException('Không tìm thấy hội thoại chứa tin nhắn');
+    }
+
+    const memberIds = await this.assertConversationAccess(
+      user,
+      message.conversationScope,
+      conversationId,
+      false,
+    );
+
+    if (message.type === MessageType.SYSTEM) {
+      throw new BadRequestException('Không thể thu hồi tin nhắn hệ thống');
+    }
+    if (message.senderId !== user.id) {
+      throw new ForbiddenException(
+        'Bạn chỉ có thể thu hồi tin nhắn của chính mình',
+      );
+    }
+
+    const recalledAt = message.recalledAt ?? new Date();
+    if (!message.isRecalled) {
+      await this.dataSource.transaction(async (manager) => {
+        await manager.getRepository(Message).update(
+          { id: message.id },
+          {
+            isRecalled: true,
+            recalledAt,
+            content: 'Tin nhắn đã được thu hồi',
+            attachments: [],
+            sharedPostId: null,
+            sharedPostUrl: null,
+          },
+        );
+        await manager
+          .getRepository(MessageReaction)
+          .delete({ messageId: message.id });
+      });
+    }
+
+    const payload = {
+      scope: message.conversationScope,
+      conversationId,
+      messageId: message.id,
+      recalledBy: user.id,
+      recalledAt: recalledAt.toISOString(),
+    };
+
+    this.realtimeGateway.emitToUsers(memberIds, 'message.recalled', payload);
+
+    const latestMessage = await this.messageRepository.findOne({
+      where:
+        message.conversationScope === MessageConversationScope.SOCIAL
+          ? {
+              conversationScope: MessageConversationScope.SOCIAL,
+              socialConversationId: conversationId,
+              deletedAt: IsNull(),
+            }
+          : {
+              conversationScope: MessageConversationScope.SUPPORT,
+              supportConversationId: conversationId,
+              deletedAt: IsNull(),
+            },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      relations: ['sender'],
+    });
+    if (latestMessage && latestMessage.id === message.id) {
+      this.realtimeGateway.emitToUsers(memberIds, 'conversation.updated', {
+        scope: message.conversationScope,
+        conversationId,
+        lastMessage: {
+          id: message.id,
+          type: message.type,
+          content: 'Tin nhắn đã được thu hồi',
+          previewText: 'Tin nhắn đã được thu hồi',
+          senderId: message.senderId,
+          senderName: message.sender?.fullName ?? 'Người dùng Lyora',
+          createdAt: message.createdAt.toISOString(),
+        },
+      });
+    }
+
+    return payload;
+  }
+
+  async recallMessageRealtime(
+    user: RealtimeMessagesActor,
+    rawPayload: unknown,
+  ) {
+    if (!rawPayload || typeof rawPayload !== 'object') {
+      throw new BadRequestException('Dữ liệu thu hồi tin nhắn không hợp lệ');
+    }
+    const messageId = (rawPayload as { messageId?: unknown }).messageId;
+    if (typeof messageId !== 'string' || !UUID_PATTERN.test(messageId)) {
+      throw new BadRequestException('Mã tin nhắn không hợp lệ');
+    }
+    return this.recallMessage(user, messageId);
+  }
+
+  async searchMessages(
+    user: RealtimeMessagesActor,
+    scope: MessageConversationScope,
+    conversationId: string,
+    rawQuery: string,
+    page = 1,
+    limit = 20,
+  ) {
+    await this.assertConversationAccess(user, scope, conversationId, false);
+    const trimmed = (rawQuery ?? '').trim();
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(50, Math.max(1, Number(limit) || 20));
+    if (!trimmed) {
+      return {
+        items: [],
+        meta: new PaginationMetaDto(safePage, safeLimit, 0),
+      };
+    }
+
+    const qb = this.messageRepository
+      .createQueryBuilder('m')
+      .leftJoinAndSelect('m.sender', 'sender')
+      .where('m.deletedAt IS NULL')
+      .andWhere('m.isRecalled = false')
+      .andWhere('m.conversationScope = :scope', { scope })
+      .andWhere('m.type != :systemType', { systemType: MessageType.SYSTEM })
+      .andWhere('m.content ILIKE :pattern', { pattern: `%${trimmed}%` });
+
+    if (scope === MessageConversationScope.SOCIAL) {
+      qb.andWhere('m.socialConversationId = :conversationId', {
+        conversationId,
+      });
+    } else {
+      qb.andWhere('m.supportConversationId = :conversationId', {
+        conversationId,
+      });
+    }
+
+    const [rows, total] = await qb
+      .orderBy('m.createdAt', 'DESC')
+      .addOrderBy('m.id', 'DESC')
+      .skip((safePage - 1) * safeLimit)
+      .take(safeLimit)
+      .getManyAndCount();
+
+    const items = await this.hydrateMessageResponses(rows, user);
+    return {
+      items,
+      meta: new PaginationMetaDto(safePage, safeLimit, total),
+    };
   }
 
   private async getAcceptedFriendIdSet(userId: string): Promise<Set<string>> {

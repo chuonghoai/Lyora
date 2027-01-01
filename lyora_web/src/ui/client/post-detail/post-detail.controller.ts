@@ -11,6 +11,7 @@ import {
   useCreateCommentMutation,
   useCreatePostAppealMutation,
   useDebouncedPostReaction,
+  useDeleteCommentMutation,
   useDeletePostMutation,
   useInfinitePostCommentsQuery,
   usePostDetailQuery,
@@ -76,6 +77,7 @@ export function useClientPostDetailController() {
   );
   const friendsQuery = useAcceptedFriendsQuery({ enabled: isAuthenticated });
 
+  const deleteCommentMutation = useDeleteCommentMutation();
   const deletePostMutation = useDeletePostMutation();
   const reactCommentMutation = useReactCommentMutation();
   const debouncedReaction = useDebouncedPostReaction();
@@ -657,6 +659,23 @@ export function useClientPostDetailController() {
     }
   };
 
+  const handleDeleteComment = async (commentId: string) => {
+    if (!post) return;
+    if (!currentUser) {
+      toast.info('Vui lòng đăng nhập để xóa bình luận.');
+      navigate(ROUTES.AUTH.LOGIN, { state: { from: location } });
+      return;
+    }
+    try {
+      await deleteCommentMutation.mutateAsync({ postId: post.id, commentId });
+      toast.success('Đã xóa bình luận.');
+    } catch (err) {
+      toast.error(
+        isApiError(err) ? err.message : 'Không thể xóa bình luận lúc này.',
+      );
+    }
+  };
+
   const handleConfirmDeletePost = async () => {
     if (!post || !isOwnPost || deletePostMutation.isPending) return;
     try {
@@ -732,6 +751,7 @@ export function useClientPostDetailController() {
     lightbox,
     editingPost,
     isDeleteConfirmOpen,
+    isDeletingComment: deleteCommentMutation.isPending,
     isDeletingPost: deletePostMutation.isPending,
     shareTargetPost,
     isSharingPost: sharePostMutation.isPending,
@@ -785,6 +805,7 @@ export function useClientPostDetailController() {
     handleCloseEditPost,
     handleOpenDeleteConfirm,
     handleCloseDeleteConfirm,
+    handleDeleteComment,
     handleConfirmDeletePost,
     handleOpenLightbox,
     handleCloseLightbox,

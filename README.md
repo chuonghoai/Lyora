@@ -1,6 +1,6 @@
 # Lyora — Social Networking & Real-Time Communication Platform
 
-Lyora là nền tảng mạng xã hội và truyền thông tương tác hiện đại, hỗ trợ người dùng kết nối bạn bè, chia sẻ bài viết, nhắn tin và gọi điện thoại/video trực tuyến trong thời gian thực. Dự án được kiến trúc dưới dạng **npm Monorepo** bao gồm dịch vụ Backend API & WebSocket (NestJS) và ứng dụng Web Frontend hợp nhất (ReactJS).
+Lyora là nền tảng mạng xã hội và truyền thông tương tác hiện đại, hỗ trợ người dùng kết nối bạn bè, theo dõi người dùng, tham gia hội nhóm, chia sẻ bài viết và nhắn tin trực tuyến trong thời gian thực. Dự án được kiến trúc dưới dạng **npm Monorepo** bao gồm dịch vụ Backend API & WebSocket (NestJS) và ứng dụng Web Frontend hợp nhất (ReactJS).
 
 ---
 
@@ -13,14 +13,13 @@ Hệ sinh thái Lyora tích hợp 2 không gian làm việc (workspaces) chính:
   - **Cổng Người Dùng (Client Portal - `/`):**
     - Đăng bài viết đa phương tiện (văn bản, hình ảnh, trạng thái cá nhân).
     - Tương tác với bài viết: Bày tỏ cảm xúc, bình luận và chia sẻ bài viết của bạn bè trên bảng tin (Newsfeed).
-    - Nhắn tin trò chuyện trực tiếp (1-1, trò chuyện nhóm) tức thời qua WebSocket.
-    - Thực hiện cuộc gọi thoại và video trực tuyến với bạn bè.
-    - Quản lý trang hồ sơ cá nhân và kết nối bạn bè.
+    - Nhắn tin trò chuyện trực tiếp (1-1, trò chuyện nhóm) tức thời qua WebSocket (thu hồi tin nhắn, gửi tệp đính kèm, tìm kiếm tin nhắn, AI tóm tắt có đồng thuận, kiểm duyệt/cấm thành viên).
+    - Quản lý trang hồ sơ cá nhân, kết nối bạn bè và theo dõi người dùng.
   - **Trung Tâm Quản Trị (Admin Portal - `/admin`):**
     - Đăng bài viết và phát hành thông báo chính thức từ ban quản trị hệ thống.
     - Giám sát toàn diện luồng nội dung và bài viết của cộng đồng người dùng.
     - Kiểm duyệt bài viết, tiếp nhận báo cáo vi phạm, thực hiện khóa hoặc ẩn bài viết vi phạm tiêu chuẩn cộng đồng.
-    - Quản lý tài khoản người dùng, phân quyền vai trò (`ADMIN`, `STAFF`, `CLIENT`) và quản lý bật/tắt các tính năng của trang web.
+    - Quản lý tài khoản người dùng, phân quyền vai trò (`SUPER_ADMIN`, `ADMIN`, `CLIENT`) và quản lý bật/tắt các tính năng của trang web.
   - **Phân Hệ Xác Thực (Auth Module - `/login`):**
     - Đăng nhập, đăng ký tài khoản, cơ chế xác thực JWT kép (Access/Refresh Token) và phân luồng bảo vệ route (`GuestRoute`, `RoleRoute`).
 
@@ -31,7 +30,7 @@ Key Highlights:
 - **Strict Layered Architecture:** Tách biệt triệt để các tầng Core, Data Layer (Repository/Service/Query), UI Layer (View-Controller) và Routing.
 - **Unified Visual Identity:** Áp dụng hệ thống thiết kế Cyber Precision & Ambient Clarity (`DESIGN.md`) với giao diện trực quan thống nhất (Single Theme - Light Mode).
 - **Unified Language:** 100% tiếng Việt chuẩn mực, rõ ràng cho mọi thành phần giao diện người dùng và thông báo hệ thống.
-- **Real-time Communication:** Tích hợp WebSocket cho trải nghiệm nhắn tin, nhận thông báo và gọi điện tức thời.
+- **Real-time Communication:** Tích hợp WebSocket cho trải nghiệm nhắn tin, tương tác và nhận thông báo tức thời.
 - **Zero-Tolerance Quality:** Kiểm soát nghiêm ngặt toàn bộ kiểu dữ liệu (Strict TypeScript) và kiểm định mã nguồn (ESLint Flat Config) trên toàn monorepo.
 
 ---
@@ -73,7 +72,7 @@ Lyora/
 │   │   ├── ui/                     # UI View Layer (Strictly 3 root modules: admin, auth, client)
 │   │   │   ├── admin/              # Admin Portal (Quản lý bài viết, kiểm duyệt nội dung, quản lý người dùng & cài đặt)
 │   │   │   ├── auth/               # Authentication Views (LoginView, login.controller, LoginForm)
-│   │   │   └── client/             # Client Portal (Bảng tin bài viết, tương tác, tin nhắn & cuộc gọi bạn bè)
+│   │   │   └── client/             # Client Portal (Bảng tin bài viết, tương tác, hội nhóm, bạn bè & tin nhắn)
 │   │   ├── routes/                 # Centralized routing (AppRoutes.tsx, paths.ts, RoleRoute, GuestRoute)
 │   │   └── tests/                  # Vitest unit & integration test suites
 │   ├── vite.config.ts              # Vite configuration with path aliases (@, @core, @features, @ui)

@@ -244,7 +244,8 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
       },
       {
         role: UserRole.CLIENT,
-        query: 'cách bật tìm bạn quanh đây và lọc gợi ý kết bạn theo điểm chung',
+        query:
+          'cách bật tìm bạn quanh đây và lọc gợi ý kết bạn theo điểm chung',
         expectedId: 'client-friends-management',
       },
       {
@@ -259,37 +260,44 @@ describe('AiKnowledgeRetriever & Playbook Integrity', () => {
       },
       {
         role: UserRole.CLIENT,
-        query: 'đổi mật khẩu và đăng xuất các thiết bị khác trong quản lý phiên đăng nhập',
+        query:
+          'đổi mật khẩu và đăng xuất các thiết bị khác trong quản lý phiên đăng nhập',
         expectedId: 'common-account-security-password-sessions',
       },
       {
         role: UserRole.CLIENT,
-        query: 'tài khoản bị khóa thì gửi khiếu nại ở đâu trên màn hình đăng nhập?',
+        query:
+          'tài khoản bị khóa thì gửi khiếu nại ở đâu trên màn hình đăng nhập?',
         expectedId: 'common-auth-login-register-forgot',
       },
       {
         role: UserRole.ADMIN,
-        query: 'cách xử lý báo cáo bài viết, báo cáo tài khoản và khiếu nại tài khoản trên /admin/reports',
+        query:
+          'cách xử lý báo cáo bài viết, báo cáo tài khoản và khiếu nại tài khoản trên /admin/reports',
         expectedId: 'admin-reports-and-account-appeals',
       },
       {
         role: UserRole.ADMIN,
-        query: 'chỉnh sửa giới hạn nội dung, xem nhật ký hoạt động AI và kiểm tra tình trạng hệ thống trên /admin/settings',
+        query:
+          'chỉnh sửa giới hạn nội dung, xem nhật ký hoạt động AI và kiểm tra tình trạng hệ thống trên /admin/settings',
         expectedId: 'admin-system-settings',
       },
       {
         role: UserRole.ADMIN,
-        query: 'cập nhật hồ sơ quản trị viên, đổi mật khẩu và xem phiên đăng nhập tại /admin/profile',
+        query:
+          'cập nhật hồ sơ quản trị viên, đổi mật khẩu và xem phiên đăng nhập tại /admin/profile',
         expectedId: 'admin-profile-and-security',
       },
       {
         role: UserRole.ADMIN,
-        query: 'trang chi tiết hội nhóm 5 tab và gắn cờ vi phạm ảnh bìa trên /admin/groups/:groupId',
+        query:
+          'trang chi tiết hội nhóm 5 tab và gắn cờ vi phạm ảnh bìa trên /admin/groups/:groupId',
         expectedId: 'admin-groups-management',
       },
       {
         role: UserRole.ADMIN,
-        query: '10 phân hệ quản trị hiện đã hoạt động đầy đủ trên thanh điều hướng admin',
+        query:
+          '10 phân hệ quản trị hiện đã hoạt động đầy đủ trên thanh điều hướng admin',
         expectedId: 'admin-navigation-and-dashboard',
       },
     ];

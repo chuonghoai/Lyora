@@ -1,11 +1,16 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Query,
+  UploadedFiles,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
@@ -14,6 +19,7 @@ import { UserRole } from '../../common/enums/role.enum';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { VietnameseParseUUIDPipe } from '../../common/pipes/vietnamese-parse-uuid.pipe';
+import { LimitedUploadInterceptor } from '../system-settings/interceptors/limited-upload.interceptor';
 import { CreateSupportRequestDto } from './dto/create-support-request.dto';
 import { SupportConversationsQueryDto } from './dto/support-conversations-query.dto';
 import { SupportRequestsQueryDto } from './dto/support-requests-query.dto';
@@ -24,6 +30,36 @@ import { SupportService } from './support.service';
 @Roles(UserRole.CLIENT)
 export class ClientSupportController {
   constructor(private readonly supportService: SupportService) {}
+
+  @Post('upload')
+  @HttpCode(HttpStatus.CREATED)
+  @ResponseMessage('Tải ảnh/video hỗ trợ lên thành công')
+  @UseInterceptors(
+    LimitedUploadInterceptor({
+      field: 'files',
+      sizeLimitKey: 'messageMaxFileSizeMb',
+      countLimitKey: 'messageMaxFiles',
+      fileFilter: (_req, file, callback) => {
+        const mime = (file.mimetype ?? '').toLowerCase();
+        const allowed =
+          mime.startsWith('image/') ||
+          ['video/mp4', 'video/webm', 'video/quicktime'].includes(mime);
+        if (!allowed) {
+          callback(
+            new BadRequestException(
+              'Chỉ hỗ trợ tệp hình ảnh (JPG, PNG, WEBP, GIF) hoặc video (MP4, WEBM, MOV)',
+            ),
+            false,
+          );
+          return;
+        }
+        callback(null, true);
+      },
+    }),
+  )
+  async uploadSupportMedia(@UploadedFiles() files: Express.Multer.File[]) {
+    return this.supportService.uploadSupportMedia(files);
+  }
 
   @Post('requests')
   @ResponseMessage('Gửi yêu cầu hỗ trợ thành công')

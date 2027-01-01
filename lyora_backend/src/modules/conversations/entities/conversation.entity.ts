@@ -42,6 +42,34 @@ export class Conversation extends AbstractBaseEntity {
   @JoinColumn({ name: 'creator_id' })
   creator?: User | null;
 
+  @Column({ type: 'boolean', default: false, name: 'ai_summary_enabled' })
+  aiSummaryEnabled: boolean;
+
+  @Column({
+    type: 'varchar',
+    length: 16,
+    nullable: true,
+    name: 'ai_summary_pending_action',
+  })
+  aiSummaryPendingAction?: 'ENABLE' | 'DISABLE' | null;
+
+  @Column({
+    type: 'uuid',
+    nullable: true,
+    name: 'ai_summary_requested_by_id',
+  })
+  aiSummaryRequestedById?: string | null;
+
+  @Column({
+    type: 'timestamptz',
+    nullable: true,
+    name: 'ai_summary_requested_at',
+  })
+  aiSummaryRequestedAt?: Date | null;
+
+  @Column({ type: 'boolean', default: false, name: 'require_join_approval' })
+  requireJoinApproval: boolean;
+
   @OneToMany(() => ConversationMember, (member) => member.conversation, {
     cascade: true,
   })

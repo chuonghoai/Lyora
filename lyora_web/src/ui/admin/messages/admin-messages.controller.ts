@@ -1592,6 +1592,7 @@ export function useAdminMessagesController() {
     handleSendMessage: chat.handleSendMessage,
     handleRetryFailedMessage: chat.handleRetryFailedMessage,
     handleRemoveFailedMessage: chat.handleRemoveFailedMessage,
+    handleRecallMessage: chat.handleRecallMessage,
     handleReplyMessage: chat.handleReplyMessage,
     handleCancelReply: chat.handleCancelReply,
     handleOpenForwardModal,

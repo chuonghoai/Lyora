@@ -204,6 +204,7 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       submitModerationReview: vi.fn(),
       getAdminModerationReviews: vi.fn(),
       approveAdminModerationReview: vi.fn(),
+      deleteComment: vi.fn(),
       rejectAdminModerationReview: vi.fn(),
     };
 
@@ -260,6 +261,7 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       submitModerationReview: vi.fn().mockRejectedValue(notFoundError),
       getAdminModerationReviews: vi.fn().mockRejectedValue(notFoundError),
       approveAdminModerationReview: vi.fn().mockRejectedValue(notFoundError),
+      deleteComment: vi.fn(),
       rejectAdminModerationReview: vi.fn().mockRejectedValue(notFoundError),
     };
 
@@ -342,6 +344,7 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       submitModerationReview: vi.fn(),
       getAdminModerationReviews: vi.fn(),
       approveAdminModerationReview: vi.fn(),
+      deleteComment: vi.fn(),
       rejectAdminModerationReview: vi.fn(),
     };
 

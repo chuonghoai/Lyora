@@ -44,6 +44,9 @@ export interface ChatMessageListProps {
   onOpenMessageReactions?: (message: ChatMessage) => void;
   onRetryMessage?: (message: ChatMessage) => void;
   onRemoveFailedMessage?: (message: ChatMessage) => void;
+  onRecallMessage?: (message: ChatMessage) => void;
+  externalJumpMessageId?: string | null;
+  onExternalJumpHandled?: () => void;
   messageSummaries?: ConversationMessageSummary[];
   onOpenMessageSummary?: (summary: ConversationMessageSummary) => void;
 }
@@ -103,6 +106,9 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   onOpenMessageReactions,
   onRetryMessage,
   onRemoveFailedMessage,
+  onRecallMessage,
+  externalJumpMessageId,
+  onExternalJumpHandled,
   messageSummaries = [],
   onOpenMessageSummary,
 }) => {
@@ -151,6 +157,49 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       setHighlightedMessageId(null);
     }, 1800);
   }, []);
+
+  const externalJumpAttemptsRef = useRef<{ id: string | null; count: number }>({
+    id: null,
+    count: 0,
+  });
+
+  useEffect(() => {
+    if (!externalJumpMessageId) {
+      externalJumpAttemptsRef.current = { id: null, count: 0 };
+      return;
+    }
+    if (externalJumpAttemptsRef.current.id !== externalJumpMessageId) {
+      externalJumpAttemptsRef.current = { id: externalJumpMessageId, count: 0 };
+    }
+    const container = scrollContainerRef.current;
+    const target = container?.querySelector<HTMLElement>(
+      `[data-message-id="${externalJumpMessageId}"]`,
+    );
+    if (target) {
+      handleJumpToMessage(externalJumpMessageId);
+      onExternalJumpHandled?.();
+      return;
+    }
+    if (
+      hasMoreOlder &&
+      !isLoadingOlder &&
+      onLoadOlder &&
+      externalJumpAttemptsRef.current.count < 5
+    ) {
+      externalJumpAttemptsRef.current.count += 1;
+      onLoadOlder();
+    } else if (!hasMoreOlder || externalJumpAttemptsRef.current.count >= 5) {
+      onExternalJumpHandled?.();
+    }
+  }, [
+    externalJumpMessageId,
+    messages.length,
+    hasMoreOlder,
+    isLoadingOlder,
+    onLoadOlder,
+    handleJumpToMessage,
+    onExternalJumpHandled,
+  ]);
 
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
@@ -370,6 +419,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 onOpenMessageReactions={onOpenMessageReactions}
                 onRetryMessage={onRetryMessage}
                 onRemoveFailedMessage={onRemoveFailedMessage}
+                onRecallMessage={onRecallMessage}
                 onJumpToMessage={handleJumpToMessage}
               />
 

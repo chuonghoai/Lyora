@@ -349,10 +349,10 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
   const handlePickFiles = useCallback(
     (
       files: FileList | File[] | null,
-      kind: 'IMAGE' | 'VIDEO' | 'AUTO' = 'IMAGE',
+      kind: 'IMAGE' | 'VIDEO' | 'FILE' | 'AUTO' = 'IMAGE',
     ) => {
       if (!files || isStreaming) return;
-      if (kind === 'VIDEO') {
+      if (kind === 'VIDEO' || kind === 'FILE') {
         toast.info(
           'Kênh Lyora AI hỗ trợ văn bản, hình ảnh, tin nhắn thoại và bài viết Lyora.',
         );

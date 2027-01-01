@@ -18,7 +18,7 @@ import {
   type FriendContactItem,
 } from '../home/post-feed.controller';
 
-export type GroupsHubTab = 'feed' | 'my-groups' | 'discover';
+export type GroupsHubTab = 'feed' | 'my-groups' | 'managed-groups' | 'discover';
 
 function getErrorMessage(error: unknown): string {
   return isApiError(error)
@@ -38,7 +38,9 @@ export function useGroupsController() {
   const tabParam = searchParams.get('tab');
   const activeTab: GroupsHubTab = !isAuthenticated
     ? 'discover'
-    : tabParam === 'my-groups' || tabParam === 'discover'
+    : tabParam === 'my-groups' ||
+        tabParam === 'managed-groups' ||
+        tabParam === 'discover'
       ? tabParam
       : 'feed';
 
@@ -55,6 +57,7 @@ export function useGroupsController() {
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebounce(searchInput, 300);
   const [discoverPage, setDiscoverPage] = useState(1);
+  const [managedPage, setManagedPage] = useState(1);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [questionTargetGroup, setQuestionTargetGroup] = useState<GroupSummary | null>(
     null,
@@ -92,12 +95,22 @@ export function useGroupsController() {
     },
     { enabled: isAuthenticated },
   );
+  const recentManagedGroupsQuery = useGroupsQuery(
+    {
+      scope: 'managed',
+      limit: 5,
+      sortBy: 'recent',
+    },
+    { enabled: isAuthenticated },
+  );
   const managedGroupsQuery = useGroupsQuery(
     {
       scope: 'managed',
-      limit: 20,
+      page: managedPage,
+      limit: 12,
+      search: debouncedSearch,
     },
-    { enabled: isAuthenticated },
+    { enabled: isAuthenticated && activeTab === 'managed-groups' },
   );
   const invitedGroupsQuery = useGroupsQuery(
     {
@@ -137,6 +150,7 @@ export function useGroupsController() {
   const handleSearchChange = (value: string) => {
     setSearchInput(value);
     setDiscoverPage(1);
+    setManagedPage(1);
     if (activeTab === 'feed' && value.trim().length > 0) {
       handleSelectTab('discover');
     }
@@ -244,6 +258,7 @@ export function useGroupsController() {
     activeTab,
     searchInput,
     discoverPage,
+    managedPage,
     isCreateModalOpen,
     questionTargetGroup,
     busyGroupId,
@@ -252,7 +267,15 @@ export function useGroupsController() {
     joinedGroups: joinedGroupsQuery.data?.items ?? [],
     isLoadingJoined: joinedGroupsQuery.isLoading,
     isJoinedError: joinedGroupsQuery.isError,
+    recentManagedGroups: recentManagedGroupsQuery.data?.items ?? [],
     managedGroups: managedGroupsQuery.data?.items ?? [],
+    managedMeta: managedGroupsQuery.data?.meta,
+    managedGroupsTotal:
+      managedGroupsQuery.data?.meta.totalItems ??
+      managedGroupsQuery.data?.items.length ??
+      0,
+    isLoadingManaged: managedGroupsQuery.isLoading,
+    isManagedError: managedGroupsQuery.isError,
     invitedGroups: invitedGroupsQuery.data?.items ?? [],
     discoverGroups: discoverGroupsQuery.data?.items ?? [],
     discoverMeta: discoverGroupsQuery.data?.meta,
@@ -265,6 +288,7 @@ export function useGroupsController() {
     handleSelectTab,
     handleSearchChange,
     handleChangeDiscoverPage: setDiscoverPage,
+    handleChangeManagedPage: setManagedPage,
     handleOpenCreateModal,
     handleCloseCreateModal,
     handleCreateGroup,
@@ -274,6 +298,7 @@ export function useGroupsController() {
     handleCancelJoinRequest,
     handleRespondInvitation,
     handleRetryJoined: () => void joinedGroupsQuery.refetch(),
+    handleRetryManaged: () => void managedGroupsQuery.refetch(),
     handleRetryDiscover: () => void discoverGroupsQuery.refetch(),
   };
 }

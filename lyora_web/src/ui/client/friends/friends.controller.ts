@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore } from '@/core';
+import { useBlockedUsersQuery } from '@/features/blocks';
 import {
   DEFAULT_NEARBY_RADIUS_KM,
   parseSuggestionModeParam,
@@ -15,6 +16,7 @@ import {
   useRemoveFriendRequestMutation,
   useRestoreFriendSuggestionMutation,
   useSendFriendRequestMutation,
+  useSentFriendRequestsQuery,
   useUnfriendMutation,
   useUpdateNearbyLocationMutation,
   type FriendSuggestionItem,
@@ -24,6 +26,25 @@ import {
 } from '@/features/friends';
 import { getClientProfilePath, ROUTES } from '@/routes/paths';
 import { useBlockUserFlowController } from '@/ui/shared/useBlockUserFlowController';
+
+export type FriendsSectionKey =
+  | 'suggestions'
+  | 'friends'
+  | 'sent'
+  | 'received'
+  | 'blocked';
+
+function parseFriendsSectionParam(value: string | null): FriendsSectionKey {
+  if (
+    value === 'friends' ||
+    value === 'sent' ||
+    value === 'received' ||
+    value === 'blocked'
+  ) {
+    return value;
+  }
+  return 'suggestions';
+}
 
 const SUGGESTIONS_PAGE_SIZE = 12;
 
@@ -47,6 +68,10 @@ export function useFriendsController() {
   }, []);
 
   const [searchText, setSearchText] = useState('');
+  const activeSection = useMemo<FriendsSectionKey>(
+    () => parseFriendsSectionParam(searchParams.get('section')),
+    [searchParams],
+  );
   const suggestionMode = useMemo<FriendSuggestionMode>(
     () => parseSuggestionModeParam(searchParams.get('tab')),
     [searchParams],
@@ -74,6 +99,8 @@ export function useFriendsController() {
     limit: SUGGESTIONS_PAGE_SIZE,
   });
   const receivedRequestsQuery = useReceivedFriendRequestsQuery();
+  const sentRequestsQuery = useSentFriendRequestsQuery();
+  const blockedUsersQuery = useBlockedUsersQuery({ page: 1, limit: 100 });
 
   const sendRequestMutation = useSendFriendRequestMutation();
   const acceptRequestMutation = useAcceptFriendRequestMutation();
@@ -135,6 +162,16 @@ export function useFriendsController() {
       nextParams.delete('tab');
     } else {
       nextParams.set('tab', mode.toLowerCase());
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleSelectSection = (section: FriendsSectionKey) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (section === 'suggestions') {
+      nextParams.delete('section');
+    } else {
+      nextParams.set('section', section);
     }
     setSearchParams(nextParams, { replace: true });
   };
@@ -338,12 +375,21 @@ export function useFriendsController() {
     void receivedRequestsQuery.refetch();
   };
 
+  const handleRetrySentRequests = () => {
+    void sentRequestsQuery.refetch();
+  };
+
+  const handleRetryBlockedUsers = () => {
+    void blockedUsersQuery.refetch();
+  };
+
   const handleRetrySearch = () => {
     void searchQuery.refetch();
   };
 
   return {
     searchText,
+    activeSection,
     suggestionMode,
     radiusKm,
     viewerContext,
@@ -357,10 +403,16 @@ export function useFriendsController() {
     hasMoreSuggestions: Boolean(suggestionsQuery.hasNextPage),
     isFetchingMoreSuggestions: suggestionsQuery.isFetchingNextPage,
     receivedRequests: receivedRequestsQuery.data ?? [],
+    sentRequests: sentRequestsQuery.data ?? [],
+    blockedUsers: blockedUsersQuery.data?.items ?? [],
     isLoadingFriends: acceptedFriendsQuery.isLoading,
     friendsError: acceptedFriendsQuery.error,
     isLoadingRequests: receivedRequestsQuery.isLoading,
     requestsError: receivedRequestsQuery.error,
+    isLoadingSentRequests: sentRequestsQuery.isLoading,
+    sentRequestsError: sentRequestsQuery.error,
+    isLoadingBlockedUsers: blockedUsersQuery.isLoading,
+    blockedUsersError: blockedUsersQuery.error,
     isSearching: searchQuery.isFetching,
     searchError: searchQuery.error,
     suggestionsError: suggestionsQuery.error,
@@ -381,6 +433,7 @@ export function useFriendsController() {
     handleSearchChange,
     handleClearSearch,
     handleSelectSuggestionMode,
+    handleSelectSection,
     handleChangeRadius,
     handleOpenProfile,
     handleOpenMyProfile,
@@ -401,6 +454,8 @@ export function useFriendsController() {
     handleConfirmUnfriend,
     handleRetryFriends,
     handleRetryRequests,
+    handleRetrySentRequests,
+    handleRetryBlockedUsers,
     handleRetrySearch,
   };
 }

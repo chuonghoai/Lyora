@@ -106,6 +106,14 @@ export interface IPostService {
     parentId?: string | null,
     mentions?: TextMentionInput[],
   ): Promise<PostComment>;
+  deleteComment(
+    postId: string,
+    commentId: string,
+  ): Promise<{
+    deletedCommentId: string;
+    deletedCount: number;
+    commentsCount: number;
+  }>;
   getAdminPostStatistics(): Promise<AdminPostStatistics>;
   getAdminPosts(params: AdminPostsQueryParams): Promise<PaginatedAdminPostsResult>;
   getAdminPostDetail(postId: string): Promise<AdminPostDetail>;
@@ -444,6 +452,18 @@ export class PostService implements IPostService {
             mentions,
           )
         : await this.repository.addComment(postId, content, media, parentId);
+    return response.data;
+  }
+
+  async deleteComment(
+    postId: string,
+    commentId: string,
+  ): Promise<{
+    deletedCommentId: string;
+    deletedCount: number;
+    commentsCount: number;
+  }> {
+    const response = await this.repository.deleteComment(postId, commentId);
     return response.data;
   }
 

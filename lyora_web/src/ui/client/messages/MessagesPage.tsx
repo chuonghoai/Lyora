@@ -6,11 +6,14 @@ import {
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { BlockUserFlowModals } from '@/ui/shared/BlockUserFlowModals';
 import { AddGroupMembersModal } from './components/AddGroupMembersModal';
+import { AllGroupMembersModal } from './components/AllGroupMembersModal';
+import { BlockedGroupInviteConsentModal } from './components/BlockedGroupInviteConsentModal';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { ConversationEmptyState } from './components/ConversationEmptyState';
 import { ConversationInfoPanel } from './components/ConversationInfoPanel';
 import { ConversationSidebar } from './components/ConversationSidebar';
 import { ConversationWorkspace } from './components/ConversationWorkspace';
+import { GroupChatSettingsModal } from './components/GroupChatSettingsModal';
 import { NewDirectChatModal } from './components/NewDirectChatModal';
 import { NewGroupChatModal } from './components/NewGroupChatModal';
 import { OwnerLeaveGroupModal } from './components/OwnerLeaveGroupModal';
@@ -245,6 +248,31 @@ export const MessagesPage: React.FC = () => {
       />
 
       <BlockUserFlowModals controller={controller.blockFlow} />
+
+      <AllGroupMembersModal
+        isOpen={controller.isAllGroupMembersModalOpen}
+        onClose={controller.handleCloseAllGroupMembersModal}
+        conversationId={controller.activeConversation?.id ?? null}
+        currentUserId={controller.currentUser?.id}
+        blockedByMeUserIds={controller.blockedByMeUserIds}
+        onOpenUserProfile={controller.handleOpenUserProfile}
+        onInviteMembers={controller.handleOpenAddGroupMembersModal}
+      />
+
+      <GroupChatSettingsModal
+        isOpen={controller.isGroupSettingsModalOpen}
+        onClose={controller.handleCloseGroupSettingsModal}
+        conversation={controller.activeConversation}
+        currentUserId={controller.currentUser?.id}
+      />
+
+      <BlockedGroupInviteConsentModal
+        invitation={controller.pendingBlockedInvitation}
+        isSubmitting={controller.isRespondingBlockedInvite}
+        onRespond={(requestId, accept) =>
+          void controller.handleRespondBlockedGroupInvitation(requestId, accept)
+        }
+      />
     </div>
   );
 };

@@ -29,7 +29,12 @@ import {
   LastMessageSummary,
   MessageResponse,
 } from '../messages/interfaces/message.interface';
-import { buildLastMessagePreviewText } from '../messages/messages.service';
+import {
+  buildLastMessagePreviewText,
+  createEmptyMessageReactionSummary,
+} from '../messages/messages.service';
+import { NotificationType } from '../notifications/entities/notification.entity';
+import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { User } from '../users/entities/user.entity';
 import { AddGroupMembersDto } from './dto/add-group-members.dto';
@@ -46,6 +51,8 @@ import { CreateGroupConversationDto } from './dto/create-group-conversation.dto'
 import { LeaveGroupDto } from './dto/leave-group.dto';
 import { TransferGroupOwnershipDto } from './dto/transfer-group-ownership.dto';
 import { UpdateGroupTitleDto } from './dto/update-group-title.dto';
+import { ConversationBan } from './entities/conversation-ban.entity';
+import { ConversationJoinRequest } from './entities/conversation-join-request.entity';
 import { ConversationMember } from './entities/conversation-member.entity';
 import { Conversation } from './entities/conversation.entity';
 import { IdempotencyRecord } from './entities/idempotency-record.entity';
@@ -83,6 +90,14 @@ export class ConversationsService {
     private readonly userBlocksService?: UserBlocksService,
     @Optional()
     private readonly realtimeGateway?: RealtimeGateway,
+    @Optional()
+    @InjectRepository(ConversationBan)
+    private readonly banRepository?: Repository<ConversationBan>,
+    @Optional()
+    @InjectRepository(ConversationJoinRequest)
+    private readonly joinRequestRepository?: Repository<ConversationJoinRequest>,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   /**
@@ -518,6 +533,13 @@ export class ConversationsService {
           isBlockedByPartner,
           canSendMessage: !isAnyBlocked,
           blockReason,
+          aiSummaryEnabled: Boolean(c.aiSummaryEnabled),
+          aiSummaryPendingAction: c.aiSummaryPendingAction ?? null,
+          aiSummaryRequestedById: c.aiSummaryRequestedById ?? null,
+          aiSummaryRequestedAt: c.aiSummaryRequestedAt
+            ? c.aiSummaryRequestedAt.toISOString()
+            : null,
+          requireJoinApproval: Boolean(c.requireJoinApproval),
           createdAt: c.createdAt,
           updatedAt: c.updatedAt,
         };
@@ -533,6 +555,11 @@ export class ConversationsService {
         lastMessage: lastMessageMap.get(c.id) ?? null,
         canSendMessage: true,
         blockReason: null,
+        aiSummaryEnabled: Boolean(c.aiSummaryEnabled),
+        aiSummaryPendingAction: null,
+        aiSummaryRequestedById: null,
+        aiSummaryRequestedAt: null,
+        requireJoinApproval: Boolean(c.requireJoinApproval),
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
       };
@@ -572,11 +599,12 @@ export class ConversationsService {
       map.set(row.socialConversationId, {
         id: row.id,
         type: row.type,
-        content: row.content,
+        content: row.isRecalled ? 'Tin nhắn đã được thu hồi' : row.content,
         previewText: buildLastMessagePreviewText(
           row.type,
           row.content,
-          attachments,
+          row.isRecalled ? [] : attachments,
+          Boolean(row.isRecalled),
         ),
         senderId: row.senderId,
         senderName: row.sender?.fullName ?? 'Người dùng Lyora',
@@ -697,6 +725,28 @@ export class ConversationsService {
       }
     }
 
+    const callerMember = members.find((m) => m.userId === currentUserId);
+    const pendingJoinRequestsCount =
+      conversation.type === ConversationType.GROUP &&
+      callerMember?.role === ConversationMemberRole.OWNER &&
+      this.joinRequestRepository
+        ? await this.joinRequestRepository.count({
+            where: {
+              conversationId,
+              status: 'PENDING_APPROVAL',
+              deletedAt: IsNull(),
+            },
+          })
+        : 0;
+
+    let aiSummaryRequestedByName: string | null = null;
+    if (conversation.aiSummaryRequestedById) {
+      const reqMember = members.find(
+        (m) => m.userId === conversation.aiSummaryRequestedById,
+      );
+      aiSummaryRequestedByName = reqMember?.user?.fullName ?? null;
+    }
+
     return {
       id: conversation.id,
       type: conversation.type,
@@ -708,6 +758,15 @@ export class ConversationsService {
       isBlockedByPartner,
       canSendMessage,
       blockReason,
+      aiSummaryEnabled: Boolean(conversation.aiSummaryEnabled),
+      aiSummaryPendingAction: conversation.aiSummaryPendingAction ?? null,
+      aiSummaryRequestedById: conversation.aiSummaryRequestedById ?? null,
+      aiSummaryRequestedByName,
+      aiSummaryRequestedAt: conversation.aiSummaryRequestedAt
+        ? conversation.aiSummaryRequestedAt.toISOString()
+        : null,
+      requireJoinApproval: Boolean(conversation.requireJoinApproval),
+      pendingJoinRequestsCount,
       createdAt: conversation.createdAt,
       updatedAt: conversation.updatedAt,
       members: memberDtos,
@@ -1019,14 +1078,183 @@ export class ConversationsService {
   }
 
   /**
-   * Thêm thành viên vào nhóm từ danh sách bạn bè (CHỈ OWNER)
-   * Sử dụng Transactional Pessimistic Locking & cơ chế phục hồi Soft-Delete
+   * Helper tạo và phát tin nhắn SYSTEM trong hội thoại nhóm
+   */
+  private async createAndEmitGroupSystemMessage(
+    conversationId: string,
+    actorId: string,
+    content: string,
+    recipientIds: string[],
+    manager?: EntityManager,
+  ): Promise<void> {
+    const msgRepo = manager
+      ? manager.getRepository(Message)
+      : this.messageRepository;
+    if (!msgRepo) return;
+
+    const actor = await (
+      manager ? manager.getRepository(User) : this.userRepository
+    ).findOne({
+      where: { id: actorId },
+      select: ['id', 'fullName', 'avatarUrl', 'role', 'isOnline'],
+    });
+
+    const saved = await msgRepo.save(
+      msgRepo.create({
+        conversationScope: MessageConversationScope.SOCIAL,
+        socialConversationId: conversationId,
+        supportConversationId: null,
+        senderId: actorId,
+        type: MessageType.SYSTEM,
+        content,
+        attachments: [],
+        sharedPostId: null,
+        sharedPostUrl: null,
+        replyToMessageId: null,
+        clientMessageId: null,
+      }),
+    );
+
+    if (this.realtimeGateway && recipientIds.length > 0) {
+      const payload: MessageResponse = {
+        id: saved.id,
+        scope: MessageConversationScope.SOCIAL,
+        conversationId,
+        conversationType: 'GROUP',
+        senderId: actorId,
+        sender: {
+          id: actor?.id ?? actorId,
+          fullName: actor?.fullName ?? 'Người dùng Lyora',
+          avatarUrl: actor?.avatarUrl ?? null,
+          role: actor?.role ?? UserRole.CLIENT,
+          isOnline: Boolean(actor?.isOnline),
+        },
+        type: MessageType.SYSTEM,
+        content,
+        attachments: [],
+        sharedPostId: null,
+        sharedPostUrl: null,
+        sharedPost: null,
+        replyToMessageId: null,
+        replyTo: null,
+        reactions: createEmptyMessageReactionSummary(),
+        clientMessageId: null,
+        isRecalled: false,
+        recalledAt: null,
+        createdAt: saved.createdAt.toISOString(),
+        updatedAt: saved.updatedAt.toISOString(),
+      };
+      this.realtimeGateway.emitToUsers(
+        [...new Set(recipientIds)],
+        'message.created',
+        payload,
+      );
+    }
+  }
+
+  /**
+   * Thêm thực sự một người dùng vào nhóm + phát SYSTEM message + cảnh báo TH1 nếu thành viên cũ đã chặn người mới
+   */
+  private async finalizeAddUserToGroup(params: {
+    conversation: Conversation;
+    targetUser: User;
+    inviter: User;
+    existingMemberIds: string[];
+  }): Promise<void> {
+    const { conversation, targetUser, inviter, existingMemberIds } = params;
+    await this.dataSource.transaction(async (manager) => {
+      const existingRecord = await manager.findOne(ConversationMember, {
+        where: { conversationId: conversation.id, userId: targetUser.id },
+        withDeleted: true,
+      });
+      if (existingRecord) {
+        existingRecord.deletedAt = null;
+        existingRecord.joinedAt = new Date();
+        existingRecord.role = ConversationMemberRole.MEMBER;
+        await manager.save(existingRecord);
+      } else {
+        await manager.save(
+          manager.create(ConversationMember, {
+            conversationId: conversation.id,
+            userId: targetUser.id,
+            role: ConversationMemberRole.MEMBER,
+          }),
+        );
+      }
+      await manager.update(Conversation, conversation.id, {
+        updatedAt: new Date(),
+      });
+    });
+
+    const allMemberIds = [...new Set([...existingMemberIds, targetUser.id])];
+    await this.createAndEmitGroupSystemMessage(
+      conversation.id,
+      inviter.id,
+      `${inviter.fullName} đã mời ${targetUser.fullName} vào nhóm`,
+      allMemberIds,
+    );
+
+    // TH1 (Mục 15-Chat): Nếu có thành viên đang trong nhóm đã chặn targetUser -> gửi thông báo realtime
+    if (
+      this.userBlocksService &&
+      this.notificationsService &&
+      existingMemberIds.length > 0
+    ) {
+      const blockChecks = await Promise.all(
+        existingMemberIds.map(async (memberId) => {
+          const status = await this.userBlocksService!.getBlockStatus(
+            memberId,
+            targetUser.id,
+          );
+          return status.isBlockedByMe ? memberId : null;
+        }),
+      );
+      const blockerIds = blockChecks.filter((id): id is string => Boolean(id));
+      const groupTitle = conversation.title || 'Nhóm trò chuyện';
+      await Promise.all(
+        blockerIds.map((blockerId) =>
+          this.notificationsService!.createNotice({
+            recipientId: blockerId,
+            actorId: inviter.id,
+            type: NotificationType.GROUP_CHAT_BLOCKED_MEMBER_ADDED,
+            title: 'Người bạn đã chặn đã vào nhóm trò chuyện',
+            description: `Người bạn đã chặn (${targetUser.fullName}) đã được mời vào nhóm ${groupTitle}`,
+            targetPath: `/messages?conversationId=${conversation.id}`,
+          }).catch(() => undefined),
+        ),
+      );
+    }
+  }
+
+  /**
+   * Kiểm tra những thành viên hiện tại mà targetUser đã chặn (TH2 Mục 15-Chat)
+   */
+  private async findMembersBlockedByTarget(
+    targetUserId: string,
+    existingMemberIds: string[],
+  ): Promise<string[]> {
+    if (!this.userBlocksService || existingMemberIds.length === 0) return [];
+    const blockedByTarget =
+      await this.userBlocksService.getBlockedByMeIds(targetUserId);
+    const blockedSet = new Set(blockedByTarget);
+    return existingMemberIds.filter((id) => blockedSet.has(id));
+  }
+
+  /**
+   * Thêm thành viên vào nhóm từ danh sách bạn bè (Mọi thành viên đều có quyền mời)
+   * Tôn trọng: Cấm vĩnh viễn (Mục 14), Phê duyệt trước khi vào (Mục 16), TH1 & TH2 Chặn trong nhóm (Mục 15-Chat)
    */
   async addGroupMembers(
     currentUserId: string,
     conversationId: string,
     dto: AddGroupMembersDto,
-  ): Promise<ConversationDetailDto> {
+  ): Promise<
+    ConversationDetailDto & {
+      addedUserIds: string[];
+      pendingApprovalUserIds: string[];
+      pendingConsentUserIds: string[];
+    }
+  > {
     const memberIdsToAdd = [
       ...new Set(dto.memberIds.filter((id) => id !== currentUserId)),
     ];
@@ -1036,8 +1264,11 @@ export class ConversationsService {
       );
     }
 
-    // Kiểm tra quyền OWNER trước tiên để đảm bảo IDOR và RBAC an toàn
-    await this.assertGroupMembership(currentUserId, conversationId, true);
+    const { conversation, callerMember } = await this.assertGroupMembership(
+      currentUserId,
+      conversationId,
+      false,
+    );
 
     // Bắt buộc tất cả thành viên được thêm phải là bạn bè của người mời
     await this.friendsService.validateAllAreFriends(
@@ -1045,70 +1276,525 @@ export class ConversationsService {
       memberIdsToAdd,
     );
 
-    if (this.userBlocksService) {
-      const blockMap = await this.userBlocksService.getBlockMapForPartners(
-        currentUserId,
-        memberIdsToAdd,
-      );
-      const hasBlocked = memberIdsToAdd.some(
-        (id) => blockMap.get(id)?.isAnyBlocked,
-      );
-      if (hasBlocked) {
-        throw new ForbiddenException(
-          'Không thể thêm người dùng đang có trạng thái chặn vào nhóm trò chuyện',
+    if (this.banRepository) {
+      const banned = await this.banRepository.find({
+        where: {
+          conversationId,
+          userId: In(memberIdsToAdd),
+          deletedAt: IsNull(),
+        },
+        select: ['userId'],
+      });
+      if (banned.length > 0) {
+        throw new BadRequestException(
+          'Người dùng này đã bị cấm vĩnh viễn khỏi nhóm',
         );
       }
     }
 
-    await this.dataSource.transaction(async (manager) => {
-      // Chỉ OWNER mới được thêm thành viên (chống race condition với lock)
-      await this.assertGroupMembership(
-        currentUserId,
-        conversationId,
-        true,
-        manager,
+    const activeMembers = await this.memberRepository.find({
+      where: { conversationId, deletedAt: IsNull() },
+      select: ['userId', 'role'],
+    });
+    const activeUserIds = new Set(activeMembers.map((m) => m.userId));
+    const alreadyInGroup = memberIdsToAdd.filter((id) => activeUserIds.has(id));
+    if (alreadyInGroup.length > 0) {
+      throw new BadRequestException(
+        'Một số người dùng được chọn đã là thành viên trong nhóm',
+      );
+    }
+    if (activeMembers.length + memberIdsToAdd.length > 100) {
+      throw new BadRequestException(
+        'Hội thoại nhóm không được vượt quá 100 thành viên',
+      );
+    }
+
+    const [inviter, targetUsers] = await Promise.all([
+      this.userRepository.findOne({
+        where: { id: currentUserId },
+        select: ['id', 'fullName', 'avatarUrl', 'role', 'isOnline'],
+      }),
+      this.userRepository.find({
+        where: { id: In(memberIdsToAdd) },
+        select: ['id', 'fullName', 'avatarUrl', 'role', 'isOnline'],
+      }),
+    ]);
+
+    const inviterUser =
+      inviter ??
+      ({
+        id: currentUserId,
+        fullName: 'Người dùng Lyora',
+        avatarUrl: null,
+        role: UserRole.CLIENT,
+        isOnline: true,
+      } as User);
+    const targetUserMap = new Map(targetUsers.map((u) => [u.id, u]));
+    const ownerMember = activeMembers.find(
+      (m) => m.role === ConversationMemberRole.OWNER,
+    );
+    const isCallerOwner = callerMember.role === ConversationMemberRole.OWNER;
+    const requireApproval =
+      Boolean(conversation.requireJoinApproval) && !isCallerOwner;
+    const existingMemberIds = activeMembers.map((m) => m.userId);
+
+    const addedUserIds: string[] = [];
+    const pendingApprovalUserIds: string[] = [];
+    const pendingConsentUserIds: string[] = [];
+
+    for (const targetUserId of memberIdsToAdd) {
+      const targetUser = targetUserMap.get(targetUserId);
+      if (!targetUser) continue;
+
+      const conflictMemberIds = await this.findMembersBlockedByTarget(
+        targetUserId,
+        existingMemberIds,
       );
 
-      const activeMembers = await manager.find(ConversationMember, {
-        where: { conversationId, deletedAt: IsNull() },
-      });
-
-      const activeUserIds = new Set(activeMembers.map((m) => m.userId));
-      const alreadyInGroup = memberIdsToAdd.filter((id) =>
-        activeUserIds.has(id),
-      );
-      if (alreadyInGroup.length > 0) {
-        throw new BadRequestException(
-          'Một số người dùng được chọn đã là thành viên trong nhóm',
-        );
-      }
-
-      if (activeMembers.length + memberIdsToAdd.length > 100) {
-        throw new BadRequestException(
-          'Hội thoại nhóm không được vượt quá 100 thành viên',
-        );
-      }
-
-      for (const targetUserId of memberIdsToAdd) {
-        // Tìm bản ghi cũ (kể cả đã soft-deleted) để khôi phục hoặc tạo mới
-        const existingRecord = await manager.findOne(ConversationMember, {
-          where: { conversationId, userId: targetUserId },
-          withDeleted: true,
+      if (requireApproval && this.joinRequestRepository) {
+        let req = await this.joinRequestRepository.findOne({
+          where: {
+            conversationId,
+            targetUserId,
+            status: 'PENDING_APPROVAL',
+            deletedAt: IsNull(),
+          },
         });
+        if (!req) {
+          req = await this.joinRequestRepository.save(
+            this.joinRequestRepository.create({
+              conversationId,
+              targetUserId,
+              invitedById: currentUserId,
+              status: 'PENDING_APPROVAL',
+              blockedConflictUserIds: conflictMemberIds,
+            }),
+          );
+        }
+        pendingApprovalUserIds.push(targetUserId);
 
-        if (existingRecord) {
-          existingRecord.deletedAt = null;
-          existingRecord.joinedAt = new Date();
-          existingRecord.role = ConversationMemberRole.MEMBER;
-          await manager.save(existingRecord);
-        } else {
-          const newMember = manager.create(ConversationMember, {
+        if (ownerMember) {
+          this.realtimeGateway?.emitToUsers(
+            [ownerMember.userId],
+            'conversation.join_request.updated',
+            { conversationId, requestId: req.id },
+          );
+          await this.notificationsService
+            ?.createNotice({
+              recipientId: ownerMember.userId,
+              actorId: currentUserId,
+              type: NotificationType.GROUP_CHAT_JOIN_REQUEST,
+              title: 'Yêu cầu tham gia nhóm trò chuyện',
+              description: `${inviterUser.fullName} đã mời ${targetUser.fullName} vào nhóm ${conversation.title || 'Nhóm trò chuyện'}. Vui lòng phê duyệt.`,
+              targetPath: `/messages?conversationId=${conversationId}`,
+            })
+            .catch(() => undefined);
+        }
+        continue;
+      }
+
+      if (conflictMemberIds.length > 0 && this.joinRequestRepository) {
+        let req = await this.joinRequestRepository.findOne({
+          where: {
+            conversationId,
+            targetUserId,
+            status: 'PENDING_USER_CONSENT',
+            deletedAt: IsNull(),
+          },
+        });
+        if (!req) {
+          req = await this.joinRequestRepository.save(
+            this.joinRequestRepository.create({
+              conversationId,
+              targetUserId,
+              invitedById: currentUserId,
+              status: 'PENDING_USER_CONSENT',
+              blockedConflictUserIds: conflictMemberIds,
+            }),
+          );
+        }
+        pendingConsentUserIds.push(targetUserId);
+
+        const conflictUsers = await this.userRepository.find({
+          where: { id: In(conflictMemberIds) },
+          select: ['id', 'fullName'],
+        });
+        const conflictNames = conflictUsers.map((u) => u.fullName);
+
+        this.realtimeGateway?.emitToUsers(
+          [targetUserId],
+          'conversation.blocked_invite',
+          {
+            requestId: req.id,
+            conversationId,
+            conversationTitle: conversation.title || 'Nhóm trò chuyện',
+            invitedByName: inviterUser.fullName,
+            blockedUserNames: conflictNames,
+          },
+        );
+        await this.notificationsService
+          ?.createNotice({
+            recipientId: targetUserId,
+            actorId: currentUserId,
+            type: NotificationType.GROUP_CHAT_BLOCKED_INVITE,
+            title: 'Cảnh báo lời mời vào nhóm trò chuyện',
+            description: `Người bạn chặn (${conflictNames.join(', ')}) đang ở trong nhóm ${conversation.title || 'Nhóm trò chuyện'}.`,
+            targetPath: `/messages?conversationId=${conversationId}`,
+          })
+          .catch(() => undefined);
+        continue;
+      }
+
+      await this.finalizeAddUserToGroup({
+        conversation,
+        targetUser,
+        inviter: inviterUser,
+        existingMemberIds,
+      });
+      existingMemberIds.push(targetUserId);
+      addedUserIds.push(targetUserId);
+    }
+
+    const detail = await this.findById(currentUserId, conversationId);
+    return {
+      ...detail,
+      addedUserIds,
+      pendingApprovalUserIds,
+      pendingConsentUserIds,
+    };
+  }
+
+  /**
+   * Lấy danh sách thành viên nhóm có phân trang (infinite scroll - Mục 13)
+   */
+  async getGroupMembersPaginated(
+    currentUserId: string,
+    conversationId: string,
+    page = 1,
+    limit = 20,
+    search?: string,
+  ): Promise<{ items: ConversationMemberDto[]; meta: PaginationMetaDto }> {
+    await this.assertGroupMembership(currentUserId, conversationId, false);
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    const trimmed = search?.trim();
+
+    const qb = this.memberRepository
+      .createQueryBuilder('m')
+      .leftJoinAndSelect('m.user', 'user')
+      .where('m.conversationId = :conversationId', { conversationId })
+      .andWhere('m.deletedAt IS NULL');
+
+    if (trimmed) {
+      qb.andWhere('user.fullName ILIKE :pattern', { pattern: `%${trimmed}%` });
+    }
+
+    const [rows, total] = await qb
+      .orderBy('m.role', 'ASC')
+      .addOrderBy('m.joinedAt', 'ASC')
+      .skip((safePage - 1) * safeLimit)
+      .take(safeLimit)
+      .getManyAndCount();
+
+    const otherIds = rows
+      .map((r) => r.userId)
+      .filter((id) => id !== currentUserId);
+    const blockMap =
+      this.userBlocksService && otherIds.length > 0
+        ? await this.userBlocksService.getBlockMapForPartners(
+            currentUserId,
+            otherIds,
+          )
+        : new Map<
+            string,
+            {
+              isBlockedByMe: boolean;
+              isBlockedByTarget: boolean;
+              isAnyBlocked: boolean;
+            }
+          >();
+
+    const items: ConversationMemberDto[] = rows.map((m) => {
+      const block = blockMap.get(m.userId);
+      const isAnyBlocked = Boolean(block?.isAnyBlocked);
+      return {
+        id: m.id,
+        userId: m.userId,
+        role: m.role,
+        joinedAt: m.joinedAt,
+        isBlockedByMe: Boolean(block?.isBlockedByMe),
+        isBlockedByPartner: Boolean(block?.isBlockedByTarget),
+        user: {
+          id: m.user?.id ?? m.userId,
+          fullName: m.user?.fullName ?? 'Người dùng Lyora',
+          avatarUrl: m.user?.avatarUrl ?? null,
+          isOnline: isAnyBlocked ? false : Boolean(m.user?.isOnline),
+        },
+      };
+    });
+
+    return { items, meta: new PaginationMetaDto(safePage, safeLimit, total) };
+  }
+
+  /**
+   * Mục 12: Bật/tắt AI tóm tắt tin nhắn
+   * - Nhóm: chỉ OWNER bật/tắt ngay lập tức
+   * - 1-1: tạo yêu cầu chờ đối phương xác nhận
+   */
+  async updateAiSummarySetting(
+    currentUserId: string,
+    conversationId: string,
+    enabled: boolean,
+  ): Promise<ConversationDetailDto> {
+    const member = await this.memberRepository.findOne({
+      where: { conversationId, userId: currentUserId, deletedAt: IsNull() },
+    });
+    if (!member) {
+      throw new ForbiddenException('Bạn không thuộc cuộc hội thoại này');
+    }
+    const conversation = await this.conversationRepository.findOne({
+      where: { id: conversationId, deletedAt: IsNull() },
+    });
+    if (!conversation) {
+      throw new NotFoundException('Không tìm thấy cuộc hội thoại');
+    }
+
+    const allMembers = await this.memberRepository.find({
+      where: { conversationId, deletedAt: IsNull() },
+      select: ['userId'],
+    });
+    const allMemberIds = allMembers.map((m) => m.userId);
+
+    if (conversation.type === ConversationType.GROUP) {
+      if (member.role !== ConversationMemberRole.OWNER) {
+        throw new ForbiddenException(
+          'Chỉ Trưởng nhóm mới có quyền bật hoặc tắt AI tóm tắt tin nhắn',
+        );
+      }
+      await this.conversationRepository.update(conversationId, {
+        aiSummaryEnabled: enabled,
+        aiSummaryPendingAction: null,
+        aiSummaryRequestedById: null,
+        aiSummaryRequestedAt: null,
+      });
+      this.realtimeGateway?.emitToUsers(
+        allMemberIds,
+        'conversation.ai_summary.updated',
+        { conversationId, aiSummaryEnabled: enabled, pendingAction: null },
+      );
+    } else {
+      const pendingAction = enabled ? 'ENABLE' : 'DISABLE';
+      const now = new Date();
+      await this.conversationRepository.update(conversationId, {
+        aiSummaryPendingAction: pendingAction,
+        aiSummaryRequestedById: currentUserId,
+        aiSummaryRequestedAt: now,
+      });
+      const requester = await this.userRepository.findOne({
+        where: { id: currentUserId },
+        select: ['id', 'fullName'],
+      });
+      this.realtimeGateway?.emitToUsers(
+        allMemberIds,
+        'conversation.ai_summary.request',
+        {
+          conversationId,
+          pendingAction,
+          requestedById: currentUserId,
+          requestedByName: requester?.fullName ?? 'Người dùng Lyora',
+          requestedAt: now.toISOString(),
+        },
+      );
+    }
+
+    return this.findById(currentUserId, conversationId);
+  }
+
+  async respondAiSummaryRequest(
+    currentUserId: string,
+    conversationId: string,
+    accept: boolean,
+  ): Promise<ConversationDetailDto> {
+    const member = await this.memberRepository.findOne({
+      where: { conversationId, userId: currentUserId, deletedAt: IsNull() },
+    });
+    if (!member) {
+      throw new ForbiddenException('Bạn không thuộc cuộc hội thoại này');
+    }
+    const conversation = await this.conversationRepository.findOne({
+      where: { id: conversationId, deletedAt: IsNull() },
+    });
+    if (!conversation || !conversation.aiSummaryPendingAction) {
+      throw new BadRequestException('Không có yêu cầu AI tóm tắt nào đang chờ');
+    }
+    if (conversation.aiSummaryRequestedById === currentUserId) {
+      throw new ForbiddenException(
+        'Bạn không thể tự phản hồi yêu cầu của chính mình',
+      );
+    }
+
+    const nextEnabled = accept
+      ? conversation.aiSummaryPendingAction === 'ENABLE'
+      : Boolean(conversation.aiSummaryEnabled);
+
+    await this.conversationRepository.update(conversationId, {
+      aiSummaryEnabled: nextEnabled,
+      aiSummaryPendingAction: null,
+      aiSummaryRequestedById: null,
+      aiSummaryRequestedAt: null,
+    });
+
+    const allMembers = await this.memberRepository.find({
+      where: { conversationId, deletedAt: IsNull() },
+      select: ['userId'],
+    });
+    this.realtimeGateway?.emitToUsers(
+      allMembers.map((m) => m.userId),
+      'conversation.ai_summary.updated',
+      {
+        conversationId,
+        aiSummaryEnabled: nextEnabled,
+        pendingAction: null,
+        accepted: accept,
+      },
+    );
+
+    return this.findById(currentUserId, conversationId);
+  }
+
+  async cancelAiSummaryRequest(
+    currentUserId: string,
+    conversationId: string,
+  ): Promise<ConversationDetailDto> {
+    const conversation = await this.conversationRepository.findOne({
+      where: { id: conversationId, deletedAt: IsNull() },
+    });
+    if (!conversation || !conversation.aiSummaryPendingAction) {
+      throw new BadRequestException('Không có yêu cầu đang chờ để hủy');
+    }
+    if (conversation.aiSummaryRequestedById !== currentUserId) {
+      throw new ForbiddenException('Chỉ người gửi yêu cầu mới có thể hủy');
+    }
+
+    await this.conversationRepository.update(conversationId, {
+      aiSummaryPendingAction: null,
+      aiSummaryRequestedById: null,
+      aiSummaryRequestedAt: null,
+    });
+
+    const allMembers = await this.memberRepository.find({
+      where: { conversationId, deletedAt: IsNull() },
+      select: ['userId'],
+    });
+    this.realtimeGateway?.emitToUsers(
+      allMembers.map((m) => m.userId),
+      'conversation.ai_summary.updated',
+      {
+        conversationId,
+        aiSummaryEnabled: Boolean(conversation.aiSummaryEnabled),
+        pendingAction: null,
+      },
+    );
+
+    return this.findById(currentUserId, conversationId);
+  }
+
+  /**
+   * Mục 16: Cài đặt nhóm (Phê duyệt trước khi vào nhóm) - Chỉ OWNER
+   */
+  async updateGroupSettings(
+    currentUserId: string,
+    conversationId: string,
+    requireJoinApproval: boolean,
+  ): Promise<ConversationDetailDto> {
+    await this.assertGroupMembership(currentUserId, conversationId, true);
+    await this.conversationRepository.update(conversationId, {
+      requireJoinApproval: Boolean(requireJoinApproval),
+    });
+    return this.findById(currentUserId, conversationId);
+  }
+
+  /**
+   * Mục 14: Cấm vĩnh viễn thành viên / Gỡ cấm / Xem danh sách cấm (Chỉ OWNER)
+   */
+  async getGroupBans(currentUserId: string, conversationId: string) {
+    await this.assertGroupMembership(currentUserId, conversationId, true);
+    if (!this.banRepository) return [];
+    const bans = await this.banRepository.find({
+      where: { conversationId, deletedAt: IsNull() },
+      relations: ['user', 'bannedBy'],
+      order: { createdAt: 'DESC' },
+    });
+    return bans.map((b) => ({
+      id: b.id,
+      userId: b.userId,
+      reason: b.reason,
+      bannedAt: b.createdAt.toISOString(),
+      user: {
+        id: b.user?.id ?? b.userId,
+        fullName: b.user?.fullName ?? 'Người dùng Lyora',
+        avatarUrl: b.user?.avatarUrl ?? null,
+        isOnline: false,
+      },
+      bannedByName: b.bannedBy?.fullName ?? null,
+    }));
+  }
+
+  async banGroupMember(
+    currentUserId: string,
+    conversationId: string,
+    targetUserId: string,
+    reason?: string,
+  ): Promise<ConversationDetailDto> {
+    if (targetUserId === currentUserId) {
+      throw new BadRequestException('Không thể tự cấm chính mình khỏi nhóm');
+    }
+    await this.assertGroupMembership(currentUserId, conversationId, true);
+
+    const [ownerUser, targetUser, existingMembers] = await Promise.all([
+      this.userRepository.findOne({
+        where: { id: currentUserId },
+        select: ['id', 'fullName'],
+      }),
+      this.userRepository.findOne({
+        where: { id: targetUserId },
+        select: ['id', 'fullName'],
+      }),
+      this.memberRepository.find({
+        where: { conversationId, deletedAt: IsNull() },
+        select: ['id', 'userId'],
+      }),
+    ]);
+
+    await this.dataSource.transaction(async (manager) => {
+      const targetMember = await manager.findOne(ConversationMember, {
+        where: { conversationId, userId: targetUserId, deletedAt: IsNull() },
+      });
+      if (targetMember) {
+        if (targetMember.role === ConversationMemberRole.OWNER) {
+          throw new BadRequestException('Không thể cấm Trưởng nhóm');
+        }
+        await manager.softDelete(ConversationMember, targetMember.id);
+      }
+
+      const existingBan = await manager.findOne(ConversationBan, {
+        where: { conversationId, userId: targetUserId },
+        withDeleted: true,
+      });
+      if (existingBan) {
+        existingBan.deletedAt = null;
+        existingBan.bannedById = currentUserId;
+        existingBan.reason = reason?.trim() || null;
+        await manager.save(existingBan);
+      } else {
+        await manager.save(
+          manager.create(ConversationBan, {
             conversationId,
             userId: targetUserId,
-            role: ConversationMemberRole.MEMBER,
-          });
-          await manager.save(newMember);
-        }
+            bannedById: currentUserId,
+            reason: reason?.trim() || null,
+          }),
+        );
       }
 
       await manager.update(Conversation, conversationId, {
@@ -1116,7 +1802,326 @@ export class ConversationsService {
       });
     });
 
+    const recipientIds = existingMembers
+      .map((m) => m.userId)
+      .filter((id) => id !== targetUserId);
+    await this.createAndEmitGroupSystemMessage(
+      conversationId,
+      currentUserId,
+      `${ownerUser?.fullName ?? 'Trưởng nhóm'} đã mời ${targetUser?.fullName ?? 'thành viên'} ra khỏi nhóm và cấm vĩnh viễn`,
+      recipientIds,
+    );
+
     return this.findById(currentUserId, conversationId);
+  }
+
+  async unbanGroupMember(
+    currentUserId: string,
+    conversationId: string,
+    targetUserId: string,
+  ): Promise<{ success: boolean }> {
+    await this.assertGroupMembership(currentUserId, conversationId, true);
+    if (!this.banRepository) return { success: true };
+    const existingBan = await this.banRepository.findOne({
+      where: { conversationId, userId: targetUserId, deletedAt: IsNull() },
+    });
+    if (existingBan) {
+      await this.banRepository.softDelete(existingBan.id);
+    }
+    return { success: true };
+  }
+
+  /**
+   * Mục 16: Danh sách & phê duyệt yêu cầu vào nhóm (Chỉ OWNER)
+   */
+  async getJoinRequests(currentUserId: string, conversationId: string) {
+    await this.assertGroupMembership(currentUserId, conversationId, true);
+    if (!this.joinRequestRepository) return [];
+    const requests = await this.joinRequestRepository.find({
+      where: {
+        conversationId,
+        status: 'PENDING_APPROVAL',
+        deletedAt: IsNull(),
+      },
+      relations: ['targetUser', 'invitedBy'],
+      order: { createdAt: 'ASC' },
+    });
+    return requests.map((r) => ({
+      id: r.id,
+      conversationId: r.conversationId,
+      targetUserId: r.targetUserId,
+      targetUser: {
+        id: r.targetUser?.id ?? r.targetUserId,
+        fullName: r.targetUser?.fullName ?? 'Người dùng Lyora',
+        avatarUrl: r.targetUser?.avatarUrl ?? null,
+        isOnline: false,
+      },
+      invitedByName: r.invitedBy?.fullName ?? 'Thành viên',
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async approveJoinRequest(
+    currentUserId: string,
+    conversationId: string,
+    requestId: string,
+  ): Promise<{ status: 'APPROVED' | 'PENDING_USER_CONSENT' }> {
+    const { conversation } = await this.assertGroupMembership(
+      currentUserId,
+      conversationId,
+      true,
+    );
+    if (!this.joinRequestRepository) {
+      throw new NotFoundException('Không tìm thấy yêu cầu tham gia');
+    }
+    const req = await this.joinRequestRepository.findOne({
+      where: {
+        id: requestId,
+        conversationId,
+        status: 'PENDING_APPROVAL',
+        deletedAt: IsNull(),
+      },
+      relations: ['targetUser', 'invitedBy'],
+    });
+    if (!req) {
+      throw new NotFoundException('Không tìm thấy yêu cầu chờ phê duyệt');
+    }
+
+    if (this.banRepository) {
+      const banned = await this.banRepository.findOne({
+        where: {
+          conversationId,
+          userId: req.targetUserId,
+          deletedAt: IsNull(),
+        },
+      });
+      if (banned) {
+        req.status = 'REJECTED';
+        req.reviewedById = currentUserId;
+        req.reviewedAt = new Date();
+        await this.joinRequestRepository.save(req);
+        throw new BadRequestException(
+          'Người dùng này đã bị cấm vĩnh viễn khỏi nhóm',
+        );
+      }
+    }
+
+    const activeMembers = await this.memberRepository.find({
+      where: { conversationId, deletedAt: IsNull() },
+      select: ['userId'],
+    });
+    const existingMemberIds = activeMembers.map((m) => m.userId);
+    if (existingMemberIds.includes(req.targetUserId)) {
+      req.status = 'APPROVED';
+      req.reviewedById = currentUserId;
+      req.reviewedAt = new Date();
+      await this.joinRequestRepository.save(req);
+      return { status: 'APPROVED' };
+    }
+
+    const conflictMemberIds = await this.findMembersBlockedByTarget(
+      req.targetUserId,
+      existingMemberIds,
+    );
+    if (conflictMemberIds.length > 0) {
+      req.status = 'PENDING_USER_CONSENT';
+      req.blockedConflictUserIds = conflictMemberIds;
+      req.reviewedById = currentUserId;
+      req.reviewedAt = new Date();
+      await this.joinRequestRepository.save(req);
+
+      const conflictUsers = await this.userRepository.find({
+        where: { id: In(conflictMemberIds) },
+        select: ['id', 'fullName'],
+      });
+      const conflictNames = conflictUsers.map((u) => u.fullName);
+
+      this.realtimeGateway?.emitToUsers(
+        [req.targetUserId],
+        'conversation.blocked_invite',
+        {
+          requestId: req.id,
+          conversationId,
+          conversationTitle: conversation.title || 'Nhóm trò chuyện',
+          invitedByName: req.invitedBy?.fullName ?? 'Thành viên',
+          blockedUserNames: conflictNames,
+        },
+      );
+      await this.notificationsService
+        ?.createNotice({
+          recipientId: req.targetUserId,
+          actorId: req.invitedById ?? currentUserId,
+          type: NotificationType.GROUP_CHAT_BLOCKED_INVITE,
+          title: 'Cảnh báo lời mời vào nhóm trò chuyện',
+          description: `Người bạn chặn (${conflictNames.join(', ')}) đang ở trong nhóm ${conversation.title || 'Nhóm trò chuyện'}.`,
+          targetPath: `/messages?conversationId=${conversationId}`,
+        })
+        .catch(() => undefined);
+
+      return { status: 'PENDING_USER_CONSENT' };
+    }
+
+    req.status = 'APPROVED';
+    req.reviewedById = currentUserId;
+    req.reviewedAt = new Date();
+    await this.joinRequestRepository.save(req);
+
+    const inviterUser =
+      req.invitedBy ??
+      (await this.userRepository.findOne({ where: { id: currentUserId } }))!;
+    const targetUser =
+      req.targetUser ??
+      (await this.userRepository.findOne({ where: { id: req.targetUserId } }))!;
+
+    await this.finalizeAddUserToGroup({
+      conversation,
+      targetUser,
+      inviter: inviterUser,
+      existingMemberIds,
+    });
+
+    return { status: 'APPROVED' };
+  }
+
+  async rejectJoinRequest(
+    currentUserId: string,
+    conversationId: string,
+    requestId: string,
+  ): Promise<{ success: boolean }> {
+    await this.assertGroupMembership(currentUserId, conversationId, true);
+    if (!this.joinRequestRepository) return { success: true };
+    const req = await this.joinRequestRepository.findOne({
+      where: {
+        id: requestId,
+        conversationId,
+        status: 'PENDING_APPROVAL',
+        deletedAt: IsNull(),
+      },
+    });
+    if (!req) {
+      throw new NotFoundException('Không tìm thấy yêu cầu chờ phê duyệt');
+    }
+    req.status = 'REJECTED';
+    req.reviewedById = currentUserId;
+    req.reviewedAt = new Date();
+    await this.joinRequestRepository.save(req);
+    return { success: true };
+  }
+
+  /**
+   * Mục 15-Chat TH2: Danh sách lời mời vào nhóm có người đã chặn đang chờ đồng ý
+   */
+  async getPendingBlockedInvitations(currentUserId: string) {
+    if (!this.joinRequestRepository) return [];
+    const requests = await this.joinRequestRepository.find({
+      where: {
+        targetUserId: currentUserId,
+        status: 'PENDING_USER_CONSENT',
+        deletedAt: IsNull(),
+      },
+      relations: ['conversation', 'invitedBy'],
+      order: { createdAt: 'DESC' },
+    });
+
+    const allConflictIds = [
+      ...new Set(requests.flatMap((r) => r.blockedConflictUserIds ?? [])),
+    ];
+    const conflictUsers =
+      allConflictIds.length > 0
+        ? await this.userRepository.find({
+            where: { id: In(allConflictIds) },
+            select: ['id', 'fullName'],
+          })
+        : [];
+    const conflictMap = new Map(conflictUsers.map((u) => [u.id, u.fullName]));
+
+    return requests.map((r) => ({
+      requestId: r.id,
+      conversationId: r.conversationId,
+      conversationTitle: r.conversation?.title || 'Nhóm trò chuyện',
+      invitedByName: r.invitedBy?.fullName ?? 'Thành viên',
+      blockedUserNames: (r.blockedConflictUserIds ?? []).map(
+        (id) => conflictMap.get(id) ?? 'Người dùng',
+      ),
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async respondBlockedInvitationConsent(
+    currentUserId: string,
+    requestId: string,
+    accept: boolean,
+  ): Promise<{ success: boolean; conversationId: string }> {
+    if (!this.joinRequestRepository) {
+      throw new NotFoundException('Không tìm thấy lời mời');
+    }
+    const req = await this.joinRequestRepository.findOne({
+      where: {
+        id: requestId,
+        targetUserId: currentUserId,
+        status: 'PENDING_USER_CONSENT',
+        deletedAt: IsNull(),
+      },
+      relations: ['conversation', 'invitedBy', 'targetUser'],
+    });
+    if (!req || !req.conversation) {
+      throw new NotFoundException('Không tìm thấy lời mời chờ xác nhận');
+    }
+
+    if (!accept) {
+      req.status = 'DECLINED_BY_USER';
+      req.reviewedById = currentUserId;
+      req.reviewedAt = new Date();
+      await this.joinRequestRepository.save(req);
+      return { success: true, conversationId: req.conversationId };
+    }
+
+    if (this.banRepository) {
+      const banned = await this.banRepository.findOne({
+        where: {
+          conversationId: req.conversationId,
+          userId: currentUserId,
+          deletedAt: IsNull(),
+        },
+      });
+      if (banned) {
+        req.status = 'REJECTED';
+        await this.joinRequestRepository.save(req);
+        throw new BadRequestException(
+          'Bạn đã bị cấm vĩnh viễn khỏi nhóm trò chuyện này',
+        );
+      }
+    }
+
+    req.status = 'APPROVED';
+    req.reviewedById = currentUserId;
+    req.reviewedAt = new Date();
+    await this.joinRequestRepository.save(req);
+
+    const activeMembers = await this.memberRepository.find({
+      where: { conversationId: req.conversationId, deletedAt: IsNull() },
+      select: ['userId'],
+    });
+    const existingMemberIds = activeMembers.map((m) => m.userId);
+    if (!existingMemberIds.includes(currentUserId)) {
+      const inviterUser =
+        req.invitedBy ??
+        ({
+          id: req.invitedById ?? currentUserId,
+          fullName: 'Thành viên',
+        } as User);
+      const targetUser =
+        req.targetUser ??
+        (await this.userRepository.findOne({ where: { id: currentUserId } }))!;
+      await this.finalizeAddUserToGroup({
+        conversation: req.conversation,
+        targetUser,
+        inviter: inviterUser,
+        existingMemberIds,
+      });
+    }
+
+    return { success: true, conversationId: req.conversationId };
   }
 
   /**

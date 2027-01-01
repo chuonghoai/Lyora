@@ -146,3 +146,45 @@ export function useUnfriendMutation() {
     onSuccess: (updated) => invalidateFriendshipRelatedQueries(queryClient, updated),
   });
 }
+
+export function useFollowUserMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => profileService.followUser(userId),
+    onSuccess: (status, userId) => {
+      queryClient.setQueryData<PublicUserProfile>(userKeys.profilePage(userId), (prev) =>
+        prev
+          ? {
+              ...prev,
+              isFollowing: status.isFollowing,
+              followersCount: status.followersCount,
+              followingCount: status.followingCount,
+            }
+          : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: userKeys.profilePage('me') });
+      void queryClient.invalidateQueries({ queryKey: userKeys.profilePage(userId) });
+    },
+  });
+}
+
+export function useUnfollowUserMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => profileService.unfollowUser(userId),
+    onSuccess: (status, userId) => {
+      queryClient.setQueryData<PublicUserProfile>(userKeys.profilePage(userId), (prev) =>
+        prev
+          ? {
+              ...prev,
+              isFollowing: status.isFollowing,
+              followersCount: status.followersCount,
+              followingCount: status.followingCount,
+            }
+          : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: userKeys.profilePage('me') });
+      void queryClient.invalidateQueries({ queryKey: userKeys.profilePage(userId) });
+    },
+  });
+}

@@ -365,13 +365,50 @@ export const ClientSupportView: React.FC = () => {
                   )}
                 </div>
 
-                <div className="rounded-xl border border-border bg-background/60 p-4">
-                  <p className="text-xs font-semibold text-muted mb-1.5">
-                    Mô tả chi tiết
-                  </p>
-                  <p className="text-sm text-foreground leading-relaxed whitespace-pre-line break-words">
-                    {ctrl.requestDetail.description}
-                  </p>
+                <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
+                  <div>
+                    <p className="text-xs font-semibold text-muted mb-1.5">
+                      Mô tả chi tiết
+                    </p>
+                    <p className="text-sm text-foreground leading-relaxed whitespace-pre-line break-words">
+                      {ctrl.requestDetail.description}
+                    </p>
+                  </div>
+                  {ctrl.requestDetail.attachments &&
+                    ctrl.requestDetail.attachments.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-semibold text-muted">
+                          Tệp đính kèm ({ctrl.requestDetail.attachments.length})
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {ctrl.requestDetail.attachments.map((att) =>
+                            att.type === 'IMAGE' ? (
+                              <a
+                                key={att.id}
+                                href={att.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block aspect-video overflow-hidden rounded-xl border border-border bg-card"
+                              >
+                                <AppImage
+                                  src={att.url}
+                                  alt={att.fileName || 'Ảnh đính kèm hỗ trợ'}
+                                  className="h-full w-full rounded-none object-cover"
+                                />
+                              </a>
+                            ) : (
+                              <video
+                                key={att.id}
+                                src={att.url}
+                                controls
+                                preload="metadata"
+                                className="aspect-video w-full rounded-xl border border-border bg-foreground/10 object-cover"
+                              />
+                            ),
+                          )}
+                        </div>
+                      </div>
+                    )}
                 </div>
 
                 {ctrl.requestDetail.members.some(
@@ -475,12 +512,15 @@ export const ClientSupportView: React.FC = () => {
         title={ctrl.title}
         category={ctrl.category}
         description={ctrl.description}
+        pendingMedia={ctrl.pendingMedia}
         errors={ctrl.formErrors}
         isSubmitting={ctrl.isSubmittingRequest}
         onClose={ctrl.handleCloseCreateModal}
         onTitleChange={ctrl.handleTitleChange}
         onCategoryChange={ctrl.handleCategoryChange}
         onDescriptionChange={ctrl.handleDescriptionChange}
+        onPickMediaFiles={ctrl.handlePickMediaFiles}
+        onRemovePendingMedia={ctrl.handleRemovePendingMedia}
         onSubmit={ctrl.handleSubmitCreateRequest}
       />
     </div>

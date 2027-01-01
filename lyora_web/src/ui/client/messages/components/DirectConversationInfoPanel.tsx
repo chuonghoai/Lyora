@@ -22,6 +22,8 @@ export interface DirectConversationInfoPanelProps {
   isBlockedByMe?: boolean;
   onBlockUser?: (userId: string, fullName: string) => void;
   onUnblockUser?: (userId: string, fullName: string) => void;
+  isUpdatingAiSummary?: boolean;
+  onToggleAiSummary?: (enabled: boolean) => void;
 }
 
 export const DirectConversationInfoPanel: React.FC<
@@ -37,6 +39,8 @@ export const DirectConversationInfoPanel: React.FC<
   isBlockedByMe = false,
   onBlockUser,
   onUnblockUser,
+  isUpdatingAiSummary = false,
+  onToggleAiSummary,
 }) => {
   const partner = useMemo(() => {
     if (conversation.members && conversation.members.length > 0) {
@@ -150,6 +154,40 @@ export const DirectConversationInfoPanel: React.FC<
               onClick={onOpenGroupModal}
               title="Tạo nhóm trò chuyện"
             />
+          </div>
+        )}
+
+        {/* Mục 12: Cài đặt AI tóm tắt tin nhắn */}
+        {onToggleAiSummary && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-border/70 bg-card">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground">
+                AI tóm tắt tin nhắn
+              </p>
+              <p className="text-[11px] text-muted">
+                {conversation.aiSummaryPendingAction
+                  ? 'Đang chờ đối phương xác nhận'
+                  : conversation.aiSummaryEnabled
+                    ? 'Đang bật (cần hai bên đồng ý để tắt)'
+                    : 'Đang tắt (cần hai bên đồng ý để bật)'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(conversation.aiSummaryEnabled)}
+              disabled={isUpdatingAiSummary || Boolean(conversation.aiSummaryPendingAction)}
+              onClick={() => onToggleAiSummary(!conversation.aiSummaryEnabled)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                conversation.aiSummaryEnabled ? 'bg-primary' : 'bg-border'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-card transition-transform ${
+                  conversation.aiSummaryEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
           </div>
         )}
 

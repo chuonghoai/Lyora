@@ -44,10 +44,20 @@ export interface SupportHistoryItemResponse {
   actor: SupportUserSummary | null;
 }
 
+export interface SupportRequestAttachment {
+  id: string;
+  type: 'IMAGE' | 'VIDEO';
+  url: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+  size?: number | null;
+}
+
 export interface SupportRequestSummaryRef {
   id: string;
   title: string;
   description: string;
+  attachments?: SupportRequestAttachment[];
   category: SupportRequestCategory;
   status: SupportRequestStatus;
   acceptedAt: Date | null;
@@ -112,6 +122,7 @@ export interface SupportRequestItemResponse {
   clientId: string;
   title: string;
   description: string;
+  attachments?: SupportRequestAttachment[];
   category: SupportRequestCategory;
   status: SupportRequestStatus;
   primaryAdminId: string | null;

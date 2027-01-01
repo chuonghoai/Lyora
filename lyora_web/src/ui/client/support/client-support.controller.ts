@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast } from '@/core';
 import {
   createSupportRequestSchema,
+  supportService,
   useClientSupportRequestDetailQuery,
   useClientSupportRequestsQuery,
   useCreateSupportRequestMutation,
@@ -10,6 +11,18 @@ import {
   type SupportRequestCategory,
   type SupportRequestStatus,
 } from '@/features/support';
+import {
+  exceedsSizeLimit,
+  getContentLimits,
+  getFileSizeLimitMessage,
+} from '@/features/system';
+
+export interface PendingSupportMediaFile {
+  id: string;
+  file: File;
+  previewUrl: string;
+  type: 'IMAGE' | 'VIDEO';
+}
 import { ROUTES } from '@/routes/paths';
 
 export type ClientSupportStatusFilter = 'ALL' | SupportRequestStatus;
@@ -50,6 +63,8 @@ export function useClientSupportController() {
   const [category, setCategory] =
     useState<SupportRequestCategory>('ACCOUNT_SUPPORT');
   const [description, setDescription] = useState('');
+  const [pendingMedia, setPendingMedia] = useState<PendingSupportMediaFile[]>([]);
+  const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [formErrors, setFormErrors] = useState<CreateSupportRequestFormErrors>(
     {},
   );
@@ -127,7 +142,56 @@ export function useClientSupportController() {
     setTitle('');
     setCategory('ACCOUNT_SUPPORT');
     setDescription('');
+    setPendingMedia((prev) => {
+      prev.forEach((item) => {
+        if (item.previewUrl.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
+      });
+      return [];
+    });
     setFormErrors({});
+  };
+
+  const handlePickMediaFiles = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const maxFiles = getContentLimits().messageMaxFiles ?? 10;
+    const files = Array.from(fileList);
+    const next: PendingSupportMediaFile[] = [];
+    for (const file of files) {
+      if (pendingMedia.length + next.length >= maxFiles) {
+        toast.warning(`Tối đa ${maxFiles} ảnh/video cho mỗi yêu cầu hỗ trợ.`);
+        break;
+      }
+      if (exceedsSizeLimit(file, 'messageMaxFileSizeMb')) {
+        toast.error(getFileSizeLimitMessage(file.name, 'messageMaxFileSizeMb'));
+        continue;
+      }
+      const mime = file.type.toLowerCase();
+      const isImage = mime.startsWith('image/');
+      const isVideo = ['video/mp4', 'video/webm', 'video/quicktime'].includes(mime);
+      if (!isImage && !isVideo) {
+        toast.error(`Tệp "${file.name}" không phải ảnh hoặc video được hỗ trợ.`);
+        continue;
+      }
+      next.push({
+        id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        type: isImage ? 'IMAGE' : 'VIDEO',
+      });
+    }
+    if (next.length > 0) {
+      setPendingMedia((prev) => [...prev, ...next]);
+    }
+  };
+
+  const handleRemovePendingMedia = (id: string) => {
+    setPendingMedia((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target?.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
   };
 
   const handleOpenCreateModal = () => {
@@ -190,7 +254,17 @@ export function useClientSupportController() {
     }
 
     try {
-      const created = await createRequestMutation.mutateAsync(parsed.data);
+      let uploadedAttachments = undefined;
+      if (pendingMedia.length > 0) {
+        setIsUploadingMedia(true);
+        uploadedAttachments = await supportService.uploadSupportMedia(
+          pendingMedia.map((item) => item.file),
+        );
+      }
+      const created = await createRequestMutation.mutateAsync({
+        ...parsed.data,
+        ...(uploadedAttachments ? { attachments: uploadedAttachments } : {}),
+      });
       toast.success('Đã gửi yêu cầu hỗ trợ. Quản trị viên sẽ sớm tiếp nhận.');
       resetCreateForm();
       setIsCreateModalOpen(false);
@@ -207,6 +281,8 @@ export function useClientSupportController() {
           ? error.message
           : 'Không thể gửi yêu cầu hỗ trợ. Vui lòng thử lại.',
       );
+    } finally {
+      setIsUploadingMedia(false);
     }
   };
 
@@ -226,8 +302,9 @@ export function useClientSupportController() {
     title,
     category,
     description,
+    pendingMedia,
     formErrors,
-    isSubmittingRequest: createRequestMutation.isPending,
+    isSubmittingRequest: createRequestMutation.isPending || isUploadingMedia,
     handleSelectRequest,
     handleClearSelectedRequest,
     handleOpenSupportConversation,
@@ -239,6 +316,8 @@ export function useClientSupportController() {
     handleTitleChange,
     handleCategoryChange,
     handleDescriptionChange,
+    handlePickMediaFiles,
+    handleRemovePendingMedia,
     handleSubmitCreateRequest,
     handlePrefetchRequest,
     handlePrefetchConversation,

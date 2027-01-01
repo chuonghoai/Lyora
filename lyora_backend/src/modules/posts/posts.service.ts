@@ -16,6 +16,7 @@ import {
   EntityManager,
   In,
   IsNull,
+  Not,
   Repository,
   SelectQueryBuilder,
 } from 'typeorm';
@@ -27,6 +28,7 @@ import {
 } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { UserBlocksService } from '../blocks/blocks.service';
+import { FollowsService } from '../follows/follows.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
 import { GroupMember } from '../groups/entities/group-member.entity';
@@ -334,6 +336,8 @@ export class PostsService {
     @Optional()
     private readonly userBlocksService?: UserBlocksService,
     @Optional()
+    private readonly followsService?: FollowsService,
+    @Optional()
     @InjectRepository(PostBookmark)
     private readonly postBookmarkRepository?: Repository<PostBookmark>,
     @Optional()
@@ -533,6 +537,13 @@ export class PostsService {
         authorId: currentUser.id,
         authorName: author?.fullName?.trim() || 'Thành viên nhóm',
         content,
+      });
+    } else if (created.visibility !== PostVisibility.PRIVATE) {
+      await this.notifyFollowersAboutNewPost({
+        post: created,
+        group: targetGroup,
+        actorId: currentUser.id,
+        actorName: author?.fullName?.trim() || 'Người dùng Lyora',
       });
     }
 
@@ -1622,10 +1633,24 @@ export class PostsService {
     const post = await this.assertCanViewPost(currentUser, postId);
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
+    const isAdmin = isAdminRole(currentUser?.role);
+    const blockedUserIds =
+      currentUser && !isAdmin && this.userBlocksService
+        ? await this.userBlocksService.getAllBlockedRelationUserIds(
+            currentUser.id,
+          )
+        : [];
 
     const [rootComments, totalRoots] =
       await this.postCommentRepository.findAndCount({
-        where: { postId: post.id, parentId: IsNull() },
+        where: {
+          postId: post.id,
+          parentId: IsNull(),
+          ...(blockedUserIds.length > 0
+            ? { authorId: Not(In(blockedUserIds)) }
+            : {}),
+        },
+        relations: { author: true },
         order: { createdAt: 'ASC' },
         skip: (page - 1) * limit,
         take: limit,
@@ -1635,7 +1660,14 @@ export class PostsService {
     const replies =
       rootIds.length > 0
         ? await this.postCommentRepository.find({
-            where: { postId: post.id, parentId: In(rootIds) },
+            where: {
+              postId: post.id,
+              parentId: In(rootIds),
+              ...(blockedUserIds.length > 0
+                ? { authorId: Not(In(blockedUserIds)) }
+                : {}),
+            },
+            relations: { author: true },
             order: { createdAt: 'ASC' },
           })
         : [];
@@ -1643,7 +1675,11 @@ export class PostsService {
     const combined = [...rootComments, ...replies];
     const commentIds = combined.map((comment) => comment.id);
     const [commentReactionsSummary, commentMentionsMap] = await Promise.all([
-      this.getCommentReactionsSummary(commentIds, currentUser?.id),
+      this.getCommentReactionsSummary(
+        commentIds,
+        currentUser?.id,
+        blockedUserIds,
+      ),
       this.hashtagsService
         ? this.hashtagsService.loadMentionsByCommentIds(commentIds)
         : Promise.resolve(new Map<string, MentionResponseItem[]>()),
@@ -2264,11 +2300,22 @@ export class PostsService {
       };
     }
 
+    const isAdmin = isAdminRole(currentUser?.role);
+    const blockedUserIds =
+      currentUser && !isAdmin && this.userBlocksService
+        ? await this.userBlocksService.getAllBlockedRelationUserIds(
+            currentUser.id,
+          )
+        : [];
+
     const [rows, totalItems] =
       await this.postCommentReactionRepository.findAndCount({
         where: {
           commentId: comment.id,
           ...(query.reactionType ? { type: query.reactionType } : {}),
+          ...(blockedUserIds.length > 0
+            ? { userId: Not(In(blockedUserIds)) }
+            : {}),
         },
         relations: { user: true },
         order: { createdAt: 'DESC' },
@@ -2276,7 +2323,6 @@ export class PostsService {
         take: limit,
       });
 
-    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostReactionUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
@@ -2508,10 +2554,21 @@ export class PostsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
 
+    const isAdmin = isAdminRole(currentUser?.role);
+    const blockedUserIds =
+      currentUser && !isAdmin && this.userBlocksService
+        ? await this.userBlocksService.getAllBlockedRelationUserIds(
+            currentUser.id,
+          )
+        : [];
+
     const [rows, totalItems] = await this.postReactionRepository.findAndCount({
       where: {
         postId: post.id,
         ...(query.reactionType ? { type: query.reactionType } : {}),
+        ...(blockedUserIds.length > 0
+          ? { userId: Not(In(blockedUserIds)) }
+          : {}),
       },
       relations: { user: true },
       order: { createdAt: 'DESC' },
@@ -2519,7 +2576,6 @@ export class PostsService {
       take: limit,
     });
 
-    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostReactionUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
@@ -2556,15 +2612,27 @@ export class PostsService {
       };
     }
 
+    const isAdmin = isAdminRole(currentUser?.role);
+    const blockedUserIds =
+      currentUser && !isAdmin && this.userBlocksService
+        ? await this.userBlocksService.getAllBlockedRelationUserIds(
+            currentUser.id,
+          )
+        : [];
+
     const [rows, totalItems] = await this.postShareRepository.findAndCount({
-      where: { postId: post.id },
+      where: {
+        postId: post.id,
+        ...(blockedUserIds.length > 0
+          ? { userId: Not(In(blockedUserIds)) }
+          : {}),
+      },
       relations: { user: true },
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
     });
 
-    const isAdmin = isAdminRole(currentUser?.role);
     const items: PostShareUserResponse[] = rows.map((row) => ({
       id: row.id,
       user: {
@@ -2735,6 +2803,94 @@ export class PostsService {
       await this.hashtagsService.invalidateTrendingCache();
     }
     await this.invalidateFeedSnapshot(post.authorId);
+  }
+
+  async removeComment(
+    currentUser: AuthenticatedUser,
+    postId: string,
+    commentId: string,
+  ): Promise<{
+    deletedCommentId: string;
+    deletedCount: number;
+    commentsCount: number;
+  }> {
+    const post = await this.getPostOrThrow(postId);
+    const comment = await this.postCommentRepository.findOne({
+      where: { id: commentId, postId: post.id },
+    });
+    if (!comment) {
+      throw new NotFoundException('Không tìm thấy bình luận');
+    }
+
+    const isAdmin = isAdminRole(currentUser.role);
+    const isCommentAuthor = comment.authorId === currentUser.id;
+    const isPostAuthor = post.authorId === currentUser.id;
+
+    let isGroupAdmin = false;
+    if (
+      post.groupId &&
+      !isCommentAuthor &&
+      !isPostAuthor &&
+      !isAdmin &&
+      this.groupMemberRepository
+    ) {
+      const membership = await this.groupMemberRepository.findOne({
+        where: {
+          groupId: post.groupId,
+          userId: currentUser.id,
+          status: GroupMemberStatus.APPROVED,
+        },
+      });
+      isGroupAdmin =
+        membership?.role === GroupMemberRole.OWNER ||
+        membership?.role === GroupMemberRole.ADMIN;
+    }
+
+    if (!isCommentAuthor && !isPostAuthor && !isAdmin && !isGroupAdmin) {
+      throw new ForbiddenException('Bạn không có quyền xóa bình luận này');
+    }
+
+    const runDelete = async (manager: EntityManager): Promise<number> => {
+      const commentRepo = manager.getRepository(PostComment);
+      const childComments = await commentRepo.find({
+        where: { postId: post.id, parentId: comment.id },
+        select: { id: true },
+      });
+      const targetIds = [comment.id, ...childComments.map((item) => item.id)];
+
+      await manager.delete(CommentMention, { commentId: In(targetIds) });
+      await manager.delete(PostCommentReaction, { commentId: In(targetIds) });
+      await manager.delete(PostComment, { id: In(targetIds) });
+
+      await manager
+        .createQueryBuilder()
+        .update(Post)
+        .set({
+          commentsCount: () =>
+            `GREATEST("commentsCount" - ${targetIds.length}, 0)`,
+        })
+        .where('id = :postId', { postId: post.id })
+        .execute();
+
+      return targetIds.length;
+    };
+
+    const deletedCount = this.dataSource
+      ? await this.dataSource.transaction(runDelete)
+      : await runDelete(this.postRepository.manager);
+
+    const updatedPost = await this.postRepository.findOne({
+      where: { id: post.id },
+      select: { id: true, commentsCount: true },
+    });
+
+    return {
+      deletedCommentId: comment.id,
+      deletedCount,
+      commentsCount:
+        updatedPost?.commentsCount ??
+        Math.max(0, (post.commentsCount ?? 0) - deletedCount),
+    };
   }
 
   async remove(currentUser: AuthenticatedUser, id: string): Promise<void> {
@@ -3372,8 +3528,6 @@ export class PostsService {
       ]),
     );
 
-    const comments = [...rawComments].reverse();
-
     const needFriendLookup =
       Boolean(currentUserId) &&
       !isAdmin &&
@@ -3382,19 +3536,29 @@ export class PostsService {
           orig.visibility === PostVisibility.FRIENDS &&
           orig.authorId !== currentUserId,
       );
+
     const [acceptedFriendIdSet, blockedAuthorIdSet] = await Promise.all([
       needFriendLookup && currentUserId
         ? this.getAcceptedFriendIds(currentUserId).then((ids) => new Set(ids))
         : Promise.resolve(new Set<string>()),
       currentUserId &&
       !isAdmin &&
-      loadedSharedPosts.length > 0 &&
+      (loadedSharedPosts.length > 0 || rawComments.length > 0) &&
       this.userBlocksService
         ? this.userBlocksService
             .getAllBlockedRelationUserIds(currentUserId)
             .then((ids) => new Set(ids))
         : Promise.resolve(new Set<string>()),
     ]);
+
+    const comments = [...rawComments]
+      .reverse()
+      .filter(
+        (comment) =>
+          isAdmin ||
+          comment.authorId === currentUserId ||
+          !blockedAuthorIdSet.has(comment.authorId),
+      );
 
     const sharedPostMap = new Map<string, SharedPostPreviewResponse>();
     for (const orig of loadedSharedPosts) {
@@ -3743,6 +3907,7 @@ export class PostsService {
   private async getCommentReactionsSummary(
     commentIds: string[],
     currentUserId?: string,
+    blockedUserIds: string[] = [],
   ): Promise<{
     breakdownByComment: Map<string, Record<PostReactionType, number>>;
     totalByComment: Map<string, number>;
@@ -3759,20 +3924,24 @@ export class PostsService {
       return { breakdownByComment, totalByComment, userReactionByComment };
     }
 
+    const summaryQb = this.postCommentReactionRepository
+      .createQueryBuilder('cr')
+      .select('cr.commentId', 'commentId')
+      .addSelect('cr.type', 'type')
+      .addSelect('COUNT(cr.id)', 'count')
+      .where('cr.commentId IN (:...commentIds)', { commentIds });
+    if (blockedUserIds.length > 0) {
+      summaryQb.andWhere('cr.userId NOT IN (:...blockedUserIds)', {
+        blockedUserIds,
+      });
+    }
+
     const [groupedRows, myReactions] = await Promise.all([
-      this.postCommentReactionRepository
-        .createQueryBuilder('cr')
-        .select('cr.commentId', 'commentId')
-        .addSelect('cr.type', 'type')
-        .addSelect('COUNT(cr.id)', 'count')
-        .where('cr.commentId IN (:...commentIds)', { commentIds })
-        .groupBy('cr.commentId')
-        .addGroupBy('cr.type')
-        .getRawMany<{
-          commentId: string;
-          type: PostReactionType;
-          count: string;
-        }>(),
+      summaryQb.groupBy('cr.commentId').addGroupBy('cr.type').getRawMany<{
+        commentId: string;
+        type: PostReactionType;
+        count: string;
+      }>(),
       currentUserId
         ? this.postCommentReactionRepository.find({
             select: { commentId: true, type: true },
@@ -3798,6 +3967,70 @@ export class PostsService {
     }
 
     return { breakdownByComment, totalByComment, userReactionByComment };
+  }
+
+  async notifyFollowersAboutNewPost(params: {
+    post: Post;
+    group?: Group | null;
+    actorId: string;
+    actorName: string;
+  }): Promise<void> {
+    if (
+      !this.followsService ||
+      !this.notificationsService ||
+      params.post.visibility === PostVisibility.PRIVATE
+    ) {
+      return;
+    }
+
+    const followerIds = await this.followsService.getFollowerIds(
+      params.actorId,
+    );
+    if (followerIds.length === 0) return;
+
+    let eligibleIds = await this.filterViewableMentionRecipients(
+      params.actorId,
+      params.post.visibility,
+      followerIds.filter((id) => id !== params.actorId),
+    );
+
+    if (
+      params.group &&
+      params.group.privacy === GroupPrivacy.PRIVATE &&
+      this.groupMemberRepository &&
+      eligibleIds.length > 0
+    ) {
+      const members = await this.groupMemberRepository.find({
+        where: {
+          groupId: params.group.id,
+          userId: In(eligibleIds),
+          status: GroupMemberStatus.APPROVED,
+        },
+        select: { userId: true },
+      });
+      const memberSet = new Set(members.map((m) => m.userId));
+      eligibleIds = eligibleIds.filter((id) => memberSet.has(id));
+    }
+
+    if (eligibleIds.length === 0) return;
+
+    const snippet = params.post.content.trim().slice(0, 80);
+    const description = snippet
+      ? `${params.actorName} vừa đăng bài viết mới: "${snippet}"`
+      : `${params.actorName} vừa đăng một bài viết mới.`;
+
+    await Promise.all(
+      eligibleIds.map((recipientId) =>
+        this.notificationsService!.createNotice({
+          recipientId,
+          actorId: params.actorId,
+          type: NotificationType.FOLLOWED_USER_POST,
+          title: 'Bài viết mới từ người bạn theo dõi',
+          description,
+          targetPath: `/post/${params.post.id}`,
+        }).catch(() => undefined),
+      ),
+    );
   }
 
   private async filterViewableMentionRecipients(

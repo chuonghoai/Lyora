@@ -29,7 +29,7 @@ Luồng xử lý chuẩn:
 
 | Layer / Vị trí | Cần kiểm tra gì khi nghiệp vụ thay đổi? |
 | :--- | :--- |
-| **Guards & Auth** (`src/common/guards/`, `src/modules/auth/`) | Quyền truy cập theo vai trò (`ADMIN`, `STAFF`, `CLIENT`), kiểm tra ownership tài nguyên. |
+| **Guards & Auth** (`src/common/guards/`, `src/modules/auth/`) | Quyền truy cập theo vai trò (`SUPER_ADMIN`, `ADMIN`, `CLIENT`), kiểm tra ownership tài nguyên. |
 | **DTO & Validation** (`src/modules/*/dto/`) | Rule `class-validator`, whitelist/transform của `ValidationPipe`, thông báo lỗi Tiếng Việt rõ ràng. |
 | **Controller** (`src/modules/*/*.controller.ts`) | Route path, HTTP verb, query/param/body binding, Swagger/response format qua `TransformResponse`. |
 | **Service & Business Logic** (`src/modules/*/*.service.ts`) | Quy tắc xử lý mới, transaction/rollback khi ghi nhiều bảng, side effects (notification, counter, event), các service khác đang inject service này. |

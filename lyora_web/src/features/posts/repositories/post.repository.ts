@@ -95,6 +95,16 @@ export interface IPostRepository {
     parentId?: string | null,
     mentions?: TextMentionInput[],
   ): Promise<ApiResponse<PostComment>>;
+  deleteComment(
+    postId: string,
+    commentId: string,
+  ): Promise<
+    ApiResponse<{
+      deletedCommentId: string;
+      deletedCount: number;
+      commentsCount: number;
+    }>
+  >;
   getAdminPostStatistics(): Promise<ApiResponse<AdminPostStatistics>>;
   getAdminTopLikedPosts(
     params: AdminTopLikedPostsQueryParams,
@@ -360,6 +370,32 @@ export class PostRepository implements IPostRepository {
         ...(parentId ? { parentId } : {}),
         ...(mentions && mentions.length > 0 ? { mentions } : {}),
       },
+    );
+  }
+
+  async deleteComment(
+    postId: string,
+    commentId: string,
+  ): Promise<
+    ApiResponse<{
+      deletedCommentId: string;
+      deletedCount: number;
+      commentsCount: number;
+    }>
+  > {
+    return apiClient.delete<
+      ApiResponse<{
+        deletedCommentId: string;
+        deletedCount: number;
+        commentsCount: number;
+      }>,
+      ApiResponse<{
+        deletedCommentId: string;
+        deletedCount: number;
+        commentsCount: number;
+      }>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
     );
   }
 

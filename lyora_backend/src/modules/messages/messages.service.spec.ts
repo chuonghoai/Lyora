@@ -485,6 +485,7 @@ describe('MessagesService', () => {
         image: 2,
         video: 0,
         audio: 1,
+        file: 0,
         post: 0,
       });
       expect(res.items).toHaveLength(1);

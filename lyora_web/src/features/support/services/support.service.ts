@@ -20,6 +20,7 @@ import type {
   SupportConversationDetail,
   SupportConversationMember,
   SupportConversationSummary,
+  SupportRequestAttachment,
   SupportRequestDetail,
   SupportRequestItem,
   SupportRequestStatus,
@@ -60,6 +61,11 @@ export class SupportService {
 
   constructor(repository: SupportRepository = supportRepository) {
     this.repository = repository;
+  }
+
+  async uploadSupportMedia(files: File[]): Promise<SupportRequestAttachment[]> {
+    const response = await this.repository.uploadSupportMedia(files);
+    return response.data ?? [];
   }
 
   async createRequest(

@@ -8,29 +8,29 @@ web
 
 ## Users
 
-- **Người dùng cá nhân (Client / End Users):** Người dùng tham gia mạng xã hội để kết nối bạn bè, chia sẻ suy nghĩ, hình ảnh, bài viết; tương tác, bình luận, chia sẻ nội dung; nhắn tin trò chuyện và gọi điện trực tiếp với bạn bè trong thời gian thực.
-- **Quản trị viên & Kiểm duyệt viên (Admin / Moderator):** Đội ngũ quản trị hệ thống phụ trách giám sát dòng nội dung trên nền tảng, đăng tải thông báo/bài viết chính thức, kiểm duyệt và khóa các bài viết vi phạm tiêu chuẩn cộng đồng, đồng thời quản lý người dùng và cấu hình các tính năng của trang web.
+- **Người dùng cá nhân (Client / End Users):** Người dùng tham gia mạng xã hội để kết nối bạn bè, theo dõi người dùng, chia sẻ suy nghĩ, hình ảnh, video, bài viết; tương tác, bình luận, chia sẻ nội dung và nhắn tin trò chuyện thời gian thực.
+- **Quản trị viên & Quản trị cấp cao (`ADMIN` / `SUPER_ADMIN`):** Đội ngũ quản trị hệ thống phụ trách giám sát dòng nội dung trên nền tảng, đăng tải thông báo/bài viết chính thức, kiểm duyệt và khóa các bài viết vi phạm tiêu chuẩn cộng đồng, hỗ trợ người dùng, đồng thời quản lý tài khoản và cấu hình các tính năng của trang web.
 
 ## Product Purpose
 
-Lyora là nền tảng mạng xã hội và truyền thông tương tác hiện đại, giúp kết nối mọi người thông qua việc chia sẻ bài viết, nhắn tin và gọi điện trực tuyến. Sản phẩm hướng tới xây dựng một không gian giao tiếp gắn kết, lành mạnh, có tính tương tác cao và kiểm duyệt nội dung văn minh.
+Lyora là nền tảng mạng xã hội và truyền thông tương tác hiện đại, giúp kết nối mọi người thông qua việc chia sẻ bài viết, tham gia hội nhóm và nhắn tin thời gian thực. Sản phẩm hướng tới xây dựng một không gian giao tiếp gắn kết, lành mạnh, có tính tương tác cao và kiểm duyệt nội dung văn minh.
 
 ## Positioning
 
-Mạng xã hội tập trung vào sự kết nối chân thực và giao tiếp tức thời, tích hợp mượt mà giữa dòng thời gian bài viết (Social Feed) và kênh liên lạc trực tiếp (Tin nhắn & Cuộc gọi thời gian thực) trên một giao diện thống nhất, tinh gọn và thân thiện với người dùng Việt Nam.
+Mạng xã hội tập trung vào sự kết nối chân thực và giao tiếp tức thời, tích hợp mượt mà giữa dòng thời gian bài viết (Social Feed) và kênh liên lạc trực tiếp (Tin nhắn thời gian thực) trên một giao diện thống nhất, tinh gọn và thân thiện với người dùng Việt Nam.
 
 ## Operating Context
 
 - **Môi trường hoạt động:** Ứng dụng web hiện đại trên trình duyệt máy tính (Desktop Web) và thiết bị di động (Mobile Web).
-- **Quy trình hoạt động Client:** Đăng nhập → Lướt bảng tin bài viết → Đăng bài viết cá nhân → Bày tỏ cảm xúc / Bình luận / Chia sẻ bài viết → Nhắn tin trao đổi riêng/nhóm → Gọi điện thoại/video call với bạn bè.
+- **Quy trình hoạt động Client:** Đăng nhập → Lướt bảng tin bài viết → Đăng bài viết cá nhân → Bày tỏ cảm xúc / Bình luận / Chia sẻ bài viết → Kết bạn & theo dõi người dùng → Tham gia hội nhóm → Nhắn tin trao đổi riêng/nhóm thời gian thực.
 - **Quy trình hoạt động Admin:** Đăng nhập bảng điều khiển quản trị → Xuất bản bài viết/thông báo hệ thống → Giám sát luồng bài viết từ người dùng → Thực hiện kiểm duyệt, ẩn hoặc khóa bài viết vi phạm → Quản lý danh sách tài khoản và bật/tắt các tính năng hệ thống.
 
 ## Capabilities and Constraints
 
 - **Phạm vi chức năng cốt lõi (Core Capabilities):**
-  - *Phân hệ Client (`src/ui/client`):* Đăng bài viết đa phương tiện, chia sẻ và tương tác bài viết (like, comment, share), nhắn tin trò chuyện trực tiếp (chat), gọi điện thoại/video thời gian thực với bạn bè.
+  - *Phân hệ Client (`src/ui/client`):* Đăng bài viết đa phương tiện, chia sẻ và tương tác bài viết (like, comment, share), kết bạn & theo dõi, tham gia hội nhóm, nhắn tin trò chuyện thời gian thực (chat 1-1 & nhóm).
   - *Phân hệ Admin (`src/ui/admin`):* Đăng bài viết chính thức của hệ thống, quản lý danh sách bài viết, công cụ kiểm duyệt & khóa bài viết người dùng vi phạm, quản lý người dùng và cấu hình tính năng trang web.
-  - *Phân hệ Xác thực (`src/ui/auth`):* Đăng nhập, đăng ký tài khoản, phân quyền truy cập theo vai trò (`CLIENT`, `ADMIN`, `STAFF`).
+  - *Phân hệ Xác thực (`src/ui/auth`):* Đăng nhập, đăng ký tài khoản, phân quyền truy cập theo vai trò (`CLIENT`, `ADMIN`, `SUPER_ADMIN`).
 - **Phạm vi ngoài lề (Out of Scope):**
   - Không bao gồm các hoạt động thương mại điện tử, mua bán hàng hóa, thanh toán đơn hàng hay cấp phát key bản quyền phần mềm.
 - **Ràng buộc kỹ thuật & Kiến trúc (Technical Constraints):**
@@ -53,7 +53,7 @@ Mạng xã hội tập trung vào sự kết nối chân thực và giao tiếp 
 
 ## Product Principles
 
-1. **Kết nối trực tiếp & Tức thời (Direct & Real-time):** Trải nghiệm đăng bài, tương tác, nhắn tin và gọi điện phải đạt độ phản hồi nhanh nhạy, mượt mà và tin cậy cao.
+1. **Kết nối trực tiếp & Tức thời (Direct & Real-time):** Trải nghiệm đăng bài, tương tác, thông báo và nhắn tin phải đạt độ phản hồi nhanh nhạy, mượt mà và tin cậy cao.
 2. **Minh bạch & Văn minh (Safety & Moderation):** Nội dung cộng đồng được kiểm duyệt công tâm, quy trình khóa/ẩn bài viết vi phạm rõ ràng nhằm bảo vệ môi trường tương tác lành mạnh.
 3. **Tinh gọn & Tập trung (Clarity over Clutter):** Giao diện loại bỏ hoàn toàn các yếu tố thương mại rườm rà hay AI-slop; tập trung tối đa vào nội dung bài viết và trải nghiệm kết nối con người.
 4. **Nhất quán chuẩn mực (Unified Identity):** Tuyệt đối tuân thủ ngôn ngữ tiếng Việt tự nhiên và hệ thống Design Tokens đồng bộ từ cổng người dùng đến bảng quản trị.

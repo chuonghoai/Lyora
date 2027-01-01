@@ -9,11 +9,14 @@ import { ChatAudioPlayer } from './ChatAudioPlayer';
 import {
   ChatAudioWaveIcon,
   ChatChevronRightIcon,
+  ChatDownloadIcon,
+  ChatFileIcon,
   ChatImageIcon,
   ChatPlayIcon,
   ChatPostLinkIcon,
   ChatVideoIcon,
 } from './ChatIcons';
+import { downloadChatAttachment, formatChatFileSize } from './chatMessageHelpers';
 import type { ChatMediaLightboxItem } from './ChatMediaLightboxModal';
 import { ChatPostEmbedCard } from './ChatPostEmbedCard';
 import { ChatSharedMediaModal } from './ChatSharedMediaModal';
@@ -29,7 +32,8 @@ const FILTER_OPTIONS: Array<{ value: ConversationMediaFilter; label: string }> =
   { value: 'ALL', label: 'Tất cả' },
   { value: 'IMAGE', label: 'Ảnh' },
   { value: 'VIDEO', label: 'Video' },
-  { value: 'AUDIO', label: 'Âm thanh' },
+  { value: 'AUDIO', label: 'Thoại' },
+  { value: 'FILE', label: 'Tệp' },
   { value: 'POST', label: 'Bài viết' },
 ];
 
@@ -48,7 +52,7 @@ export const ChatSharedMediaSection: React.FC<ChatSharedMediaSectionProps> = ({
 
   const data = mediaQuery.data;
   const items = data?.items ?? [];
-  const counts = data?.counts ?? { all: 0, image: 0, video: 0, audio: 0, post: 0 };
+  const counts = data?.counts ?? { all: 0, image: 0, video: 0, audio: 0, file: 0, post: 0 };
 
   const visualLightboxItems: ChatMediaLightboxItem[] = items
     .filter(
@@ -97,7 +101,7 @@ export const ChatSharedMediaSection: React.FC<ChatSharedMediaSectionProps> = ({
         <div
           role="tablist"
           aria-label="Lọc phương tiện hội thoại"
-          className="grid grid-cols-5 gap-1 rounded-xl border border-border bg-card p-1"
+          className="grid grid-cols-6 gap-1 rounded-xl border border-border bg-card p-1"
         >
           {FILTER_OPTIONS.map((opt) => (
             <button
@@ -247,6 +251,49 @@ export const ChatSharedMediaSection: React.FC<ChatSharedMediaSectionProps> = ({
                       variant="incoming"
                       compact
                     />
+                  </div>
+                ))}
+            </div>
+          )}
+
+          {/* Danh sách Tệp tài liệu */}
+          {items.some((i) => i.type === 'FILE') && (
+            <div className="space-y-2">
+              {items
+                .filter((i) => i.type === 'FILE' && i.url)
+                .map((fileItem) => (
+                  <div
+                    key={fileItem.id}
+                    className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5"
+                  >
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+                      <ChatFileIcon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-medium text-foreground">
+                        {fileItem.fileName || 'Tệp đính kèm'}
+                      </p>
+                      <p className="text-[10px] text-muted">
+                        {formatChatFileSize(fileItem.size) || 'Tài liệu'} · {formatRelativeTime(fileItem.createdAt)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadChatAttachment({
+                          id: fileItem.id,
+                          type: 'FILE',
+                          url: fileItem.url as string,
+                          fileName: fileItem.fileName,
+                          mimeType: fileItem.mimeType,
+                          size: fileItem.size,
+                        })
+                      }
+                      aria-label={`Tải xuống ${fileItem.fileName || 'tệp'}`}
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted hover:text-primary cursor-pointer"
+                    >
+                      <ChatDownloadIcon className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 ))}
             </div>

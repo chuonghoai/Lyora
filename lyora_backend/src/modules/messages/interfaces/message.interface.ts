@@ -13,7 +13,7 @@ import {
 
 export interface MessageAttachment {
   id: string;
-  type: 'IMAGE' | 'VIDEO' | 'AUDIO';
+  type: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
   url: string;
   thumbnailUrl?: string | null;
   fileName?: string | null;
@@ -63,6 +63,7 @@ export interface MessageReplyPreview {
   attachments?: MessageAttachment[];
   sharedPost?: MessageSharedPostPreview | null;
   isDeleted?: boolean;
+  isRecalled?: boolean;
 }
 
 export type MessageReactionBreakdown = Record<MessageReactionType, number>;
@@ -113,8 +114,23 @@ export interface MessageResponse {
   replyTo: MessageReplyPreview | null;
   reactions?: MessageReactionSummary;
   clientMessageId: string | null;
+  isRecalled?: boolean;
+  recalledAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MessageRecalledPayload {
+  scope: MessageConversationScope;
+  conversationId: string;
+  messageId: string;
+  recalledBy: string;
+  recalledAt: string;
+}
+
+export interface PaginatedMessageSearchResponse {
+  items: MessageResponse[];
+  meta: PaginationMetaDto;
 }
 
 export interface PaginatedMessagesResponse {
@@ -126,7 +142,7 @@ export interface PaginatedMessagesResponse {
 export interface ConversationMediaItemResponse {
   id: string;
   messageId: string;
-  type: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
+  type: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'POST';
   url: string | null;
   thumbnailUrl: string | null;
   fileName: string | null;
@@ -147,6 +163,7 @@ export interface PaginatedConversationMediaResponse {
     image: number;
     video: number;
     audio: number;
+    file?: number;
     post: number;
   };
   meta: PaginationMetaDto;

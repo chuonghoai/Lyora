@@ -2,7 +2,7 @@ import type { PaginationMeta, UserRole } from '@/core';
 import type { PostMediaItem, PostVisibility } from '@/features/posts';
 
 export type MessageConversationScope = 'SOCIAL' | 'SUPPORT';
-export type MessageType = 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST' | 'SYSTEM';
+export type MessageType = 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'POST' | 'SYSTEM';
 export type MessageReactionType =
   | 'LIKE'
   | 'LOVE'
@@ -10,7 +10,7 @@ export type MessageReactionType =
   | 'WOW'
   | 'SAD'
   | 'ANGRY';
-export type ConversationMediaFilter = 'ALL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
+export type ConversationMediaFilter = 'ALL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'POST';
 export type MessageDeliveryStatus = 'SENDING' | 'SENT' | 'FAILED';
 export type ChatConversationTypeTag =
   | 'DIRECT'
@@ -30,11 +30,12 @@ export interface MessageReplyPreview {
   attachments?: MessageAttachment[];
   sharedPost?: MessageSharedPostPreview | null;
   isDeleted?: boolean;
+  isRecalled?: boolean;
 }
 
 export interface MessageAttachment {
   id: string;
-  type: 'IMAGE' | 'VIDEO' | 'AUDIO';
+  type: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
   url: string;
   thumbnailUrl?: string | null;
   fileName?: string | null;
@@ -124,6 +125,8 @@ export interface ChatMessage {
   replyTo?: MessageReplyPreview | null;
   reactions?: MessageReactionSummary;
   clientMessageId: string | null;
+  isRecalled?: boolean;
+  recalledAt?: string | null;
   createdAt: string;
   updatedAt: string;
   deliveryStatus?: MessageDeliveryStatus;
@@ -141,7 +144,7 @@ export interface PaginatedMessages {
 export interface ConversationMediaItem {
   id: string;
   messageId: string;
-  type: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
+  type: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'POST';
   url: string | null;
   thumbnailUrl: string | null;
   fileName: string | null;
@@ -162,8 +165,22 @@ export interface PaginatedConversationMedia {
     image: number;
     video: number;
     audio: number;
+    file?: number;
     post: number;
   };
+  meta: PaginationMeta;
+}
+
+export interface MessageRecalledEvent {
+  scope: MessageConversationScope;
+  conversationId: string;
+  messageId: string;
+  recalledBy: string;
+  recalledAt: string;
+}
+
+export interface PaginatedMessageSearch {
+  items: ChatMessage[];
   meta: PaginationMeta;
 }
 

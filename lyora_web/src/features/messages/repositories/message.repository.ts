@@ -10,9 +10,11 @@ import type {
   MessageReactionType,
   MessageReactionUpdatedEvent,
   MessageReadEvent,
+  MessageRecalledEvent,
   MessageSharedPostPreview,
   MessageUnreadSummary,
   PaginatedConversationMedia,
+  PaginatedMessageSearch,
   PaginatedMessages,
   ChatMessage,
   ReactMessageRealtimePayload,
@@ -54,6 +56,15 @@ export interface IMessageRepository {
   removeMessageReactionRealtime(
     payload: RemoveMessageReactionRealtimePayload,
   ): Promise<MessageReactionUpdatedEvent>;
+  recallMessageRest(
+    messageId: string,
+  ): Promise<ApiResponse<MessageRecalledEvent>>;
+  recallMessageRealtime(messageId: string): Promise<MessageRecalledEvent>;
+  searchMessages(
+    scope: MessageConversationScope,
+    conversationId: string,
+    params: { q: string; page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedMessageSearch>>;
   emitTypingStart(scope: MessageConversationScope, conversationId: string): boolean;
   emitTypingStop(scope: MessageConversationScope, conversationId: string): boolean;
   getConversationSummaries(
@@ -199,6 +210,36 @@ export class MessageRepository implements IMessageRepository {
       RemoveMessageReactionRealtimePayload,
       MessageReactionUpdatedEvent
     >('message.reaction.remove', payload);
+  }
+
+  recallMessageRest(
+    messageId: string,
+  ): Promise<ApiResponse<MessageRecalledEvent>> {
+    return apiClient.post<
+      ApiResponse<MessageRecalledEvent>,
+      ApiResponse<MessageRecalledEvent>
+    >(`${this.endpoint}/${encodeURIComponent(messageId)}/recall`);
+  }
+
+  recallMessageRealtime(messageId: string): Promise<MessageRecalledEvent> {
+    return webSocketService.emitWithAck<
+      { messageId: string },
+      MessageRecalledEvent
+    >('message.recall', { messageId });
+  }
+
+  searchMessages(
+    scope: MessageConversationScope,
+    conversationId: string,
+    params: { q: string; page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedMessageSearch>> {
+    return apiClient.get<
+      ApiResponse<PaginatedMessageSearch>,
+      ApiResponse<PaginatedMessageSearch>
+    >(
+      `${this.endpoint}/${scope}/${encodeURIComponent(conversationId)}/search`,
+      { params },
+    );
   }
 
   emitTypingStart(

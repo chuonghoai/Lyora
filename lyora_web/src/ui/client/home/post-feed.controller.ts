@@ -23,6 +23,7 @@ import {
   useCreateCommentMutation,
   useCreatePostMutation,
   useDebouncedPostReaction,
+  useDeleteCommentMutation,
   useDeletePostMutation,
   useHidePostMutation,
   useInfinitePostsQuery,
@@ -170,6 +171,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   );
 
   const createPostMutation = useCreatePostMutation();
+  const deleteCommentMutation = useDeleteCommentMutation();
   const deletePostMutation = useDeletePostMutation();
   const submitModerationReviewMutation = useSubmitPostModerationReviewMutation();
   const uploadMediaMutation = useUploadPostMediaMutation();
@@ -1222,6 +1224,18 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleDeleteComment = async (postId: string, commentId: string) => {
+    if (!requireAuthForAction('Vui lòng đăng nhập để xóa bình luận.')) return;
+    try {
+      await deleteCommentMutation.mutateAsync({ postId, commentId });
+      toast.success('Đã xóa bình luận.');
+    } catch (err) {
+      toast.error(
+        isApiError(err) ? err.message : 'Không thể xóa bình luận lúc này.',
+      );
+    }
+  };
+
   const handleDeletePost = async (postId: string) => {
     if (!requireAuthForAction()) return;
     try {
@@ -1516,6 +1530,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     isReactionsError: activeReactionsQuery.isError,
     isSubmittingComment: createCommentMutation.isPending || uploadMediaMutation.isPending,
     isHidingPost: hidePostMutation.isPending,
+    isDeletingComment: deleteCommentMutation.isPending,
     isDeletingPost: deletePostMutation.isPending,
     groupId: options.groupId,
     groupName: options.groupName,
@@ -1580,6 +1595,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     handleClosePostDetail,
     handleOpenUserProfile,
     handleOpenGroup,
+    handleDeleteComment,
     handleDeletePost,
     handleOpenChatWithFriend,
     handleCommentDraftChange,

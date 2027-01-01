@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AppImage, ErrorState } from '@/core';
 import { getSupportConversationTypeLabel } from '@/features/support';
 import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
+import { ChatSearchIcon } from '@/ui/shared/ChatIcons';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import { ChatMessageReactionsModal } from '@/ui/shared/ChatMessageReactionsModal';
+import { ConversationMessageSearchBar } from '@/ui/shared/ConversationMessageSearchBar';
 import type { MessagesController } from '../messages.controller';
 import {
   ArrowLeftIcon,
@@ -21,6 +23,8 @@ export const SupportConversationWorkspace: React.FC<
   SupportConversationWorkspaceProps
 > = ({ controller }) => {
   const conversation = controller.activeSupportConversation;
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [jumpMessageId, setJumpMessageId] = useState<string | null>(null);
 
   if (controller.isLoadingActiveSupportConversation) {
     return (
@@ -121,23 +125,46 @@ export const SupportConversationWorkspace: React.FC<
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={controller.handleToggleInfoPanel}
-          aria-label={
-            controller.isInfoPanelOpen
-              ? 'Đóng chi tiết hội thoại'
-              : 'Xem chi tiết hội thoại'
-          }
-          className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-            controller.isInfoPanelOpen
-              ? 'text-primary'
-              : 'text-foreground hover:text-primary'
-          }`}
-        >
-          <InfoIcon className="h-6 w-6" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsSearchOpen((prev) => !prev)}
+            aria-label="Tìm kiếm tin nhắn trong hội thoại"
+            title="Tìm kiếm tin nhắn"
+            className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              isSearchOpen
+                ? 'text-primary'
+                : 'text-foreground hover:text-primary'
+            }`}
+          >
+            <ChatSearchIcon className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={controller.handleToggleInfoPanel}
+            aria-label={
+              controller.isInfoPanelOpen
+                ? 'Đóng chi tiết hội thoại'
+                : 'Xem chi tiết hội thoại'
+            }
+            className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              controller.isInfoPanelOpen
+                ? 'text-primary'
+                : 'text-foreground hover:text-primary'
+            }`}
+          >
+            <InfoIcon className="h-6 w-6" />
+          </button>
+        </div>
       </header>
+
+      <ConversationMessageSearchBar
+        scope="SUPPORT"
+        conversationId={conversation.id}
+        isOpen={isSearchOpen}
+        onClose={() => setIsSearchOpen(false)}
+        onSelectMessage={(msgId) => setJumpMessageId(msgId)}
+      />
 
       {/* Lock Banner */}
       {isLocked && (
@@ -166,6 +193,8 @@ export const SupportConversationWorkspace: React.FC<
         onLoadOlder={controller.handleLoadOlderMessages}
         typingUsers={controller.typingUsers}
         isLocked={isLocked}
+        externalJumpMessageId={jumpMessageId}
+        onExternalJumpHandled={() => setJumpMessageId(null)}
         emptyTitle={
           isLocked
             ? 'Hội thoại hỗ trợ đã khóa'
@@ -194,6 +223,7 @@ export const SupportConversationWorkspace: React.FC<
         onOpenMessageReactions={controller.handleOpenMessageReactions}
         onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
         onRemoveFailedMessage={controller.handleRemoveFailedMessage}
+        onRecallMessage={(msg) => void controller.handleRecallMessage(msg)}
       />
 
       {/* Unified Rounded Composer */}

@@ -1,19 +1,16 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   AppImage,
   Button,
   EmptyState,
   ErrorState,
-  formatDateTime,
-  formatRelativeTime,
   LoadingSpinner,
   LoadingState,
 } from '@/core';
 import type { FriendDiscoveryItem } from '@/features/friends';
-import type { Post, PostMediaItem } from '@/features/posts';
-import { getClientGroupDetailPath, getClientHashtagPath, getClientPostDetailPath, getClientProfilePath } from '@/routes/paths';
-import { SocialRichText } from '@/ui/shared/SocialRichText';
+import { getClientGroupDetailPath, getClientHashtagPath, getClientProfilePath } from '@/routes/paths';
+import { BlockUserFlowModals } from '@/ui/shared/BlockUserFlowModals';
 import {
   CheckIcon,
   ClockIcon,
@@ -26,7 +23,13 @@ import {
   UsersIcon,
 } from '../home/ClientIcons';
 import { MediaLightboxModal } from '../home/MediaLightboxModal';
-import { PostMediaGallery } from '../home/PostCard';
+import { PostCard } from '../home/PostCard';
+import { PostDetailModal } from '../home/PostDetailModal';
+import { PostEditModal } from '../home/PostEditModal';
+import { PostReactionsModal } from '../home/PostReactionsModal';
+import { PostSharesModal } from '../home/PostSharesModal';
+import { SharePostModal } from '../home/SharePostModal';
+import { PostAppealModal } from '../profile/PostAppealModal';
 import {
   useSearchController,
   type SearchController,
@@ -151,69 +154,8 @@ function PersonResultCard({
   );
 }
 
-function PostResultCard({
-  post,
-  onOpenLightbox,
-}: {
-  post: Post;
-  onOpenLightbox: (items: PostMediaItem[], index: number) => void;
-}): React.ReactElement {
-  return (
-    <article className="rounded-xl border border-border bg-background/40 p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {post.author.avatarUrl ? (
-            <AppImage
-              src={post.author.avatarUrl}
-              alt={post.author.fullName}
-              rounded
-              className="h-8 w-8 shrink-0 border border-border"
-            />
-          ) : (
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-primary-active">
-              {post.author.fullName.charAt(0)}
-            </span>
-          )}
-          <Link
-            to={getClientProfilePath(post.author.id)}
-            className="truncate text-sm font-semibold text-foreground hover:text-primary hover:underline"
-          >
-            {post.author.fullName}
-          </Link>
-        </div>
-
-        {post.createdAt && (
-          <Link
-            to={getClientPostDetailPath(post.id)}
-            title={formatDateTime(post.createdAt)}
-            className="text-xs text-muted hover:text-primary hover:underline shrink-0"
-          >
-            {formatRelativeTime(post.createdAt)}
-          </Link>
-        )}
-      </div>
-
-      {post.content && (
-        <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
-          <SocialRichText content={post.content} mentions={post.mentions} />
-        </p>
-      )}
-
-      {post.media.length > 0 && (
-        <div>
-          <PostMediaGallery media={post.media} onOpenLightbox={onOpenLightbox} />
-        </div>
-      )}
-    </article>
-  );
-}
-
 export default function SearchResultsView(): React.ReactElement {
   const controller = useSearchController();
-  const [lightbox, setLightbox] = useState<{
-    items: PostMediaItem[];
-    index: number;
-  } | null>(null);
 
   const showPeople =
     !controller.isHashtagSearch &&
@@ -472,12 +414,13 @@ export default function SearchResultsView(): React.ReactElement {
                   }}
                 />
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {controller.posts.map((post) => (
-                    <PostResultCard
+                    <PostCard
                       key={post.id}
                       post={post}
-                      onOpenLightbox={(items, index) => setLightbox({ items, index })}
+                      controller={controller.postFeed}
+                      onOpenAppealModal={controller.handleOpenAppealModal}
                     />
                   ))}
 
@@ -498,26 +441,41 @@ export default function SearchResultsView(): React.ReactElement {
             </section>
           )}
 
-      <MediaLightboxModal
-        controller={{
-          lightbox,
-          handleCloseLightbox: () => setLightbox(null),
-          handlePrevLightbox: () =>
-            setLightbox((current) =>
-              current
-                ? {
-                    ...current,
-                    index: (current.index - 1 + current.items.length) % current.items.length,
-                  }
-                : null,
-            ),
-          handleNextLightbox: () =>
-            setLightbox((current) =>
-              current
-                ? { ...current, index: (current.index + 1) % current.items.length }
-                : null,
-            ),
-        }}
+      <PostDetailModal controller={controller.postFeed} />
+      <PostEditModal
+        post={controller.postFeed.editingPost}
+        friends={controller.postFeed.friends}
+        onClose={controller.postFeed.handleCloseEditPost}
+        onOpenLightbox={controller.postFeed.handleOpenLightbox}
+      />
+      <SharePostModal
+        post={controller.postFeed.shareTargetPost}
+        currentUser={controller.postFeed.currentUser}
+        isSubmitting={controller.postFeed.isSharingPost}
+        onClose={controller.postFeed.handleCloseShareModal}
+        onShareToFeed={controller.postFeed.handleShareToFeed}
+        onCopyLink={controller.postFeed.handleCopyShareLink}
+      />
+      <PostReactionsModal controller={controller.postFeed} />
+      <PostSharesModal
+        isOpen={Boolean(controller.postFeed.sharesModalPostId)}
+        shareCount={controller.postFeed.sharesModalPost?.shareCount ?? 0}
+        sharesData={controller.postFeed.sharesData}
+        isLoading={controller.postFeed.isSharesLoading}
+        isError={controller.postFeed.isSharesError}
+        currentUserId={controller.postFeed.currentUser?.id}
+        onClose={controller.postFeed.handleCloseSharesModal}
+        onChangePage={controller.postFeed.handleChangeSharesPage}
+        onRetry={controller.postFeed.handleRetryShares}
+        onOpenUserProfile={controller.postFeed.handleOpenUserProfile}
+      />
+      <MediaLightboxModal controller={controller.postFeed} />
+      <BlockUserFlowModals controller={controller.postFeed.blockFlow} />
+      <PostAppealModal
+        post={controller.appealTargetPost}
+        isSubmitting={controller.isSubmittingAppeal}
+        onClose={controller.handleCloseAppealModal}
+        onSubmitAppeal={controller.handleSubmitPostAppeal}
       />
     </div>
   );

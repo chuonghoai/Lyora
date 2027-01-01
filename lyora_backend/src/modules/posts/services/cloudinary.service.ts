@@ -43,16 +43,35 @@ export class CloudinaryService {
     }
   }
 
-  // Stream buffer lên Cloudinary; âm thanh dùng resource_type 'video'
+  // Stream buffer lên Cloudinary; âm thanh dùng resource_type 'video', tài liệu dùng 'raw'
   uploadStream(
     file: Express.Multer.File,
     folder: string = 'lyora/posts',
   ): Promise<CloudinaryResponse> {
-    const resourceType = file.mimetype.startsWith('image/') ? 'image' : 'video';
+    const resourceType: 'image' | 'video' | 'raw' = file.mimetype.startsWith(
+      'image/',
+    )
+      ? 'image'
+      : file.mimetype.startsWith('video/') || file.mimetype.startsWith('audio/')
+        ? 'video'
+        : 'raw';
+
+    const uploadOptions: {
+      folder: string;
+      resource_type: 'image' | 'video' | 'raw';
+      public_id?: string;
+    } = { folder, resource_type: resourceType };
+
+    if (resourceType === 'raw' && file.originalname) {
+      const safeName = file.originalname
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 80);
+      uploadOptions.public_id = `${Date.now()}_${safeName}`;
+    }
 
     return new Promise<CloudinaryResponse>((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
-        { folder, resource_type: resourceType },
+        uploadOptions,
         (error, result?: UploadApiResponse) => {
           if (error || !result) {
             reject(

@@ -43,6 +43,9 @@ export interface PublicProfileResponseDto {
   friendshipStatus: PublicProfileFriendshipStatus;
   blockStatus?: ProfileBlockStatusDto;
   friendsCount: number;
+  followersCount?: number;
+  followingCount?: number;
+  isFollowing?: boolean;
   mutualFriendsCount: number;
   friendsPreview: ProfileFriendPreviewDto[];
 }

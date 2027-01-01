@@ -35,6 +35,7 @@ export interface IFriendsRepository {
   ): Promise<ApiResponse<{ restored: boolean }>>;
   search(query: string): Promise<ApiResponse<FriendSearchResult>>;
   getReceivedRequests(): Promise<ApiResponse<FriendDiscoveryItem[]>>;
+  getSentRequests(): Promise<ApiResponse<FriendDiscoveryItem[]>>;
   sendRequest(userId: string): Promise<ApiResponse<void>>;
   acceptRequest(userId: string): Promise<ApiResponse<void>>;
   removeRequest(userId: string): Promise<ApiResponse<void>>;
@@ -139,6 +140,13 @@ export class FriendsRepository implements IFriendsRepository {
       ApiResponse<FriendDiscoveryItem[]>,
       ApiResponse<FriendDiscoveryItem[]>
     >(`${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/requests/received`);
+  }
+
+  async getSentRequests(): Promise<ApiResponse<FriendDiscoveryItem[]>> {
+    return apiClient.get<
+      ApiResponse<FriendDiscoveryItem[]>,
+      ApiResponse<FriendDiscoveryItem[]>
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.FRIENDS}/requests/sent`);
   }
 
   async sendRequest(userId: string): Promise<ApiResponse<void>> {

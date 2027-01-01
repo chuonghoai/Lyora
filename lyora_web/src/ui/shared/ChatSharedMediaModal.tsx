@@ -9,10 +9,13 @@ import {
 import { ChatAudioPlayer } from './ChatAudioPlayer';
 import {
   ChatCloseIcon,
+  ChatDownloadIcon,
+  ChatFileIcon,
   ChatImageIcon,
   ChatPlayIcon,
   ChatPostLinkIcon,
 } from './ChatIcons';
+import { downloadChatAttachment, formatChatFileSize } from './chatMessageHelpers';
 import type { ChatMediaLightboxItem } from './ChatMediaLightboxModal';
 import { ChatPostEmbedCard } from './ChatPostEmbedCard';
 
@@ -23,7 +26,8 @@ const MODAL_FILTER_OPTIONS: Array<{
   { value: 'ALL', label: 'Tất cả' },
   { value: 'IMAGE', label: 'Ảnh' },
   { value: 'VIDEO', label: 'Video' },
-  { value: 'AUDIO', label: 'Âm thanh' },
+  { value: 'AUDIO', label: 'Thoại' },
+  { value: 'FILE', label: 'Tệp' },
   { value: 'POST', label: 'Bài viết' },
 ];
 
@@ -73,6 +77,7 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
     image: 0,
     video: 0,
     audio: 0,
+    file: 0,
     post: 0,
   };
 
@@ -130,6 +135,7 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
     IMAGE: counts.image,
     VIDEO: counts.video,
     AUDIO: counts.audio,
+    FILE: counts.file ?? 0,
     POST: counts.post,
   };
 
@@ -170,12 +176,12 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
           </button>
         </div>
 
-        {/* 5 Tabs on 1 row */}
+        {/* 6 Tabs on 1 row */}
         <div className="border-b border-border px-4 py-2.5 sm:px-6">
           <div
             role="tablist"
             aria-label="Lọc tất cả phương tiện hội thoại"
-            className="grid grid-cols-5 gap-1 rounded-xl border border-border bg-background p-1"
+            className="grid grid-cols-6 gap-1 rounded-xl border border-border bg-background p-1"
           >
             {MODAL_FILTER_OPTIONS.map((opt) => (
               <button
@@ -309,6 +315,50 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
                             initialDuration={item.duration}
                             variant="preview"
                           />
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+              {(filter === 'ALL' || filter === 'FILE') &&
+                items.some((i) => i.type === 'FILE') && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {items
+                      .filter((i) => i.type === 'FILE' && Boolean(i.url))
+                      .map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center gap-3 rounded-xl border border-border bg-background p-3"
+                        >
+                          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+                            <ChatFileIcon className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-foreground">
+                              {item.fileName || 'Tệp đính kèm'}
+                            </p>
+                            <p className="text-[11px] text-muted">
+                              {item.senderName} · {formatChatFileSize(item.size) || 'Tài liệu'} ·{' '}
+                              {new Date(item.createdAt).toLocaleDateString('vi-VN')}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void downloadChatAttachment({
+                                id: item.id,
+                                type: 'FILE',
+                                url: item.url as string,
+                                fileName: item.fileName,
+                                mimeType: item.mimeType,
+                                size: item.size,
+                              })
+                            }
+                            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-secondary/60 hover:text-primary cursor-pointer"
+                          >
+                            <ChatDownloadIcon className="h-3.5 w-3.5" />
+                            <span>Tải xuống</span>
+                          </button>
                         </div>
                       ))}
                   </div>

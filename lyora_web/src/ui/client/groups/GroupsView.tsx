@@ -80,12 +80,13 @@ export default function GroupsView(): React.ReactElement {
 
         <nav
           aria-label="Điều hướng hội nhóm"
-          className={`grid ${controller.isAuthenticated ? 'grid-cols-3' : 'grid-cols-1'} lg:grid-cols-1 gap-1.5`}
+          className={`grid ${controller.isAuthenticated ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1'} lg:grid-cols-1 gap-1.5`}
         >
           {(controller.isAuthenticated
             ? ([
                 { id: 'feed', label: 'Bảng tin nhóm' },
-                { id: 'my-groups', label: 'Nhóm của bạn' },
+                { id: 'my-groups', label: 'Nhóm bạn tham gia' },
+                { id: 'managed-groups', label: 'Nhóm bạn quản lý' },
                 { id: 'discover', label: 'Khám phá' },
               ] as const)
             : ([{ id: 'discover', label: 'Khám phá' }] as const)
@@ -110,13 +111,13 @@ export default function GroupsView(): React.ReactElement {
           ))}
         </nav>
 
-        {controller.managedGroups.length > 0 && (
+        {controller.recentManagedGroups.length > 0 && (
           <div className="hidden lg:block border-t border-border pt-3 space-y-2">
             <p className="text-xs font-semibold text-muted uppercase tracking-wide">
               Nhóm bạn quản lý
             </p>
             <ul className="space-y-1">
-              {controller.managedGroups.slice(0, 4).map((group) => (
+              {controller.recentManagedGroups.slice(0, 5).map((group) => (
                 <li key={group.id}>
                   <Link
                     to={getClientGroupDetailPath(group.id)}
@@ -220,7 +221,7 @@ export default function GroupsView(): React.ReactElement {
         )}
 
         {controller.activeTab === 'my-groups' && (
-          <section className="space-y-5" aria-label="Hội nhóm của bạn">
+          <section className="space-y-5" aria-label="Nhóm bạn tham gia">
             {controller.invitedGroups.length > 0 && (
               <div className="rounded-2xl border border-primary/30 bg-card p-5 shadow-sm space-y-3">
                 <h2 className="text-base font-bold text-foreground">
@@ -289,6 +290,102 @@ export default function GroupsView(): React.ReactElement {
                 </div>
               )}
             </div>
+          </section>
+        )}
+
+        {controller.activeTab === 'managed-groups' && (
+          <section className="space-y-4" aria-label="Nhóm bạn quản lý">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-foreground">
+                Nhóm bạn quản lý ({controller.managedGroupsTotal})
+              </h2>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={controller.handleOpenCreateModal}
+                className="h-8 px-3 text-xs"
+              >
+                <PlusIcon className="w-3.5 h-3.5" />
+                <span>Tạo nhóm mới</span>
+              </Button>
+            </div>
+
+            {controller.isLoadingManaged ? (
+              <LoadingState
+                variant="skeleton-cards"
+                count={3}
+                label="Đang tải danh sách nhóm bạn quản lý..."
+              />
+            ) : controller.isManagedError ? (
+              <ErrorState
+                title="Không thể tải danh sách nhóm bạn quản lý"
+                description="Kết nối máy chủ gặp gián đoạn."
+                onRetry={controller.handleRetryManaged}
+              />
+            ) : controller.managedGroups.length === 0 ? (
+              <EmptyState
+                icon={<GroupsCommunityIcon className="w-6 h-6" />}
+                title={
+                  controller.searchInput.trim()
+                    ? 'Không tìm thấy nhóm bạn quản lý phù hợp'
+                    : 'Bạn chưa quản lý hội nhóm nào'
+                }
+                description={
+                  controller.searchInput.trim()
+                    ? `Không có nhóm nào bạn quản lý khớp với từ khóa "${controller.searchInput.trim()}".`
+                    : 'Tạo hội nhóm mới để bắt đầu xây dựng và quản lý cộng đồng của riêng bạn.'
+                }
+                action={{
+                  label: 'Tạo hội nhóm mới',
+                  onClick: controller.handleOpenCreateModal,
+                  variant: 'primary',
+                }}
+              />
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  {controller.managedGroups.map((group) => (
+                    <GroupCard
+                      key={group.id}
+                      group={group}
+                      isBusy={controller.busyGroupId === group.id}
+                      onJoinClick={controller.handleJoinClick}
+                      onCancelRequest={controller.handleCancelJoinRequest}
+                    />
+                  ))}
+                </div>
+
+                {controller.managedMeta && controller.managedMeta.totalPages > 1 && (
+                  <div className="flex items-center justify-center gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!controller.managedMeta.hasPrevPage}
+                      onClick={() =>
+                        controller.handleChangeManagedPage(controller.managedPage - 1)
+                      }
+                      className="h-8 px-3 text-xs"
+                    >
+                      Trang trước
+                    </Button>
+                    <span className="text-xs text-muted tabular-nums">
+                      Trang {controller.managedMeta.page} / {controller.managedMeta.totalPages}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!controller.managedMeta.hasNextPage}
+                      onClick={() =>
+                        controller.handleChangeManagedPage(controller.managedPage + 1)
+                      }
+                      className="h-8 px-3 text-xs"
+                    >
+                      Trang sau
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
           </section>
         )}
 

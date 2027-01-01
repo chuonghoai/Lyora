@@ -751,6 +751,71 @@ export function useCreateCommentMutation() {
   });
 }
 
+export function useDeleteCommentMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    { deletedCommentId: string; deletedCount: number; commentsCount: number },
+    unknown,
+    { postId: string; commentId: string }
+  >({
+    mutationFn: ({ postId, commentId }) =>
+      postService.deleteComment(postId, commentId),
+    onSuccess: (result, { postId, commentId }) => {
+      const filterComments = (comments: PostComment[]) =>
+        comments.filter(
+          (item) => item.id !== commentId && item.parentId !== commentId,
+        );
+
+      queryClient.setQueriesData<InfiniteData<PaginatedPostsResult>>(
+        { queryKey: postKeys.lists() },
+        (oldData) => {
+          if (!oldData) return oldData;
+          return {
+            ...oldData,
+            pages: oldData.pages.map((page) => ({
+              ...page,
+              items: page.items.map((post) =>
+                post.id === postId
+                  ? {
+                      ...post,
+                      commentCount: result.commentsCount,
+                      comments: filterComments(post.comments),
+                    }
+                  : post,
+              ),
+            })),
+          };
+        },
+      );
+      queryClient.setQueryData<Post>(postKeys.detail(postId), (oldPost) =>
+        oldPost
+          ? {
+              ...oldPost,
+              commentCount: result.commentsCount,
+              comments: filterComments(oldPost.comments),
+            }
+          : oldPost,
+      );
+      queryClient.setQueryData<InfiniteData<PaginatedPostCommentsResult>>(
+        postKeys.comments(postId),
+        (oldComments) => {
+          if (!oldComments) return oldComments;
+          return {
+            ...oldComments,
+            pages: oldComments.pages.map((page) => ({
+              ...page,
+              items: filterComments(page.items),
+            })),
+          };
+        },
+      );
+      void queryClient.invalidateQueries({ queryKey: postKeys.detail(postId) });
+      void queryClient.invalidateQueries({ queryKey: postKeys.comments(postId) });
+    },
+  });
+}
+
 export function useDeletePostMutation() {
   const queryClient = useQueryClient();
 

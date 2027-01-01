@@ -19,6 +19,7 @@ import type {
   SupportConversationDetail,
   SupportConversationMember,
   SupportConversationSummary,
+  SupportRequestAttachment,
   SupportRequestDetail,
   SupportRequestItem,
   SupportRequestStatus,
@@ -46,6 +47,22 @@ function cleanParams<T extends object>(params: T): Record<string, unknown> {
 }
 
 export class SupportRepository {
+  uploadSupportMedia(
+    files: File[],
+  ): Promise<ApiResponse<SupportRequestAttachment[]>> {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+    return apiClient.post<
+      ApiResponse<SupportRequestAttachment[]>,
+      ApiResponse<SupportRequestAttachment[]>
+    >('/support/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+  }
+
   createRequest(
     payload: CreateSupportRequestPayload,
   ): Promise<ApiResponse<SupportRequestDetail>> {

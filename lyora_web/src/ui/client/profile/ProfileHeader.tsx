@@ -243,6 +243,16 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                         </span>
                       )}
                     </button>
+
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <span className="font-semibold text-foreground">{profile.followersCount ?? 0}</span>
+                      <span>Người theo dõi</span>
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <span className="font-semibold text-foreground">{profile.followingCount ?? 0}</span>
+                      <span>Đang theo dõi</span>
+                    </span>
                   </div>
                 </>
               )}
@@ -416,6 +426,21 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                     <span>Thêm bạn bè</span>
                   </Button>
                 )}
+
+                {!controller.isBlockedByTarget &&
+                  !isAdminRole(controller.currentUser?.role) &&
+                  !isAdminRole(profile.role) && (
+                    <Button
+                      type="button"
+                      variant={profile.isFollowing ? 'secondary' : 'outline'}
+                      disabled={controller.isFollowMutating}
+                      isLoading={controller.isFollowMutating}
+                      onClick={() => void controller.handleToggleFollow()}
+                      className="gap-1.5"
+                    >
+                      <span>{profile.isFollowing ? 'Đang theo dõi' : 'Theo dõi'}</span>
+                    </Button>
+                  )}
 
                 <div ref={controller.profileMoreMenuRef} className="relative">
                   <button

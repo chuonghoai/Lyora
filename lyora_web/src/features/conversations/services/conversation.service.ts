@@ -4,6 +4,7 @@ import {
 } from '../repositories/conversation.repository';
 import type {
   AddGroupMembersPayload,
+  AddGroupMembersResponse,
   ConversationDetail,
   ConversationQueryParams,
   ConversationSummary,
@@ -11,7 +12,11 @@ import type {
   CreateGroupConversationPayload,
   DissolveGroupPayload,
   GroupActionResponse,
+  GroupBanItem,
+  ConversationJoinRequestItem,
   LeaveGroupPayload,
+  PaginatedGroupMembers,
+  PendingBlockedGroupInvitation,
   RemoveGroupMemberPayload,
   TransferGroupOwnershipPayload,
   UpdateGroupTitlePayload,
@@ -67,8 +72,109 @@ export class ConversationService {
 
   async addGroupMembers(
     payload: AddGroupMembersPayload,
-  ): Promise<ConversationDetail> {
+  ): Promise<AddGroupMembersResponse> {
     const response = await this.repository.addGroupMembers(payload);
+    return response.data;
+  }
+
+  async getGroupMembers(
+    conversationId: string,
+    params?: { page?: number; limit?: number; search?: string },
+  ): Promise<PaginatedGroupMembers> {
+    const response = await this.repository.getGroupMembers(conversationId, params);
+    return response.data;
+  }
+
+  async updateAiSummarySetting(
+    conversationId: string,
+    enabled: boolean,
+  ): Promise<ConversationDetail> {
+    const response = await this.repository.updateAiSummarySetting(conversationId, enabled);
+    return response.data;
+  }
+
+  async respondAiSummaryRequest(
+    conversationId: string,
+    accept: boolean,
+  ): Promise<ConversationDetail> {
+    const response = await this.repository.respondAiSummaryRequest(conversationId, accept);
+    return response.data;
+  }
+
+  async cancelAiSummaryRequest(
+    conversationId: string,
+  ): Promise<ConversationDetail> {
+    const response = await this.repository.cancelAiSummaryRequest(conversationId);
+    return response.data;
+  }
+
+  async updateGroupSettings(
+    conversationId: string,
+    requireJoinApproval: boolean,
+  ): Promise<ConversationDetail> {
+    const response = await this.repository.updateGroupSettings(
+      conversationId,
+      requireJoinApproval,
+    );
+    return response.data;
+  }
+
+  async getGroupBans(conversationId: string): Promise<GroupBanItem[]> {
+    const response = await this.repository.getGroupBans(conversationId);
+    return response.data ?? [];
+  }
+
+  async banGroupMember(
+    conversationId: string,
+    userId: string,
+    reason?: string,
+  ): Promise<ConversationDetail> {
+    const response = await this.repository.banGroupMember(conversationId, userId, reason);
+    return response.data;
+  }
+
+  async unbanGroupMember(
+    conversationId: string,
+    userId: string,
+  ): Promise<{ success: boolean }> {
+    const response = await this.repository.unbanGroupMember(conversationId, userId);
+    return response.data;
+  }
+
+  async getJoinRequests(conversationId: string): Promise<ConversationJoinRequestItem[]> {
+    const response = await this.repository.getJoinRequests(conversationId);
+    return response.data ?? [];
+  }
+
+  async approveJoinRequest(
+    conversationId: string,
+    requestId: string,
+  ): Promise<{ status: 'APPROVED' | 'PENDING_USER_CONSENT' }> {
+    const response = await this.repository.approveJoinRequest(conversationId, requestId);
+    return response.data;
+  }
+
+  async rejectJoinRequest(
+    conversationId: string,
+    requestId: string,
+  ): Promise<{ success: boolean }> {
+    const response = await this.repository.rejectJoinRequest(conversationId, requestId);
+    return response.data;
+  }
+
+  async getPendingBlockedInvitations(): Promise<PendingBlockedGroupInvitation[]> {
+    const response = await this.repository.getPendingBlockedInvitations();
+    return response.data ?? [];
+  }
+
+  async respondBlockedInvitationConsent(
+    requestId: string,
+    accept: boolean,
+  ): Promise<{ success: boolean; conversationId: string }> {
+    const response = await this.repository.respondBlockedInvitationConsent(
+      requestId,
+      accept,
+    );
     return response.data;
   }
 

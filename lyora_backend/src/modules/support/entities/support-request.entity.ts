@@ -34,6 +34,16 @@ export class SupportRequest extends AbstractBaseEntity {
   @Column({ type: 'text' })
   description: string;
 
+  @Column({ type: 'jsonb', default: () => `'[]'` })
+  attachments: Array<{
+    id: string;
+    type: 'IMAGE' | 'VIDEO';
+    url: string;
+    fileName?: string | null;
+    mimeType?: string | null;
+    size?: number | null;
+  }>;
+
   @Column({ type: 'varchar', length: 40 })
   category: SupportRequestCategory;
 

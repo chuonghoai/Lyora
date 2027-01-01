@@ -36,6 +36,7 @@ export interface IFriendsService {
   restoreDismissedSuggestion(userId: string): Promise<{ restored: boolean }>;
   search(query: string): Promise<FriendSearchResult>;
   getReceivedRequests(): Promise<FriendDiscoveryItem[]>;
+  getSentRequests(): Promise<FriendDiscoveryItem[]>;
   sendRequest(userId: string): Promise<void>;
   acceptRequest(userId: string): Promise<void>;
   removeRequest(userId: string): Promise<void>;
@@ -208,6 +209,10 @@ export class FriendsService implements IFriendsService {
 
   async getReceivedRequests(): Promise<FriendDiscoveryItem[]> {
     return (await this.repository.getReceivedRequests()).data;
+  }
+
+  async getSentRequests(): Promise<FriendDiscoveryItem[]> {
+    return (await this.repository.getSentRequests()).data;
   }
 
   async sendRequest(userId: string): Promise<void> {

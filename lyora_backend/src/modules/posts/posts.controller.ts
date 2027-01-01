@@ -172,6 +172,18 @@ export class PostsController {
     return this.postsService.addComment(currentUser, id, dto);
   }
 
+  @Delete(':id/comments/:commentId')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã xóa bình luận thành công')
+  async removeComment(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('commentId', new ParseUUIDPipe({ version: '4' })) commentId: string,
+  ) {
+    return this.postsService.removeComment(currentUser, id, commentId);
+  }
+
   @Post(':id/comments/:commentId/reactions')
   @Throttle({ default: { limit: 60, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)

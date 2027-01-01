@@ -206,6 +206,22 @@ export const NOTIFICATION_TYPE_META: Record<NotificationKind, NotificationTypeMe
     labelVi: "Khiếu nại tài khoản mới",
     searchKeywords: "khieu nai tai khoan bi khoa moi xin mo khoa account appeal submitted",
   },
+  FOLLOWED_USER_POST: {
+    labelVi: "Bài viết mới từ người bạn theo dõi",
+    searchKeywords: "bai viet moi nguoi theo doi followed user post",
+  },
+  GROUP_CHAT_JOIN_REQUEST: {
+    labelVi: "Yêu cầu vào nhóm trò chuyện",
+    searchKeywords: "yeu cau vao nhom tro chuyen phe duyet group chat join request",
+  },
+  GROUP_CHAT_BLOCKED_INVITE: {
+    labelVi: "Cảnh báo lời mời nhóm có người đã chặn",
+    searchKeywords: "nguoi chan moi vao nhom tro chuyen group chat blocked invite",
+  },
+  GROUP_CHAT_BLOCKED_MEMBER_ADDED: {
+    labelVi: "Người bạn đã chặn vào nhóm trò chuyện",
+    searchKeywords: "nguoi bi chan vao nhom tro chuyen group chat blocked member added",
+  },
 };
 
 const USER_RELATED_TYPES = new Set<NotificationKind>([

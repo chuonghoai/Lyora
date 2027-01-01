@@ -10,12 +10,14 @@ import {
   ChatDownloadIcon,
   ChatEyeIcon,
   ChatEyeOffIcon,
+  ChatFileIcon,
   ChatForwardIcon,
   ChatMoreIcon,
   ChatPlayIcon,
   ChatRefreshIcon,
   ChatReplyIcon,
   ChatTrashIcon,
+  ChatUndoIcon,
 } from './ChatIcons';
 import type { ChatMediaLightboxItem } from './ChatMediaLightboxModal';
 import { ChatPostEmbedCard } from './ChatPostEmbedCard';
@@ -23,6 +25,7 @@ import { ChatReplyPreviewBlock } from './ChatReplyPreviewBlock';
 import {
   copyTextToClipboard,
   downloadChatAttachment,
+  formatChatFileSize,
   getCopyableMessageText,
 } from './chatMessageHelpers';
 
@@ -49,6 +52,7 @@ export interface ChatMessageBubbleProps {
   onOpenMessageReactions?: (message: ChatMessage) => void;
   onRetryMessage?: (message: ChatMessage) => void;
   onRemoveFailedMessage?: (message: ChatMessage) => void;
+  onRecallMessage?: (message: ChatMessage) => void;
   onJumpToMessage?: (messageId: string) => void;
 }
 
@@ -80,6 +84,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
   onOpenMessageReactions,
   onRetryMessage,
   onRemoveFailedMessage,
+  onRecallMessage,
   onJumpToMessage,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -105,8 +110,16 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
 
   const isSending = message.deliveryStatus === 'SENDING';
   const isFailed = message.deliveryStatus === 'FAILED';
-  const canInteract = !isSending && !isFailed;
+  const isRecalled = Boolean(message.isRecalled);
+  const canInteract = !isSending && !isFailed && !isRecalled;
   const isAiMessage = Boolean(message.isAiAssistant);
+  const canRecall =
+    canInteract &&
+    isOutgoing &&
+    !isAiMessage &&
+    message.type !== 'SYSTEM' &&
+    !message.id.startsWith('temp-') &&
+    Boolean(onRecallMessage);
   const hasMessageReactions = (message.reactions?.totalCount ?? 0) > 0;
   const canReactMessage =
     canInteract &&
@@ -126,10 +139,13 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
     (att) =>
       Boolean(att.url) &&
       !att.url.startsWith('blob:') &&
-      (att.type === 'IMAGE' || att.type === 'VIDEO' || att.type === 'AUDIO'),
+      (att.type === 'IMAGE' ||
+        att.type === 'VIDEO' ||
+        att.type === 'AUDIO' ||
+        att.type === 'FILE'),
   );
   const hasMoreOptions =
-    Boolean(copyableText) || downloadableAttachments.length > 0;
+    Boolean(copyableText) || downloadableAttachments.length > 0 || canRecall;
 
   const handleCopy = async () => {
     setIsMenuOpen(false);
@@ -179,10 +195,12 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
     return (
       <button
         type="button"
-        disabled={reply.isDeleted}
-        onClick={() => !reply.isDeleted && onJumpToMessage?.(reply.id)}
+        disabled={reply.isDeleted || reply.isRecalled}
+        onClick={() =>
+          !reply.isDeleted && !reply.isRecalled && onJumpToMessage?.(reply.id)
+        }
         className={`mb-1 flex max-w-full flex-col rounded-2xl border border-foreground/15 bg-foreground/10 px-3 py-2.5 transition-colors ${
-          reply.isDeleted
+          reply.isDeleted || reply.isRecalled
             ? 'cursor-default opacity-75'
             : 'cursor-pointer hover:bg-foreground/15'
         } ${isOutgoing ? 'items-end border-r-2 border-r-primary text-right' : 'items-start border-l-2 border-l-primary text-left'}`}
@@ -191,9 +209,10 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
           senderName={reply.senderName}
           type={reply.type}
           content={reply.content}
-          attachments={reply.isDeleted ? [] : reply.attachments}
-          sharedPost={reply.isDeleted ? null : reply.sharedPost}
+          attachments={reply.isDeleted || reply.isRecalled ? [] : reply.attachments}
+          sharedPost={reply.isDeleted || reply.isRecalled ? null : reply.sharedPost}
           isDeleted={reply.isDeleted}
+          isRecalled={reply.isRecalled}
           variant="bubble"
           isOutgoing={isOutgoing}
         />
@@ -206,6 +225,18 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
       ? 'rounded-2xl rounded-br-sm bg-primary text-on-primary shadow-xs'
       : 'rounded-2xl rounded-bl-sm border border-border bg-card text-foreground shadow-xs';
     const stackAlign = isOutgoing ? 'items-end' : 'items-start';
+
+    if (isRecalled) {
+      return (
+        <div
+          className={`max-w-full px-4 py-2.5 text-sm italic rounded-2xl border border-dashed border-border bg-background/70 text-muted ${
+            isOutgoing ? 'rounded-br-sm' : 'rounded-bl-sm'
+          }`}
+        >
+          Tin nhắn đã được thu hồi
+        </div>
+      );
+    }
 
     if (message.type === 'IMAGE') {
       const imageItems = attachments.filter((a) => a.type === 'IMAGE');
@@ -332,6 +363,64 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
       );
     }
 
+    if (message.type === 'FILE') {
+      const fileItems = attachments.filter((a) => a.type === 'FILE');
+      return (
+        <div className={`flex max-w-full flex-col space-y-1.5 ${stackAlign}`}>
+          {fileItems.map((fileItem, idx) => (
+            <div
+              key={fileItem.id || `${fileItem.url}-${idx}`}
+              className={`flex w-full max-w-[300px] sm:max-w-[340px] items-center gap-3 rounded-2xl border border-border px-3.5 py-2.5 shadow-xs ${
+                isOutgoing ? 'bg-primary text-on-primary border-primary/40' : 'bg-card text-foreground'
+              }`}
+            >
+              <span
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  isOutgoing ? 'bg-card/20 text-on-primary' : 'bg-secondary text-primary'
+                }`}
+              >
+                <ChatFileIcon className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold leading-snug">
+                  {fileItem.fileName || 'Tệp đính kèm'}
+                </p>
+                <p
+                  className={`text-[11px] ${
+                    isOutgoing ? 'text-on-primary/80' : 'text-muted'
+                  }`}
+                >
+                  {formatChatFileSize(fileItem.size) || 'Tài liệu'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSending || !fileItem.url || fileItem.url.startsWith('blob:')}
+                onClick={() => void downloadChatAttachment(fileItem)}
+                title="Tải xuống"
+                aria-label={`Tải xuống ${fileItem.fileName || 'tệp đính kèm'}`}
+                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                  isOutgoing
+                    ? 'bg-card/20 text-on-primary hover:bg-card/30'
+                    : 'border border-border bg-background text-foreground hover:bg-secondary/70 hover:text-primary'
+                }`}
+              >
+                <ChatDownloadIcon className="h-3.5 w-3.5" />
+                <span>Tải xuống</span>
+              </button>
+            </div>
+          ))}
+          {textContent && (
+            <div
+              className={`max-w-full px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap ${bubbleTone}`}
+            >
+              {textContent}
+            </div>
+          )}
+        </div>
+      );
+    }
+
     if (message.type === 'POST') {
       return (
         <div className={`flex max-w-full flex-col space-y-1.5 ${stackAlign}`}>
@@ -443,6 +532,20 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
               >
                 <ChatDownloadIcon className="h-3.5 w-3.5 text-muted" />
                 <span>{isDownloading ? 'Đang tải...' : 'Tải xuống'}</span>
+              </button>
+            )}
+            {canRecall && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  onRecallMessage?.(message);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-error hover:bg-error/10 cursor-pointer transition-colors"
+              >
+                <ChatUndoIcon className="h-3.5 w-3.5" />
+                <span>Thu hồi</span>
               </button>
             )}
           </div>

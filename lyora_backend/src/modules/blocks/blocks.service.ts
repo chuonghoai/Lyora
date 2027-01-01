@@ -132,6 +132,16 @@ export class UserBlocksService {
           }
         }
 
+        if (typeof manager.query === 'function') {
+          await manager.query(
+            `UPDATE "user_follows" SET "deletedAt" = now()
+             WHERE "deletedAt" IS NULL
+               AND (("follower_id" = $1 AND "following_id" = $2)
+                 OR ("follower_id" = $2 AND "following_id" = $1))`,
+            [blockerId, targetUserId],
+          );
+        }
+
         return {
           blockRecord: record,
           isFriend: acceptedFriend,

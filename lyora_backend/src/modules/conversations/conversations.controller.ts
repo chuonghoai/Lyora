@@ -56,6 +56,33 @@ export class ConversationsController {
     return this.conversationsService.findAllPaginated(currentUser.id, query);
   }
 
+  @Get('invitations/pending')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy danh sách lời mời nhóm chờ xác nhận thành công')
+  async getPendingBlockedInvitations(
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.conversationsService.getPendingBlockedInvitations(
+      currentUser.id,
+    );
+  }
+
+  @Post('invitations/:requestId/consent')
+  @Roles(UserRole.CLIENT)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã phản hồi lời mời tham gia nhóm')
+  async respondBlockedInvitationConsent(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('requestId', VietnameseParseUUIDPipe) requestId: string,
+    @Body() body: { accept: boolean },
+  ) {
+    return this.conversationsService.respondBlockedInvitationConsent(
+      currentUser.id,
+      requestId,
+      Boolean(body?.accept),
+    );
+  }
+
   @Get(':id')
   @Roles(UserRole.CLIENT)
   @ResponseMessage('Lấy thông tin chi tiết cuộc hội thoại thành công')
@@ -132,6 +159,168 @@ export class ConversationsController {
     @Body() dto: UpdateGroupTitleDto,
   ): Promise<ConversationDetailDto> {
     return this.conversationsService.updateGroupTitle(currentUser.id, id, dto);
+  }
+
+  @Get(':id/members')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy danh sách thành viên nhóm thành công')
+  async getGroupMembers(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.conversationsService.getGroupMembersPaginated(
+      currentUser.id,
+      id,
+      page ? Number(page) : 1,
+      limit ? Number(limit) : 20,
+      search,
+    );
+  }
+
+  @Patch(':id/ai-summary')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Cập nhật cài đặt AI tóm tắt tin nhắn thành công')
+  async updateAiSummarySetting(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() body: { enabled: boolean },
+  ) {
+    return this.conversationsService.updateAiSummarySetting(
+      currentUser.id,
+      id,
+      Boolean(body?.enabled),
+    );
+  }
+
+  @Post(':id/ai-summary/respond')
+  @Roles(UserRole.CLIENT)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã phản hồi yêu cầu AI tóm tắt tin nhắn')
+  async respondAiSummaryRequest(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() body: { accept: boolean },
+  ) {
+    return this.conversationsService.respondAiSummaryRequest(
+      currentUser.id,
+      id,
+      Boolean(body?.accept),
+    );
+  }
+
+  @Delete(':id/ai-summary/pending')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Đã hủy yêu cầu AI tóm tắt tin nhắn')
+  async cancelAiSummaryRequest(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.conversationsService.cancelAiSummaryRequest(currentUser.id, id);
+  }
+
+  @Patch(':id/settings')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Cập nhật cài đặt nhóm trò chuyện thành công')
+  async updateGroupSettings(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() body: { requireJoinApproval: boolean },
+  ) {
+    return this.conversationsService.updateGroupSettings(
+      currentUser.id,
+      id,
+      Boolean(body?.requireJoinApproval),
+    );
+  }
+
+  @Get(':id/bans')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy danh sách cấm vĩnh viễn thành công')
+  async getGroupBans(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.conversationsService.getGroupBans(currentUser.id, id);
+  }
+
+  @Post(':id/bans')
+  @Roles(UserRole.CLIENT)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã mời thành viên ra khỏi nhóm và cấm vĩnh viễn')
+  async banGroupMember(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Body() body: { userId: string; reason?: string },
+  ) {
+    if (!body?.userId) {
+      throw new BadRequestException('Thiếu mã người dùng cần cấm');
+    }
+    return this.conversationsService.banGroupMember(
+      currentUser.id,
+      id,
+      body.userId,
+      body.reason,
+    );
+  }
+
+  @Delete(':id/bans/:userId')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Đã gỡ cấm thành viên khỏi nhóm')
+  async unbanGroupMember(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Param('userId', VietnameseParseUUIDPipe) userId: string,
+  ) {
+    return this.conversationsService.unbanGroupMember(
+      currentUser.id,
+      id,
+      userId,
+    );
+  }
+
+  @Get(':id/join-requests')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy danh sách yêu cầu vào nhóm thành công')
+  async getJoinRequests(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+  ) {
+    return this.conversationsService.getJoinRequests(currentUser.id, id);
+  }
+
+  @Post(':id/join-requests/:requestId/approve')
+  @Roles(UserRole.CLIENT)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã phê duyệt yêu cầu vào nhóm')
+  async approveJoinRequest(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Param('requestId', VietnameseParseUUIDPipe) requestId: string,
+  ) {
+    return this.conversationsService.approveJoinRequest(
+      currentUser.id,
+      id,
+      requestId,
+    );
+  }
+
+  @Post(':id/join-requests/:requestId/reject')
+  @Roles(UserRole.CLIENT)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã từ chối yêu cầu vào nhóm')
+  async rejectJoinRequest(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id', VietnameseParseUUIDPipe) id: string,
+    @Param('requestId', VietnameseParseUUIDPipe) requestId: string,
+  ) {
+    return this.conversationsService.rejectJoinRequest(
+      currentUser.id,
+      id,
+      requestId,
+    );
   }
 
   @Post(':id/members')

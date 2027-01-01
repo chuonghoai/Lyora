@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppImage } from '@/core';
+import { AppImage, formatConversationSidebarTime } from '@/core';
 import type { ConversationSummary } from '@/features/conversations';
 import { UserIcon, UsersIcon } from './ConversationIcons';
 
@@ -32,24 +32,20 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
     !isDirectBlocked && conversation.directParticipant?.isOnline,
   );
   const isLastMessageFromBlockedUser = Boolean(
-    isGroup &&
+    !isGroup &&
       conversation.lastMessage?.senderId &&
       blockedByMeUserIds?.has(conversation.lastMessage.senderId),
   );
 
   const initial = (conversation.title || 'L').charAt(0).toUpperCase();
 
-  const formattedTime = React.useMemo(() => {
-    try {
-      const date = new Date(conversation.updatedAt);
-      return date.toLocaleTimeString('vi-VN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return '';
-    }
-  }, [conversation.updatedAt]);
+  const formattedTime = React.useMemo(
+    () =>
+      formatConversationSidebarTime(
+        conversation.lastMessage?.createdAt ?? conversation.updatedAt,
+      ),
+    [conversation.lastMessage?.createdAt, conversation.updatedAt],
+  );
 
   return (
     <button

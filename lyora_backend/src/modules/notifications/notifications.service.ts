@@ -133,6 +133,14 @@ const NOTIFICATION_TYPE_SEARCH_KEYWORDS: Record<NotificationType, string> = {
     'bao cao vi pham moi nguoi dung gui kiem duyet report submitted new',
   [NotificationType.ACCOUNT_APPEAL_SUBMITTED]:
     'khieu nai tai khoan bi khoa moi xin mo khoa account appeal submitted',
+  [NotificationType.FOLLOWED_USER_POST]:
+    'bai viet moi nguoi theo doi followed user post',
+  [NotificationType.GROUP_CHAT_JOIN_REQUEST]:
+    'yeu cau vao nhom tro chuyen phe duyet group chat join request',
+  [NotificationType.GROUP_CHAT_BLOCKED_INVITE]:
+    'nguoi chan moi vao nhom tro chuyen group chat blocked invite',
+  [NotificationType.GROUP_CHAT_BLOCKED_MEMBER_ADDED]:
+    'nguoi bi chan vao nhom tro chuyen group chat blocked member added',
 };
 
 function normalizeSearchText(input: string): string {
@@ -327,6 +335,24 @@ export class NotificationsService {
       title: params.title.slice(0, 255),
       description: params.description.slice(0, 500),
       targetPath: params.targetPath ?? '/groups',
+    });
+  }
+
+  async createNotice(params: {
+    recipientId: string;
+    actorId: string;
+    type: NotificationType;
+    title: string;
+    description: string;
+    targetPath?: string | null;
+  }): Promise<NotificationResponse> {
+    return this.createAndEmit({
+      recipientId: params.recipientId,
+      actorId: params.actorId,
+      type: params.type,
+      title: params.title.slice(0, 255),
+      description: params.description.slice(0, 500),
+      targetPath: params.targetPath ?? null,
     });
   }
 

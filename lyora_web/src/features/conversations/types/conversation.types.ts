@@ -32,6 +32,13 @@ export interface ConversationSummary {
   isBlockedByPartner?: boolean;
   canSendMessage?: boolean;
   blockReason?: string | null;
+  aiSummaryEnabled?: boolean;
+  aiSummaryPendingAction?: 'ENABLE' | 'DISABLE' | null;
+  aiSummaryRequestedById?: string | null;
+  aiSummaryRequestedByName?: string | null;
+  aiSummaryRequestedAt?: string | null;
+  requireJoinApproval?: boolean;
+  pendingJoinRequestsCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,9 +54,61 @@ export interface ConversationDetail {
   isBlockedByPartner?: boolean;
   canSendMessage?: boolean;
   blockReason?: string | null;
+  aiSummaryEnabled?: boolean;
+  aiSummaryPendingAction?: 'ENABLE' | 'DISABLE' | null;
+  aiSummaryRequestedById?: string | null;
+  aiSummaryRequestedByName?: string | null;
+  aiSummaryRequestedAt?: string | null;
+  requireJoinApproval?: boolean;
+  pendingJoinRequestsCount?: number;
   createdAt: string;
   updatedAt: string;
   members: ConversationMember[];
+}
+
+export interface AddGroupMembersResponse extends ConversationDetail {
+  addedUserIds?: string[];
+  pendingApprovalUserIds?: string[];
+  pendingConsentUserIds?: string[];
+}
+
+export interface GroupBanItem {
+  id: string;
+  userId: string;
+  reason: string | null;
+  bannedAt: string;
+  user: ConversationParticipant;
+  bannedByName: string | null;
+}
+
+export interface ConversationJoinRequestItem {
+  id: string;
+  conversationId: string;
+  targetUserId: string;
+  targetUser: ConversationParticipant;
+  invitedByName: string;
+  createdAt: string;
+}
+
+export interface PendingBlockedGroupInvitation {
+  requestId: string;
+  conversationId: string;
+  conversationTitle: string;
+  invitedByName: string;
+  blockedUserNames: string[];
+  createdAt: string;
+}
+
+export interface PaginatedGroupMembers {
+  items: ConversationMember[];
+  meta: {
+    page: number;
+    limit: number;
+    totalItems: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPrevPage: boolean;
+  };
 }
 
 export interface CreateDirectConversationPayload {

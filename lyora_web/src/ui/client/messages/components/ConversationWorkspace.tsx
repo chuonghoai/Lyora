@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AppImage, Button, ErrorState, LoadingSpinner } from '@/core';
 import { ChatComposerBar } from '@/ui/shared/ChatComposerBar';
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
-import { ChatAiSparkleIcon } from '@/ui/shared/ChatIcons';
+import { ChatAiSparkleIcon, ChatSearchIcon } from '@/ui/shared/ChatIcons';
 import { ChatMediaLightboxModal } from '@/ui/shared/ChatMediaLightboxModal';
 import { ChatMessageList } from '@/ui/shared/ChatMessageList';
 import { ChatMessageReactionsModal } from '@/ui/shared/ChatMessageReactionsModal';
 import { ChatMessageSummaryModal } from '@/ui/shared/ChatMessageSummaryModal';
+import { ConversationMessageSearchBar } from '@/ui/shared/ConversationMessageSearchBar';
 import type { MessagesController } from '../messages.controller';
 import {
   ArrowLeftIcon,
@@ -28,6 +29,8 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
   const onBackToList = controller.handleBackToList;
   const isInfoPanelOpen = controller.isInfoPanelOpen;
   const onToggleInfoPanel = controller.handleToggleInfoPanel;
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [jumpMessageId, setJumpMessageId] = useState<string | null>(null);
 
   if (isLoading) {
     return (
@@ -171,26 +174,115 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
           )}
         </div>
 
-        {/* Right Action: Toggle Info Panel */}
+        {/* Right Action: Search & Toggle Info Panel */}
         {!conversation.id.startsWith('temp-') && (
-          <button
-            type="button"
-            onClick={onToggleInfoPanel}
-            aria-label={
-              isInfoPanelOpen
-                ? 'Đóng bảng thông tin'
-                : 'Xem thông tin hội thoại'
-            }
-            className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-              isInfoPanelOpen
-                ? 'text-primary'
-                : 'text-foreground hover:text-primary'
-            }`}
-          >
-            <InfoIcon className="h-6 w-6" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsSearchOpen((prev) => !prev)}
+              aria-label="Tìm kiếm tin nhắn trong hội thoại"
+              title="Tìm kiếm tin nhắn"
+              className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                isSearchOpen
+                  ? 'text-primary'
+                  : 'text-foreground hover:text-primary'
+              }`}
+            >
+              <ChatSearchIcon className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleInfoPanel}
+              aria-label={
+                isInfoPanelOpen
+                  ? 'Đóng bảng thông tin'
+                  : 'Xem thông tin hội thoại'
+              }
+              className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                isInfoPanelOpen
+                  ? 'text-primary'
+                  : 'text-foreground hover:text-primary'
+              }`}
+            >
+              <InfoIcon className="h-6 w-6" />
+            </button>
+          </div>
         )}
       </header>
+
+      {!conversation.id.startsWith('temp-') && (
+        <ConversationMessageSearchBar
+          scope="SOCIAL"
+          conversationId={conversation.id}
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+          onSelectMessage={(msgId) => {
+            setJumpMessageId(msgId);
+          }}
+        />
+      )}
+
+      {/* Mục 12: Topup/banner xác nhận AI tóm tắt tin nhắn cho hội thoại 1-1 */}
+      {!isGroup && conversation.aiSummaryPendingAction && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-secondary-strong/60 bg-secondary/45 px-4 py-2.5 text-xs text-foreground z-10"
+        >
+          {conversation.aiSummaryRequestedById === controller.currentUser?.id ? (
+            <>
+              <p className="min-w-0">
+                Bạn đã gửi yêu cầu{' '}
+                <strong>
+                  {conversation.aiSummaryPendingAction === 'ENABLE' ? 'mở' : 'tắt'}
+                </strong>{' '}
+                tính năng AI tóm tắt tin nhắn. Đang chờ đối phương xác nhận...
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={controller.isCancellingAiSummary}
+                onClick={() => void controller.handleCancelAiSummaryRequest()}
+                className="h-7 shrink-0 px-2.5 text-[11px] bg-card"
+              >
+                Hủy yêu cầu
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="min-w-0">
+                <strong>
+                  {conversation.aiSummaryRequestedByName || conversation.title}
+                </strong>{' '}
+                muốn{' '}
+                <strong>
+                  {conversation.aiSummaryPendingAction === 'ENABLE' ? 'mở' : 'tắt'}
+                </strong>{' '}
+                tính năng AI tóm tắt tin nhắn
+              </p>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={controller.isRespondingAiSummary}
+                  onClick={() => void controller.handleRespondAiSummaryRequest(true)}
+                  className="h-7 px-2.5 text-[11px]"
+                >
+                  Đồng ý
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={controller.isRespondingAiSummary}
+                  onClick={() => void controller.handleRespondAiSummaryRequest(false)}
+                  className="h-7 px-2.5 text-[11px] bg-card"
+                >
+                  Từ chối
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Main Workspace: Messages Display Area */}
       <ChatMessageList
@@ -205,7 +297,8 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         onLoadOlder={controller.handleLoadOlderMessages}
         typingUsers={controller.typingUsers}
         isLocked={controller.isActiveChatLocked}
-        blockedSenderIds={isGroup ? controller.blockedByMeUserIds : undefined}
+        externalJumpMessageId={jumpMessageId}
+        onExternalJumpHandled={() => setJumpMessageId(null)}
         onOpenLightbox={controller.handleOpenLightbox}
         onOpenPost={controller.handleOpenPostFromMessage}
         onOpenUserProfile={controller.handleOpenUserProfile}
@@ -227,6 +320,7 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
         onOpenMessageReactions={controller.handleOpenMessageReactions}
         onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
         onRemoveFailedMessage={controller.handleRemoveFailedMessage}
+        onRecallMessage={(msg) => void controller.handleRecallMessage(msg)}
         messageSummaries={controller.activeMessageSummaries}
         onOpenMessageSummary={controller.handleOpenMessageSummary}
       />

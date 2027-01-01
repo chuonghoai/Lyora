@@ -838,19 +838,32 @@ function groupPostComments(comments: PostComment[]): {
 
 const PostCommentItemRow: React.FC<{
   postId: string;
+  postAuthorId?: string;
   comment: PostComment;
   isReply?: boolean;
   inputSuffix: 'feed' | 'modal';
   controller: PostFeedController;
   onInspectViolation?: (target: ViolationModalTarget) => void;
+  onRequestDelete?: (comment: PostComment) => void;
 }> = ({
   postId,
+  postAuthorId,
   comment,
   isReply = false,
   inputSuffix,
   controller,
   onInspectViolation,
-}) => (
+  onRequestDelete,
+}) => {
+  const currentUserId = controller.currentUser?.id;
+  const canDelete = Boolean(
+    currentUserId &&
+      (currentUserId === comment.author.id ||
+        (postAuthorId && currentUserId === postAuthorId) ||
+        controller.isGroupAdmin ||
+        isAdminRole(controller.currentUser?.role)),
+  );
+  return (
   <div className="flex items-start gap-2.5">
     <div className="relative mt-0.5 shrink-0">
       <button
@@ -944,54 +957,102 @@ const PostCommentItemRow: React.FC<{
         >
           Trả lời
         </button>
+        {canDelete && onRequestDelete && (
+          <button
+            type="button"
+            onClick={() => onRequestDelete(comment)}
+            className="font-semibold text-muted hover:text-error hover:underline cursor-pointer"
+          >
+            Xóa
+          </button>
+        )}
       </div>
     </div>
   </div>
-);
+  );
+};
 
 export const PostCommentsList: React.FC<{
   postId: string;
+  postAuthorId?: string;
   comments: Post['comments'];
   inputSuffix?: 'feed' | 'modal';
   controller: PostFeedController;
   onInspectViolation?: (target: ViolationModalTarget) => void;
-}> = ({ postId, comments, inputSuffix = 'feed', controller, onInspectViolation }) => {
+}> = ({
+  postId,
+  postAuthorId,
+  comments,
+  inputSuffix = 'feed',
+  controller,
+  onInspectViolation,
+}) => {
+  const [deleteTarget, setDeleteTarget] = useState<PostComment | null>(null);
   if (comments.length === 0) return null;
 
   const { rootComments, repliesByParentId } = groupPostComments(comments);
 
   return (
-    <ul className="space-y-3">
-      {rootComments.map((root) => {
-        const replies = repliesByParentId.get(root.id) ?? [];
-        return (
-          <li key={root.id} className="space-y-2">
-            <PostCommentItemRow
-              postId={postId}
-              comment={root}
-              inputSuffix={inputSuffix}
-              controller={controller}
-              onInspectViolation={onInspectViolation}
-            />
-            {replies.length > 0 && (
-              <div className="ml-6 sm:ml-8 border-l-2 border-border pl-3 space-y-2">
-                {replies.map((reply) => (
-                  <PostCommentItemRow
-                    key={reply.id}
-                    postId={postId}
-                    comment={reply}
-                    isReply
-                    inputSuffix={inputSuffix}
-                    controller={controller}
-                    onInspectViolation={onInspectViolation}
-                  />
-                ))}
-              </div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul className="space-y-3">
+        {rootComments.map((root) => {
+          const replies = repliesByParentId.get(root.id) ?? [];
+          return (
+            <li key={root.id} className="space-y-2">
+              <PostCommentItemRow
+                postId={postId}
+                postAuthorId={postAuthorId}
+                comment={root}
+                inputSuffix={inputSuffix}
+                controller={controller}
+                onInspectViolation={onInspectViolation}
+                onRequestDelete={setDeleteTarget}
+              />
+              {replies.length > 0 && (
+                <div className="ml-6 sm:ml-8 border-l-2 border-border pl-3 space-y-2">
+                  {replies.map((reply) => (
+                    <PostCommentItemRow
+                      key={reply.id}
+                      postId={postId}
+                      postAuthorId={postAuthorId}
+                      comment={reply}
+                      isReply
+                      inputSuffix={inputSuffix}
+                      controller={controller}
+                      onInspectViolation={onInspectViolation}
+                      onRequestDelete={setDeleteTarget}
+                    />
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Xóa bình luận?"
+        description={
+          deleteTarget && !deleteTarget.parentId
+            ? 'Bình luận này và toàn bộ câu trả lời bên dưới (nếu có) sẽ bị xóa vĩnh viễn.'
+            : 'Bình luận này sẽ bị xóa vĩnh viễn và không thể khôi phục.'
+        }
+        confirmLabel="Xóa"
+        cancelLabel="Hủy"
+        variant="danger"
+        isLoading={controller.isDeletingComment}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          const targetId = deleteTarget.id;
+          void controller.handleDeleteComment(postId, targetId).finally(() => {
+            setDeleteTarget(null);
+          });
+        }}
+        onCancel={() => {
+          if (!controller.isDeletingComment) setDeleteTarget(null);
+        }}
+      />
+    </>
   );
 };
 
@@ -1761,6 +1822,7 @@ export const PostCard: React.FC<PostCardProps> = ({
 
             <PostCommentsList
               postId={post.id}
+              postAuthorId={post.author.id}
               comments={visibleComments}
               inputSuffix="feed"
               controller={controller}

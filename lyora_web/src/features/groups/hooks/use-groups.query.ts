@@ -22,6 +22,7 @@ export function useGroupsQuery(
     scope: params.scope ?? 'discover',
     search: params.search?.trim() || undefined,
     privacy: params.privacy,
+    sortBy: params.sortBy,
   };
 
   return useQuery({
