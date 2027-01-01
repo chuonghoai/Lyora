@@ -212,6 +212,7 @@ const PostMediaTile: React.FC<{
   index: number;
   allMedia: PostMediaItem[];
   extraCount?: number;
+  isSingle?: boolean;
   className?: string;
   onOpenLightbox: (items: PostMediaItem[], index: number) => void;
 }> = ({
@@ -219,20 +220,23 @@ const PostMediaTile: React.FC<{
   index,
   allMedia,
   extraCount = 0,
+  isSingle = false,
   className = '',
   onOpenLightbox,
 }) => {
   if (item.type === 'VIDEO') {
     return (
       <div
-        className={`relative overflow-hidden bg-foreground/5 rounded-xl ${className}`}
+        className={`relative overflow-hidden bg-foreground rounded-xl ${className}`}
       >
         <video
           src={item.url}
           controls
           playsInline
           preload="metadata"
-          className="w-full h-full max-h-[460px] object-cover"
+          className={`block w-full object-contain bg-foreground ${
+            isSingle ? 'max-h-[460px]' : 'h-full'
+          }`}
         />
       </div>
     );
@@ -242,12 +246,15 @@ const PostMediaTile: React.FC<{
     <button
       type="button"
       onClick={() => onOpenLightbox(allMedia, index)}
-      className={`group relative block w-full h-full overflow-hidden bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer ${className}`}
+      className={`group relative block w-full h-full overflow-hidden bg-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer ${className}`}
     >
       <AppImage
         src={item.url}
         alt={item.alt || `Ảnh bài viết ${index + 1}`}
-        className="h-full w-full object-cover rounded-none group-hover:scale-[1.02] transition-transform duration-200"
+        objectFit="contain"
+        className={`block w-full object-contain rounded-none group-hover:scale-[1.02] transition-transform duration-200 ${
+          isSingle ? 'h-auto max-h-[480px]' : 'h-full'
+        }`}
       />
       {extraCount > 0 && (
         <div className="absolute inset-0 bg-foreground/55 flex items-center justify-center">
@@ -268,11 +275,12 @@ const PostVisualGallery: React.FC<{
 
   if (media.length === 1) {
     return (
-      <div className="overflow-hidden rounded-xl border border-border max-h-[480px]">
+      <div className="overflow-hidden rounded-xl border border-border bg-foreground max-h-[480px]">
         <PostMediaTile
           item={media[0]}
           index={0}
           allMedia={media}
+          isSingle
           className="max-h-[480px]"
           onOpenLightbox={onOpenLightbox}
         />

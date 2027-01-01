@@ -388,12 +388,13 @@ export const ClientSupportView: React.FC = () => {
                                 href={att.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="block aspect-video overflow-hidden rounded-xl border border-border bg-card"
+                                className="block aspect-video overflow-hidden rounded-xl border border-border bg-foreground"
                               >
                                 <AppImage
                                   src={att.url}
                                   alt={att.fileName || 'Ảnh đính kèm hỗ trợ'}
-                                  className="h-full w-full rounded-none object-cover"
+                                  objectFit="contain"
+                                  className="h-full w-full rounded-none object-contain"
                                 />
                               </a>
                             ) : (
@@ -402,7 +403,7 @@ export const ClientSupportView: React.FC = () => {
                                 src={att.url}
                                 controls
                                 preload="metadata"
-                                className="aspect-video w-full rounded-xl border border-border bg-foreground/10 object-cover"
+                                className="aspect-video w-full rounded-xl border border-border bg-foreground object-contain"
                               />
                             ),
                           )}

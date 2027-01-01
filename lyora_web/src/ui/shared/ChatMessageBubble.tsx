@@ -263,7 +263,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                   disabled={isSending}
                   onClick={() => onOpenLightbox?.(imageLightboxItems, idx)}
                   aria-label={`Xem phóng to ${img.fileName || 'hình ảnh'}`}
-                  className={`relative block overflow-hidden rounded-xl border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  className={`relative block overflow-hidden rounded-xl border border-border bg-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     isSending ? 'cursor-wait' : 'cursor-pointer'
                   } ${
                     imageItems.length === 1
@@ -274,7 +274,10 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                   <AppImage
                     src={img.url}
                     alt={img.fileName || 'Hình ảnh trong tin nhắn'}
-                    className="h-full w-full object-cover rounded-none"
+                    objectFit="contain"
+                    className={`block w-full object-contain rounded-none ${
+                      imageItems.length === 1 ? 'h-auto max-h-72' : 'h-full'
+                    }`}
                   />
                 </button>
               ))}
@@ -309,7 +312,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
               disabled={isSending}
               onClick={() => onOpenLightbox?.(videoLightboxItems, idx)}
               aria-label={`Xem video ${vid.fileName || 'trong tin nhắn'}`}
-              className={`group relative w-full max-w-[280px] sm:max-w-[340px] overflow-hidden rounded-2xl border border-border bg-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+              className={`group relative w-full max-w-[280px] sm:max-w-[340px] overflow-hidden rounded-2xl border border-border bg-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                 isSending ? 'cursor-wait' : 'cursor-pointer'
               }`}
             >
@@ -318,7 +321,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
                 muted
                 playsInline
                 preload="metadata"
-                className="w-full max-h-64 object-cover bg-foreground/10 pointer-events-none"
+                className="block w-full max-h-64 object-contain bg-foreground pointer-events-none"
               />
               <span className="absolute inset-0 flex items-center justify-center bg-foreground/20 group-hover:bg-foreground/30 transition-colors">
                 <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-foreground/65 text-card shadow-md">

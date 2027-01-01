@@ -184,14 +184,14 @@ export const ChatSharedMediaSection: React.FC<ChatSharedMediaSectionProps> = ({
                           }}
                           aria-label={`Xem video ${media.fileName || 'đã chia sẻ'}`}
                           title={media.fileName || 'Xem video'}
-                          className="group relative aspect-square overflow-hidden rounded-lg border border-border bg-foreground/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                          className="group relative aspect-square overflow-hidden rounded-lg border border-border bg-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                         >
                           <video
                             src={media.url}
                             preload="metadata"
                             muted
                             playsInline
-                            className="h-full w-full object-cover pointer-events-none"
+                            className="h-full w-full object-contain bg-foreground pointer-events-none"
                           />
                           <span className="absolute inset-0 flex items-center justify-center bg-foreground/25 text-card group-hover:bg-foreground/35 transition-colors">
                             <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-foreground/65">
@@ -214,12 +214,13 @@ export const ChatSharedMediaSection: React.FC<ChatSharedMediaSectionProps> = ({
                             );
                           }
                         }}
-                        className="group relative aspect-square overflow-hidden rounded-lg border border-border bg-card cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        className="group relative aspect-square overflow-hidden rounded-lg border border-border bg-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                       >
                         <AppImage
                           src={media.thumbnailUrl || media.url || ''}
                           alt={media.fileName || 'Hình ảnh hội thoại'}
-                          className="h-full w-full object-cover rounded-none"
+                          objectFit="contain"
+                          className="h-full w-full object-contain rounded-none"
                         />
                       </button>
                     );

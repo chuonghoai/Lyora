@@ -254,12 +254,13 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
                               )
                             }
                             aria-label={`Xem hình ảnh ${item.fileName || 'đã gửi'}`}
-                            className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-background cursor-pointer hover:border-primary/50 transition-colors"
+                            className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-foreground cursor-pointer hover:border-primary/50 transition-colors"
                           >
                             <AppImage
                               src={item.url}
                               alt={item.fileName || 'Ảnh đã gửi'}
-                              className="h-full w-full object-cover rounded-none transition-transform duration-200 group-hover:scale-105"
+                              objectFit="contain"
+                              className="h-full w-full object-contain rounded-none transition-transform duration-200 group-hover:scale-105"
                             />
                           </button>
                         );
@@ -277,14 +278,14 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
                               )
                             }
                             aria-label={`Xem video ${item.fileName || 'đã gửi'}`}
-                            className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-foreground/10 block w-full cursor-pointer hover:border-primary/50 transition-colors"
+                            className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-foreground block w-full cursor-pointer hover:border-primary/50 transition-colors"
                           >
                             <video
                               src={item.url}
                               muted
                               playsInline
                               preload="metadata"
-                              className="h-full w-full object-cover pointer-events-none"
+                              className="h-full w-full object-contain bg-foreground pointer-events-none"
                             />
                             <span className="absolute inset-0 flex items-center justify-center bg-foreground/25 text-card group-hover:bg-foreground/35 transition-colors">
                               <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-foreground/65">

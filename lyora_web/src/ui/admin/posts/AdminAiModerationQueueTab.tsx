@@ -402,18 +402,19 @@ export const AdminAiModerationQueueTab: React.FC<
                               onClick={() =>
                                 controller.handleOpenLightbox(visualMedia, idx)
                               }
-                              className="relative aspect-square rounded-lg border border-border bg-card overflow-hidden group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                              className="relative aspect-square rounded-lg border border-border bg-foreground overflow-hidden group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                             >
                               {mediaItem.type === 'IMAGE' ? (
                                 <AppImage
                                   src={mediaItem.url}
                                   alt={mediaItem.alt || 'Ảnh đính kèm'}
-                                  className="h-full w-full rounded-none"
+                                  objectFit="contain"
+                                  className="h-full w-full rounded-none object-contain"
                                 />
                               ) : (
                                 <video
                                   src={mediaItem.url}
-                                  className="h-full w-full object-cover"
+                                  className="h-full w-full object-contain bg-foreground"
                                   muted
                                 />
                               )}

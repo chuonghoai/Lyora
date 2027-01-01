@@ -96,7 +96,8 @@ export const AdminCommentBubbleItem: React.FC<{
                 <AppImage
                   src={comment.media.url}
                   alt={comment.media.alt || 'Ảnh bình luận'}
-                  className="max-h-44 w-auto max-w-full rounded-xl border border-border object-cover"
+                  objectFit="contain"
+                  className="max-h-44 w-auto max-w-full rounded-xl border border-border bg-foreground object-contain"
                 />
               ) : (
                 <video
@@ -104,7 +105,7 @@ export const AdminCommentBubbleItem: React.FC<{
                   controls
                   playsInline
                   preload="metadata"
-                  className="max-h-48 w-auto max-w-full rounded-xl border border-border bg-background"
+                  className="max-h-48 w-auto max-w-full rounded-xl border border-border bg-foreground object-contain"
                 />
               )}
             </div>

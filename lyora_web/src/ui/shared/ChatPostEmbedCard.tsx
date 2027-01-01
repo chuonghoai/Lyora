@@ -147,7 +147,7 @@ export const ChatPostEmbedCard: React.FC<ChatPostEmbedCardProps> = ({
       {displayedVisual.length > 0 && (
         <div
           onClick={canOpen ? handleOpen : undefined}
-          className={`relative w-full overflow-hidden border-t border-border/70 bg-background ${
+          className={`relative w-full overflow-hidden border-t border-border/70 bg-foreground ${
             canOpen ? 'cursor-pointer group/media' : ''
           }`}
         >
@@ -159,15 +159,16 @@ export const ChatPostEmbedCard: React.FC<ChatPostEmbedCardProps> = ({
                   <AppImage
                     src={firstMedia.url}
                     alt={firstMedia.alt || 'Ảnh bài viết'}
-                    className={`w-full object-cover rounded-none transition-transform duration-200 group-hover/media:scale-[1.01] ${
-                      isPreview ? 'h-36' : 'max-h-64 min-h-[168px]'
+                    objectFit="contain"
+                    className={`block w-full object-contain bg-foreground rounded-none transition-transform duration-200 group-hover/media:scale-[1.01] ${
+                      isPreview ? 'h-36' : 'h-auto max-h-64 min-h-[168px]'
                     }`}
                   />
                 );
               }
               return (
                 <div
-                  className={`relative w-full bg-foreground/10 ${
+                  className={`relative w-full bg-foreground ${
                     isPreview ? 'h-36' : 'h-48 sm:h-56'
                   }`}
                 >
@@ -176,7 +177,7 @@ export const ChatPostEmbedCard: React.FC<ChatPostEmbedCardProps> = ({
                     preload="metadata"
                     muted
                     playsInline
-                    className="h-full w-full object-cover pointer-events-none"
+                    className="h-full w-full object-contain bg-foreground pointer-events-none"
                   />
                   <span className="absolute inset-0 flex items-center justify-center bg-foreground/20 group-hover/media:bg-foreground/30 transition-colors">
                     <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-foreground/65 text-card shadow-sm">
@@ -197,7 +198,7 @@ export const ChatPostEmbedCard: React.FC<ChatPostEmbedCardProps> = ({
                 return (
                   <div
                     key={mediaItem.id ?? `${mediaItem.url}-${idx}`}
-                    className={`relative overflow-hidden bg-background ${
+                    className={`relative overflow-hidden bg-foreground ${
                       isPreview ? 'h-28' : 'h-40 sm:h-44'
                     }`}
                   >
@@ -205,7 +206,8 @@ export const ChatPostEmbedCard: React.FC<ChatPostEmbedCardProps> = ({
                       <AppImage
                         src={mediaItem.url}
                         alt={mediaItem.alt || `Ảnh bài viết ${idx + 1}`}
-                        className="h-full w-full object-cover rounded-none"
+                        objectFit="contain"
+                        className="h-full w-full object-contain rounded-none"
                       />
                     ) : (
                       <>
@@ -214,7 +216,7 @@ export const ChatPostEmbedCard: React.FC<ChatPostEmbedCardProps> = ({
                           preload="metadata"
                           muted
                           playsInline
-                          className="h-full w-full object-cover pointer-events-none"
+                          className="h-full w-full object-contain bg-foreground pointer-events-none"
                         />
                         <span className="absolute inset-0 flex items-center justify-center bg-foreground/20 text-card">
                           <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-foreground/65">

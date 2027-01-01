@@ -296,12 +296,13 @@ export const AdminGroupDiscussionTab: React.FC<AdminGroupDiscussionTabProps> = (
                                     .findIndex((m) => m.url === media.url),
                                 )
                               }
-                              className="block overflow-hidden rounded-xl border border-border cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                              className="block overflow-hidden rounded-xl border border-border bg-foreground cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                             >
                               <AppImage
                                 src={media.url}
                                 alt={media.fileName || 'Hình ảnh bài viết'}
-                                className="h-52 w-full rounded-none object-cover"
+                                objectFit="contain"
+                                className="h-52 w-full rounded-none object-contain"
                               />
                             </button>
                           ) : media.type === 'VIDEO' ? (
@@ -309,7 +310,7 @@ export const AdminGroupDiscussionTab: React.FC<AdminGroupDiscussionTabProps> = (
                               key={`${post.id}-media-${idx}`}
                               src={media.url}
                               controls
-                              className="h-52 w-full rounded-xl border border-border bg-background object-cover"
+                              className="h-52 w-full rounded-xl border border-border bg-foreground object-contain"
                             />
                           ) : (
                             <audio

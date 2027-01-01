@@ -167,12 +167,13 @@ const CommentNode: React.FC<{
               <button
                 type="button"
                 onClick={() => onOpenLightbox([comment.media!], 0)}
-                className="block overflow-hidden rounded-xl border border-border cursor-pointer"
+                className="block overflow-hidden rounded-xl border border-border bg-foreground cursor-pointer"
               >
                 <AppImage
                   src={comment.media.url}
                   alt={comment.media.alt || 'Ảnh bình luận'}
-                  className="max-h-48 w-auto max-w-full rounded-none object-cover"
+                  objectFit="contain"
+                  className="max-h-48 w-auto max-w-full rounded-none object-contain"
                 />
               </button>
             ) : (

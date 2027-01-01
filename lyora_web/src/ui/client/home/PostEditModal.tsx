@@ -235,18 +235,19 @@ export const PostEditModal: React.FC<PostEditModalProps> = ({
                   item.type === 'AUDIO' ? null : (
                     <div
                       key={item.id ?? `${item.url}-${idx}`}
-                      className="relative aspect-square rounded-xl border border-border bg-background overflow-hidden group"
+                      className="relative aspect-square rounded-xl border border-border bg-foreground overflow-hidden group"
                     >
                       {item.type === 'IMAGE' ? (
                         <AppImage
                           src={item.url}
                           alt={item.alt || 'Ảnh đính kèm'}
-                          className="h-full w-full rounded-none"
+                          objectFit="contain"
+                          className="h-full w-full rounded-none object-contain"
                         />
                       ) : (
                         <video
                           src={item.url}
-                          className="h-full w-full object-cover"
+                          className="h-full w-full object-contain bg-foreground"
                           muted
                         />
                       )}

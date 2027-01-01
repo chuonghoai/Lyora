@@ -89,12 +89,13 @@ const VideoCommentRow: React.FC<{
               <button
                 type="button"
                 onClick={() => controller.handleOpenLightbox([comment.media!], 0)}
-                className="block overflow-hidden rounded-lg border border-border cursor-pointer"
+                className="block overflow-hidden rounded-lg border border-border bg-foreground cursor-pointer"
               >
                 <AppImage
                   src={comment.media.url}
                   alt={comment.media.alt || 'Ảnh bình luận'}
-                  className="max-h-36 w-auto max-w-full rounded-none object-cover"
+                  objectFit="contain"
+                  className="max-h-36 w-auto max-w-full rounded-none object-contain"
                 />
               </button>
             ) : (

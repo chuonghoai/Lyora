@@ -34,19 +34,20 @@ const CompactPreviewMedia: React.FC<{
     index: number,
     extraCount: number,
     aspectClass: string,
+    isSingle: boolean,
   ) => {
     if (item.type === 'VIDEO') {
       return (
         <div
           key={item.id ?? `${item.url}-${index}`}
-          className="overflow-hidden rounded-lg border border-border bg-foreground/5"
+          className="overflow-hidden rounded-lg border border-border bg-foreground"
         >
           <video
             src={item.url}
             controls
             playsInline
             preload="metadata"
-            className="w-full max-h-64 object-cover"
+            className={`block w-full object-contain bg-foreground ${aspectClass}`}
           />
         </div>
       );
@@ -57,7 +58,10 @@ const CompactPreviewMedia: React.FC<{
         <AppImage
           src={item.url}
           alt={item.alt || `Ảnh đính kèm ${index + 1}`}
-          className={`w-full h-full object-cover rounded-none ${aspectClass}`}
+          objectFit="contain"
+          className={`block w-full object-contain rounded-none ${
+            isSingle ? 'h-auto max-h-64' : `h-full ${aspectClass}`
+          }`}
         />
         {extraCount > 0 && (
           <div className="absolute inset-0 bg-foreground/55 flex items-center justify-center">
@@ -75,7 +79,7 @@ const CompactPreviewMedia: React.FC<{
           key={item.id ?? `${item.url}-${index}`}
           type="button"
           onClick={() => onOpenLightbox(visualMedia, index)}
-          className="relative block w-full overflow-hidden rounded-lg border border-border bg-background cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="relative block w-full overflow-hidden rounded-lg border border-border bg-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           {imageBody}
         </button>
@@ -85,7 +89,7 @@ const CompactPreviewMedia: React.FC<{
     return (
       <div
         key={item.id ?? `${item.url}-${index}`}
-        className="relative w-full overflow-hidden rounded-lg border border-border bg-background"
+        className="relative w-full overflow-hidden rounded-lg border border-border bg-foreground"
       >
         {imageBody}
       </div>
@@ -95,7 +99,7 @@ const CompactPreviewMedia: React.FC<{
   return (
     <div className="space-y-2">
       {displayedVisual.length === 1 &&
-        renderVisualItem(displayedVisual[0], 0, 0, 'max-h-64')}
+        renderVisualItem(displayedVisual[0], 0, 0, 'max-h-64', true)}
 
       {displayedVisual.length > 1 && (
         <div className="grid grid-cols-2 gap-1.5">
@@ -105,6 +109,7 @@ const CompactPreviewMedia: React.FC<{
               idx,
               idx === 3 ? remainingVisual : 0,
               'aspect-[4/3]',
+              false,
             ),
           )}
         </div>

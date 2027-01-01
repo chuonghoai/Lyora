@@ -107,19 +107,20 @@ export const AdminCreatePostModal: React.FC<AdminCreatePostModalProps> = ({
               {controller.composerMedia.map((item, idx) => (
                 <div
                   key={item.id ?? `${item.url}-${idx}`}
-                  className="relative aspect-square rounded-xl border border-border bg-background overflow-hidden"
+                  className="relative aspect-square rounded-xl border border-border bg-foreground overflow-hidden"
                 >
                   {item.type === 'IMAGE' ? (
                     <AppImage
                       src={item.url}
                       alt={item.fileName || 'Ảnh đính kèm'}
-                      className="h-full w-full rounded-none object-cover"
+                      objectFit="contain"
+                      className="h-full w-full rounded-none object-contain"
                     />
                   ) : (
                     <video
                       src={item.url}
                       muted
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain bg-foreground"
                     />
                   )}
                   <button

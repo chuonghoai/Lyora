@@ -729,14 +729,15 @@ export const AdminUserDetailView: React.FC = () => {
                                 key={`${post.id}-media-${idx}`}
                                 src={media.url}
                                 alt={media.fileName || 'Hình ảnh bài viết'}
-                                className="h-52 w-full rounded-xl border border-border object-cover"
+                                objectFit="contain"
+                                className="h-52 w-full rounded-xl border border-border bg-foreground object-contain"
                               />
                             ) : media.type === 'VIDEO' ? (
                               <video
                                 key={`${post.id}-media-${idx}`}
                                 src={media.url}
                                 controls
-                                className="h-52 w-full rounded-xl border border-border bg-background object-cover"
+                                className="h-52 w-full rounded-xl border border-border bg-foreground object-contain"
                               />
                             ) : (
                               <audio
