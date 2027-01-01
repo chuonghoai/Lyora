@@ -1,16 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { isApiError, toast, useAuthStore } from "@/core";
-import {
-  useAcceptFriendRequestMutation,
-  useFriendSearchQuery,
-  useRemoveFriendRequestMutation,
-  useSendFriendRequestMutation,
-} from "@/features/friends";
+import { useAcceptedFriendsQuery, useAcceptFriendRequestMutation, useFriendSearchQuery, useRemoveFriendRequestMutation, useSendFriendRequestMutation } from "@/features/friends";
 import { useGroupsQuery } from "@/features/groups";
 import { useHashtagSuggestionsQuery } from "@/features/hashtags";
-import { useInfinitePostsQuery } from "@/features/posts";
-import { getClientGroupDetailPath, getClientHashtagPath, ROUTES } from "@/routes/paths";
+import { useCreateDirectConversationMutation } from "@/features/conversations";
+import { useCreatePostAppealMutation, type Post } from "@/features/posts";
+import { getClientGroupDetailPath, getClientHashtagPath, getClientProfilePath, ROUTES } from "@/routes/paths";
+import { usePostFeedController, type FriendContactItem } from "../home/post-feed.controller";
 
 export type SearchResultTab = "all" | "people" | "groups" | "posts" | "hashtags";
 
@@ -52,21 +49,62 @@ export function useSearchController() {
   const sendRequestMutation = useSendFriendRequestMutation();
   const acceptRequestMutation = useAcceptFriendRequestMutation();
   const removeRequestMutation = useRemoveFriendRequestMutation();
-  const postsQuery = useInfinitePostsQuery(
-    isHashtagSearch
-      ? { hashtag: strippedHashtagQuery, limit: 10, filter: "all" }
-      : { search: query, limit: 10, filter: "all" },
-    {
-      enabled: isHashtagSearch
-        ? strippedHashtagQuery.length >= 1
-        : query.length >= 2,
-    },
+  const acceptedFriendsQuery = useAcceptedFriendsQuery({ enabled: isAuthenticated });
+  const createDirectConversationMutation = useCreateDirectConversationMutation();
+  const createPostAppealMutation = useCreatePostAppealMutation();
+  const [appealTargetPost, setAppealTargetPost] = useState<Post | null>(null);
+
+  const friends = useMemo<FriendContactItem[]>(
+    () =>
+      (acceptedFriendsQuery.data ?? []).map((friend) => ({
+        id: friend.id,
+        fullName: friend.fullName,
+        avatarUrl: friend.avatarUrl,
+        isOnline: friend.isOnline ?? false,
+      })),
+    [acceptedFriendsQuery.data],
   );
 
-  const posts = useMemo(
-    () => postsQuery.data?.pages.flatMap((page) => page.items) ?? [],
-    [postsQuery.data],
-  );
+  const handleOpenUserProfile = (targetUserId: string) => {
+    navigate(getClientProfilePath(targetUserId, currentUser?.id));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleOpenChatWithFriend = async (friendId: string) => {
+    try {
+      const conversation = await createDirectConversationMutation.mutateAsync({
+        targetUserId: friendId,
+      });
+      navigate(
+        `${ROUTES.CLIENT.MESSAGES}?conversationId=${encodeURIComponent(conversation.id)}`,
+      );
+    } catch (err) {
+      toast.error(
+        isApiError(err) ? err.message : "Không thể mở cuộc trò chuyện lúc này.",
+      );
+    }
+  };
+
+  const postsEnabled = isHashtagSearch
+    ? strippedHashtagQuery.length >= 1
+    : query.length >= 2;
+
+  const postFeed = usePostFeedController({
+    limit: 10,
+    filter: "all",
+    ...(isHashtagSearch
+      ? { hashtag: strippedHashtagQuery }
+      : { search: query }),
+    enabled: postsEnabled,
+    friends,
+    hasBlockingExternalModal: Boolean(appealTargetPost),
+    onOpenUserProfile: handleOpenUserProfile,
+    onOpenChatWithFriend: (friendId) => {
+      void handleOpenChatWithFriend(friendId);
+    },
+  });
+
+  const posts = postFeed.posts;
 
   const handleSelectTab = (tab: SearchResultTab) => {
     setSearchParams((previous) => {
@@ -125,7 +163,7 @@ export function useSearchController() {
   const handleRetryPeople = () => void peopleQuery.refetch();
   const handleRetryGroups = () => void groupsQuery.refetch();
   const handleRetryHashtags = () => void hashtagSuggestionsQuery.refetch();
-  const handleRetryPosts = () => void postsQuery.refetch();
+  const handleRetryPosts = () => void postFeed.handleRefreshFeed();
   const handleOpenHashtagPage = (tagName: string) => {
     navigate(getClientHashtagPath(tagName));
   };
@@ -133,11 +171,35 @@ export function useSearchController() {
     navigate(getClientGroupDetailPath(groupId));
   };
   const handleLoadMorePosts = () => {
-    if (postsQuery.hasNextPage && !postsQuery.isFetchingNextPage) {
-      void postsQuery.fetchNextPage();
-    }
+    postFeed.handleLoadMore();
   };
   const handleBackToFeed = () => navigate(ROUTES.CLIENT.ROOT);
+
+  const handleOpenAppealModal = (post: Post) => {
+    setAppealTargetPost(post);
+  };
+
+  const handleCloseAppealModal = () => {
+    if (createPostAppealMutation.isPending) return;
+    setAppealTargetPost(null);
+  };
+
+  const handleSubmitPostAppeal = async (payload: {
+    reasonCategory: string;
+    reasonDetail: string;
+  }) => {
+    if (!appealTargetPost) return;
+    try {
+      await createPostAppealMutation.mutateAsync({
+        postId: appealTargetPost.id,
+        ...payload,
+      });
+      toast.success("Đã gửi khiếu nại bài viết.");
+      setAppealTargetPost(null);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  };
 
   return {
     isAuthenticated,
@@ -149,16 +211,19 @@ export function useSearchController() {
     groups: groupsQuery.data?.items ?? [],
     hashtags: hashtagSuggestionsQuery.data ?? [],
     posts,
+    postFeed,
+    appealTargetPost,
+    isSubmittingAppeal: createPostAppealMutation.isPending,
     isLoadingPeople: peopleQuery.isFetching,
     isPeopleError: peopleQuery.isError,
     isLoadingGroups: groupsQuery.isFetching,
     isGroupsError: groupsQuery.isError,
     isLoadingHashtags: hashtagSuggestionsQuery.isFetching,
     isHashtagsError: hashtagSuggestionsQuery.isError,
-    isLoadingPosts: postsQuery.isLoading,
-    isPostsError: postsQuery.isError,
-    hasNextPostsPage: Boolean(postsQuery.hasNextPage),
-    isFetchingNextPosts: postsQuery.isFetchingNextPage,
+    isLoadingPosts: postFeed.isFeedLoading,
+    isPostsError: postFeed.isFeedError,
+    hasNextPostsPage: postFeed.hasNextPage,
+    isFetchingNextPosts: postFeed.isFetchingNextPage,
     isActionPending: (userId: string) =>
       (sendRequestMutation.isPending && sendRequestMutation.variables === userId) ||
       (acceptRequestMutation.isPending && acceptRequestMutation.variables === userId) ||
@@ -175,6 +240,9 @@ export function useSearchController() {
     handleOpenGroupPage,
     handleLoadMorePosts,
     handleBackToFeed,
+    handleOpenAppealModal,
+    handleCloseAppealModal,
+    handleSubmitPostAppeal,
   };
 }
 

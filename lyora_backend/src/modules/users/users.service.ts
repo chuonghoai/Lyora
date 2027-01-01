@@ -20,6 +20,7 @@ import { isAdminRole, UserRole } from '../../common/enums/role.enum';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { RedisService } from '../../redis/redis.service';
 import { UserBlocksService } from '../blocks/blocks.service';
+import { FollowsService } from '../follows/follows.service';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
 import {
@@ -87,6 +88,8 @@ export class UsersService {
     private readonly userBlocksService?: UserBlocksService,
     @Optional()
     private readonly realtimeGateway?: RealtimeGateway,
+    @Optional()
+    private readonly followsService?: FollowsService,
   ) {}
 
   async setOnlineStatus(userId: string, isOnline: boolean): Promise<void> {
@@ -305,9 +308,12 @@ export class UsersService {
         throw new NotFoundException('Không tìm thấy thông tin người dùng');
       }
 
-      const guestFriends = await this.buildGuestProfileFriendsSummary(
-        targetUser.id,
-      );
+      const [guestFriends, followCounts] = await Promise.all([
+        this.buildGuestProfileFriendsSummary(targetUser.id),
+        this.followsService
+          ? this.followsService.getFollowCounts(targetUser.id)
+          : Promise.resolve({ followersCount: 0, followingCount: 0 }),
+      ]);
 
       return {
         id: targetUser.id,
@@ -334,6 +340,9 @@ export class UsersService {
           isBlockedByTarget: false,
         },
         friendsCount: guestFriends.friendsCount,
+        followersCount: followCounts.followersCount,
+        followingCount: followCounts.followingCount,
+        isFollowing: false,
         mutualFriendsCount: 0,
         friendsPreview: guestFriends.friendsPreview,
       };
@@ -365,12 +374,24 @@ export class UsersService {
       }
     }
 
-    const relationship = await this.buildProfileRelationshipSummary(
-      currentUser.id,
-      targetUser.id,
-      isSelf,
-      blockStatus.isBlockedByMe,
-    );
+    const [relationship, followStatus] = await Promise.all([
+      this.buildProfileRelationshipSummary(
+        currentUser.id,
+        targetUser.id,
+        isSelf,
+        blockStatus.isBlockedByMe,
+      ),
+      this.followsService
+        ? this.followsService.getFollowStatus(
+            isSelf ? undefined : currentUser.id,
+            targetUser.id,
+          )
+        : Promise.resolve({
+            isFollowing: false,
+            followersCount: 0,
+            followingCount: 0,
+          }),
+    ]);
 
     const isAnyBlocked =
       blockStatus.isBlockedByMe || blockStatus.isBlockedByTarget;
@@ -410,6 +431,9 @@ export class UsersService {
       friendshipStatus: relationship.friendshipStatus,
       blockStatus,
       friendsCount: relationship.friendsCount,
+      followersCount: followStatus.followersCount,
+      followingCount: followStatus.followingCount,
+      isFollowing: isAnyBlocked ? false : followStatus.isFollowing,
       mutualFriendsCount: relationship.mutualFriendsCount,
       friendsPreview: relationship.friendsPreview,
     };

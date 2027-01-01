@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppImage } from '@/core';
+import { AppImage, formatConversationSidebarTime } from '@/core';
 import type { ConversationSummary } from '@/features/conversations';
 import { UserIcon, UsersIcon } from './ConversationIcons';
 
@@ -22,6 +22,15 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
 }) => {
   const badgeText = unreadCount > 99 ? '99+' : unreadCount > 0 ? String(unreadCount) : '';
   const isGroup = conversation.type === 'GROUP';
+  const pendingJoinRequestsCount = isGroup
+    ? Math.max(0, conversation.pendingJoinRequestsCount ?? 0)
+    : 0;
+  const pendingJoinRequestsBadgeText =
+    pendingJoinRequestsCount > 99
+      ? '99+'
+      : pendingJoinRequestsCount > 0
+        ? String(pendingJoinRequestsCount)
+        : '';
   const isDirectBlocked = Boolean(
     !isGroup &&
       (conversation.isBlockedByMe ||
@@ -32,24 +41,20 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
     !isDirectBlocked && conversation.directParticipant?.isOnline,
   );
   const isLastMessageFromBlockedUser = Boolean(
-    isGroup &&
+    !isGroup &&
       conversation.lastMessage?.senderId &&
       blockedByMeUserIds?.has(conversation.lastMessage.senderId),
   );
 
   const initial = (conversation.title || 'L').charAt(0).toUpperCase();
 
-  const formattedTime = React.useMemo(() => {
-    try {
-      const date = new Date(conversation.updatedAt);
-      return date.toLocaleTimeString('vi-VN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return '';
-    }
-  }, [conversation.updatedAt]);
+  const formattedTime = React.useMemo(
+    () =>
+      formatConversationSidebarTime(
+        conversation.lastMessage?.createdAt ?? conversation.updatedAt,
+      ),
+    [conversation.lastMessage?.createdAt, conversation.updatedAt],
+  );
 
   return (
     <button
@@ -96,6 +101,19 @@ export const ConversationListItem: React.FC<ConversationListItemProps> = ({
             className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-success ring-2 ring-card"
             title="Đang hoạt động"
           />
+        )}
+
+        {/* Badge số lượng yêu cầu vào nhóm chờ phê duyệt (chỉ hiển thị cho Trưởng nhóm) */}
+        {isGroup && pendingJoinRequestsBadgeText && (
+          <span
+            title={`${pendingJoinRequestsCount} yêu cầu vào nhóm chờ phê duyệt`}
+            aria-label={`${pendingJoinRequestsCount} yêu cầu vào nhóm chờ phê duyệt`}
+            className={`absolute -bottom-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full bg-accent text-on-primary text-[10px] font-bold leading-none inline-flex items-center justify-center ring-2 tabular-nums ${
+              isSelected ? 'ring-secondary' : 'ring-card'
+            }`}
+          >
+            {pendingJoinRequestsBadgeText}
+          </span>
         )}
       </div>
 

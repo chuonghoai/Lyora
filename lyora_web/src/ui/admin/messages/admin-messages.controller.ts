@@ -305,7 +305,14 @@ export function useAdminMessagesController() {
     const unreadCount = unreadSummary.byConversation[convKey] ?? 0;
     if (unreadCount <= 0) return;
 
-    const conversationTypeHint = activeConversationQuery.data?.type;
+    const conversationTypeHint =
+      activeConversationQuery.data?.type ??
+      conversationsQuery.data?.items?.find(
+        (c) => c.id === selectedConversationId,
+      )?.type ??
+      adminOnlyConversationsQuery.data?.items?.find(
+        (c) => c.id === selectedConversationId,
+      )?.type;
     applyConversationReadCache(
       queryClient,
       'SUPPORT',
@@ -321,6 +328,8 @@ export function useAdminMessagesController() {
     selectedConversationId,
     unreadSummary.byConversation,
     activeConversationQuery.data?.type,
+    conversationsQuery.data?.items,
+    adminOnlyConversationsQuery.data?.items,
     queryClient,
     markReadMutation,
   ]);
@@ -1592,6 +1601,7 @@ export function useAdminMessagesController() {
     handleSendMessage: chat.handleSendMessage,
     handleRetryFailedMessage: chat.handleRetryFailedMessage,
     handleRemoveFailedMessage: chat.handleRemoveFailedMessage,
+    handleRecallMessage: chat.handleRecallMessage,
     handleReplyMessage: chat.handleReplyMessage,
     handleCancelReply: chat.handleCancelReply,
     handleOpenForwardModal,

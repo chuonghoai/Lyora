@@ -79,10 +79,20 @@ export interface SupportHistoryItem {
   actor: SupportUserSummary | null;
 }
 
+export interface SupportRequestAttachment {
+  id: string;
+  type: 'IMAGE' | 'VIDEO';
+  url: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+  size?: number | null;
+}
+
 export interface SupportRequestSummaryRef {
   id: string;
   title: string;
   description: string;
+  attachments?: SupportRequestAttachment[];
   category: SupportRequestCategory;
   status: SupportRequestStatus;
   acceptedAt: string | null;
@@ -147,6 +157,7 @@ export interface SupportRequestItem {
   clientId: string;
   title: string;
   description: string;
+  attachments?: SupportRequestAttachment[];
   category: SupportRequestCategory;
   status: SupportRequestStatus;
   primaryAdminId: string | null;
@@ -184,6 +195,7 @@ export interface CreateSupportRequestPayload {
   title: string;
   description: string;
   category: SupportRequestCategory;
+  attachments?: SupportRequestAttachment[];
 }
 
 export interface ClientSupportRequestsQueryParams {

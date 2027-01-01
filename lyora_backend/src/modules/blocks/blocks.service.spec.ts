@@ -3,6 +3,8 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { DataSource, Repository } from 'typeorm';
 import { REDIS_KEYS } from '../../common/constants/redis-keys.constant';
 import { UserRole } from '../../common/enums/role.enum';
@@ -12,6 +14,7 @@ import { FriendshipStatus } from '../friends/enums/friendship-status.enum';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { User } from '../users/entities/user.entity';
 import { UserBlocksService } from './blocks.service';
+import { BlockedUsersQueryDto } from './dto/blocked-users-query.dto';
 import { UserBlock } from './entities/user-block.entity';
 
 describe('UserBlocksService', () => {
@@ -256,5 +259,51 @@ describe('UserBlocksService', () => {
       isBlockedByTarget: false,
       isAnyBlocked: true,
     });
+  });
+
+  it('BlockedUsersQueryDto chấp nhận limit=100 và từ chối limit=101', async () => {
+    const validDto = plainToInstance(BlockedUsersQueryDto, {
+      page: '1',
+      limit: '100',
+    });
+    const validErrors = await validate(validDto);
+    expect(validErrors).toHaveLength(0);
+    expect(validDto.page).toBe(1);
+    expect(validDto.limit).toBe(100);
+
+    const invalidDto = plainToInstance(BlockedUsersQueryDto, {
+      page: '1',
+      limit: '101',
+    });
+    const invalidErrors = await validate(invalidDto);
+    expect(invalidErrors.length).toBeGreaterThan(0);
+    expect(invalidErrors[0].property).toBe('limit');
+  });
+
+  it('getBlockedUsers hỗ trợ limit=100 và giới hạn tối đa ở 100', async () => {
+    const qb = {
+      innerJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    (userBlockRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+
+    const res100 = await service.getBlockedUsers(blockerId, {
+      page: 1,
+      limit: 100,
+    });
+    expect(qb.take).toHaveBeenCalledWith(100);
+    expect(res100.meta.limit).toBe(100);
+
+    const res150 = await service.getBlockedUsers(blockerId, {
+      page: 1,
+      limit: 150,
+    });
+    expect(qb.take).toHaveBeenLastCalledWith(100);
+    expect(res150.meta.limit).toBe(100);
   });
 });

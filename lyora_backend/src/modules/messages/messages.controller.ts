@@ -66,7 +66,7 @@ export class MessagesController {
         if (!isAllowedMessageMimeType(file.mimetype)) {
           callback(
             new BadRequestException(
-              'Chỉ hỗ trợ ảnh (JPG, PNG, WEBP, GIF), video (MP4, WEBM) và âm thanh (WEBM, MP3, WAV, OGG, M4A)',
+              'Chỉ hỗ trợ ảnh (JPG, PNG, WEBP, GIF), video (MP4, WEBM), âm thanh (WEBM, MP3, WAV, OGG, M4A) và tài liệu (PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, ZIP)',
             ),
             false,
           );
@@ -169,6 +169,40 @@ export class MessagesController {
       { id: currentUser.id, role: currentUser.role },
       scope,
       conversationId,
+    );
+  }
+
+  @Post(':messageId/recall')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã thu hồi tin nhắn')
+  async recallMessage(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('messageId', VietnameseParseUUIDPipe) messageId: string,
+  ) {
+    return this.messagesService.recallMessage(
+      { id: currentUser.id, role: currentUser.role },
+      messageId,
+    );
+  }
+
+  @Get(':scope/:conversationId/search')
+  @ResponseMessage('Tìm kiếm tin nhắn trong hội thoại thành công')
+  async searchMessages(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('scope') rawScope: string,
+    @Param('conversationId', VietnameseParseUUIDPipe) conversationId: string,
+    @Query('q') q = '',
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const scope = parseConversationScope(rawScope);
+    return this.messagesService.searchMessages(
+      { id: currentUser.id, role: currentUser.role },
+      scope,
+      conversationId,
+      q,
+      page ? Number(page) : 1,
+      limit ? Number(limit) : 20,
     );
   }
 

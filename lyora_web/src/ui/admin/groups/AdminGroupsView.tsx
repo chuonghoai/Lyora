@@ -41,7 +41,7 @@ export const AdminGroupsView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border px-5 pb-5">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border px-0 md:px-5 pb-5">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Quản lý hội nhóm cộng đồng
@@ -64,7 +64,7 @@ export const AdminGroupsView: React.FC = () => {
       </header>
 
       {/* Flat Type-First KPI Strip */}
-      <section aria-label="Thống kê hội nhóm" className="grid grid-cols-2 lg:grid-cols-5 gap-3 px-5">
+      <section aria-label="Thống kê hội nhóm" className="grid grid-cols-2 lg:grid-cols-5 gap-3 px-0 md:px-5">
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs font-medium text-muted">Tổng hội nhóm</p>
           <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
@@ -119,7 +119,7 @@ export const AdminGroupsView: React.FC = () => {
       </section>
 
       {/* Filter Bar + Table */}
-      <section className="mx-5 rounded-2xl border border-border bg-card overflow-hidden">
+      <section className="mx-0 md:mx-5 rounded-2xl border border-border bg-card overflow-hidden">
         <div className="flex flex-wrap items-center gap-2.5 border-b border-border p-4 bg-background/40">
           <div className="relative flex-1 min-w-[220px]">
             <SearchIcon className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -128,7 +128,7 @@ export const AdminGroupsView: React.FC = () => {
               value={controller.searchInput}
               onChange={(e) => controller.handleSearchChange(e.target.value)}
               placeholder="Tìm theo tên nhóm, mô tả hoặc người tạo..."
-              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-xs text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-base md:text-xs text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
           </div>
 
@@ -242,7 +242,7 @@ export const AdminGroupsView: React.FC = () => {
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-background/70">
                   <tr>
@@ -447,6 +447,183 @@ export const AdminGroupsView: React.FC = () => {
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Card List */}
+            <ul className="md:hidden divide-y divide-border">
+              {controller.groups.map((group) => (
+                <li key={group.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => controller.handleOpenDetail(group.id)}
+                        aria-label={`Mở chi tiết hội nhóm ${group.name}`}
+                        className="shrink-0 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                      >
+                        {group.avatarUrl ? (
+                          <AppImage
+                            src={group.avatarUrl}
+                            alt={group.name}
+                            className="h-10 w-10 shrink-0 rounded-xl border border-border object-cover"
+                          />
+                        ) : (
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-secondary text-sm font-bold text-primary-active">
+                            {group.name.charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                      </button>
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => controller.handleOpenDetail(group.id)}
+                          className="text-sm font-semibold text-foreground hover:text-primary hover:underline text-left break-words cursor-pointer"
+                        >
+                          {group.name}
+                        </button>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                          <span className="inline-flex items-center gap-1">
+                            {group.privacy === 'PRIVATE' ? (
+                              <>
+                                <LockIcon className="w-3 h-3 text-warning" />
+                                <span>Riêng tư</span>
+                              </>
+                            ) : (
+                              <>
+                                <GlobeIcon className="w-3 h-3 text-primary" />
+                                <span>Công khai</span>
+                              </>
+                            )}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatDate(group.createdAt)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          group.isLocked
+                            ? 'bg-error/10 text-error'
+                            : 'bg-success/10 text-success'
+                        }`}
+                      >
+                        {group.isLocked ? 'Tạm khóa' : 'Hoạt động'}
+                      </span>
+                      {group.isViolationFlagged && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-error/35 bg-error/10 px-2 py-0.5 text-[11px] font-semibold text-error">
+                          <FlagIcon className="w-3 h-3" />
+                          <span>Vi phạm</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-background/50 p-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-muted">Người tạo</p>
+                      <Link
+                        to={getAdminUserDetailPath(group.creator.id)}
+                        className="font-semibold text-foreground hover:text-primary hover:underline truncate block"
+                      >
+                        {group.creator.fullName}
+                      </Link>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-muted">Cấu hình</p>
+                      <p className="font-medium text-foreground truncate">
+                        {getJoinPolicyLabel(group.joinPolicy)}
+                      </p>
+                      <span
+                        className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          group.requirePostApproval
+                            ? 'bg-warning/10 text-warning'
+                            : 'bg-card text-muted border border-border'
+                        }`}
+                      >
+                        {group.requirePostApproval ? 'Có duyệt bài' : 'Đăng tự do'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-muted tabular-nums">
+                      <span className="font-semibold text-foreground">
+                        {group.membersCount.toLocaleString('vi-VN')}
+                      </span>{' '}
+                      thành viên ·{' '}
+                      <span className="font-semibold text-foreground">
+                        {group.postsCount.toLocaleString('vi-VN')}
+                      </span>{' '}
+                      bài viết
+                      {(group.pendingPostsCount > 0 || group.pendingRequestsCount > 0) && (
+                        <span className="block text-[11px] text-warning mt-0.5">
+                          {group.pendingRequestsCount} chờ vào · {group.pendingPostsCount} bài chờ
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => controller.handleOpenDetail(group.id)}
+                        title="Xem chi tiết nhóm"
+                        aria-label={`Xem chi tiết ${group.name}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-background cursor-pointer"
+                      >
+                        <EyeIcon className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => controller.handleOpenActionModal('flag-group', group)}
+                        title={
+                          group.isViolationFlagged
+                            ? 'Cập nhật vi phạm hội nhóm'
+                            : 'Đánh dấu vi phạm hội nhóm'
+                        }
+                        aria-label={`Đánh dấu vi phạm ${group.name}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-error hover:bg-error/10 cursor-pointer"
+                      >
+                        <FlagIcon className="w-4 h-4" />
+                      </button>
+
+                      {group.isLocked ? (
+                        <button
+                          type="button"
+                          onClick={() => controller.handleOpenUnlockConfirm(group)}
+                          title="Mở khóa hội nhóm"
+                          aria-label={`Mở khóa ${group.name}`}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-success hover:bg-success/10 cursor-pointer"
+                        >
+                          <UnlockIcon className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => controller.handleOpenActionModal('lock', group)}
+                          title="Tạm khóa hội nhóm"
+                          aria-label={`Tạm khóa ${group.name}`}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-warning hover:bg-warning/10 cursor-pointer"
+                        >
+                          <LockIcon className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => controller.handleOpenActionModal('remove', group)}
+                        title="Giải tán hội nhóm"
+                        aria-label={`Giải tán ${group.name}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-error hover:bg-error/10 cursor-pointer"
+                      >
+                        <TrashIcon className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
 
             {controller.paginationMeta.totalPages > 1 && (
               <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted">

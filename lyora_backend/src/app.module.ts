@@ -29,6 +29,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { BlocksModule } from './modules/blocks/blocks.module';
 import { ConversationsModule } from './modules/conversations/conversations.module';
 import { FriendsModule } from './modules/friends/friends.module';
+import { FollowsModule } from './modules/follows/follows.module';
 import { GroupsModule } from './modules/groups/groups.module';
 import { HashtagsModule } from './modules/hashtags/hashtags.module';
 import { HealthModule } from './modules/health/health.module';
@@ -93,6 +94,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     AuthModule,
     BlocksModule,
     FriendsModule,
+    FollowsModule,
     GroupsModule,
     HashtagsModule,
     NotificationsModule,

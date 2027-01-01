@@ -938,6 +938,27 @@ export class AdminPostsService {
           );
         }
       }
+
+      if (
+        result.actionType === PostModerationReviewActionType.CREATE &&
+        result.visibility !== PostVisibility.PRIVATE &&
+        this.postsService
+      ) {
+        const publishedPost = await this.postRepository.findOne({
+          where: { id: result.publishedPostId },
+        });
+        const author = await this.userRepository.findOne({
+          select: { id: true, fullName: true },
+          where: { id: result.authorId },
+        });
+        if (publishedPost) {
+          await this.postsService.notifyFollowersAboutNewPost({
+            post: publishedPost,
+            actorId: result.authorId,
+            actorName: author?.fullName?.trim() || 'Người dùng Lyora',
+          });
+        }
+      }
     } catch (err) {
       this.logger.warn(
         `Không thể gửi thông báo duyệt bài AI: ${(err as Error).message}`,

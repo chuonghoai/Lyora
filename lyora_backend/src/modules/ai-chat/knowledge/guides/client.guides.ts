@@ -1050,7 +1050,8 @@ export const CLIENT_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
     id: 'client-block-users',
     audience: 'CLIENT',
     category: 'SECURITY_PRIVACY',
-    title: 'Chặn, bỏ chặn người dùng và quản lý Danh sách đã chặn (/blocked-users)',
+    title:
+      'Chặn, bỏ chặn người dùng và quản lý Danh sách đã chặn (/blocked-users)',
     routePath: '/blocked-users',
     uiEntryPoint:
       'Menu tài khoản -> "Cài đặt & quyền riêng tư" -> "Danh sách đã chặn" (/blocked-users), nút "Danh sách đã chặn" trên /friends, hoặc nút "Chặn người dùng" trên trang cá nhân người khác',
@@ -1099,7 +1100,8 @@ export const CLIENT_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
     id: 'client-report-violations-and-warnings',
     audience: 'CLIENT',
     category: 'REPORTS_WARNINGS',
-    title: 'Báo cáo vi phạm bài viết / tài khoản và xem Cảnh cáo vi phạm (/warnings)',
+    title:
+      'Báo cáo vi phạm bài viết / tài khoản và xem Cảnh cáo vi phạm (/warnings)',
     routePath: '/warnings',
     uiEntryPoint:
       'Menu ba chấm trên bài viết -> "Báo cáo bài viết"; trang cá nhân người khác -> "Báo cáo tài khoản"; Menu tài khoản -> "Cảnh cáo vi phạm" (/warnings)',
@@ -1211,7 +1213,8 @@ export const CLIENT_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
     id: 'client-chat-reactions-and-ai-summary',
     audience: 'CLIENT',
     category: 'MESSAGES',
-    title: 'Thả cảm xúc tin nhắn theo thời gian thực và Tóm tắt tin nhắn bằng AI (24 giờ)',
+    title:
+      'Thả cảm xúc tin nhắn theo thời gian thực và Tóm tắt tin nhắn bằng AI (24 giờ)',
     routePath: '/messages',
     uiEntryPoint:
       'Trang Tin nhắn (/messages) -> nút thả cảm xúc dưới mỗi tin nhắn và nút "Tóm tắt tin nhắn" phía trên khung soạn chat',

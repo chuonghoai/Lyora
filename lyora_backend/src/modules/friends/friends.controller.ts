@@ -151,6 +151,15 @@ export class FriendsController {
     return this.friendsService.getReceivedRequests(currentUser.id);
   }
 
+  @Get('requests/sent')
+  @Roles(UserRole.CLIENT)
+  @ResponseMessage('Lấy danh sách lời mời kết bạn đã gửi thành công')
+  async getSentRequests(
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<FriendDiscoveryResponseDto[]> {
+    return this.friendsService.getSentRequests(currentUser.id);
+  }
+
   @Post(':userId/requests')
   @Roles(UserRole.CLIENT)
   @HttpCode(HttpStatus.CREATED)

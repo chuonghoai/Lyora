@@ -744,7 +744,8 @@ export const ADMIN_LYORA_GUIDES: readonly LyoraGuideEntry[] = [
     id: 'admin-profile-and-security',
     audience: 'ADMIN',
     category: 'ADMIN_SETTINGS',
-    title: 'Hồ sơ quản trị viên: thông tin cá nhân, phạm vi quyền hạn, đổi mật khẩu và phiên đăng nhập (/admin/profile)',
+    title:
+      'Hồ sơ quản trị viên: thông tin cá nhân, phạm vi quyền hạn, đổi mật khẩu và phiên đăng nhập (/admin/profile)',
     routePath: '/admin/profile',
     uiEntryPoint:
       'Menu tài khoản ở góc dưới thanh điều hướng trái -> "Hồ sơ cá nhân" (/admin/profile)',

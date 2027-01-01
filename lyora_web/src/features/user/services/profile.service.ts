@@ -12,6 +12,7 @@ import {
   type MyActivityQueryParams,
 } from '../repositories/profile.repository';
 import type {
+  FollowStatusResponse,
   ProfileActivityFeed,
   ProfileFriendsDirectory,
   ProfileFriendSummary,
@@ -77,6 +78,8 @@ export interface IProfileService {
   acceptFriendRequest(userId: string): Promise<PublicUserProfile>;
   rejectFriendRequest(userId: string): Promise<PublicUserProfile>;
   unfriend(userId: string): Promise<PublicUserProfile>;
+  followUser(userId: string): Promise<FollowStatusResponse>;
+  unfollowUser(userId: string): Promise<FollowStatusResponse>;
 }
 
 export class ProfileService implements IProfileService {
@@ -283,6 +286,22 @@ export class ProfileService implements IProfileService {
     const targetId = this.assertNotSelfTarget(userId);
     await this.friendsRepo.unfriend(targetId);
     return this.getProfileById(targetId);
+  }
+
+  async followUser(userId: string): Promise<FollowStatusResponse> {
+    const targetId = this.assertNotSelfTarget(userId);
+    if (!this.repository.followUser) {
+      throw new Error('Không hỗ trợ tính năng theo dõi lúc này.');
+    }
+    return (await this.repository.followUser(targetId)).data;
+  }
+
+  async unfollowUser(userId: string): Promise<FollowStatusResponse> {
+    const targetId = this.assertNotSelfTarget(userId);
+    if (!this.repository.unfollowUser) {
+      throw new Error('Không hỗ trợ tính năng bỏ theo dõi lúc này.');
+    }
+    return (await this.repository.unfollowUser(targetId)).data;
   }
 }
 

@@ -32,6 +32,13 @@ export class ConversationSummaryDto {
   isBlockedByPartner?: boolean;
   canSendMessage?: boolean;
   blockReason?: string | null;
+  aiSummaryEnabled?: boolean;
+  aiSummaryPendingAction?: 'ENABLE' | 'DISABLE' | null;
+  aiSummaryRequestedById?: string | null;
+  aiSummaryRequestedByName?: string | null;
+  aiSummaryRequestedAt?: string | null;
+  requireJoinApproval?: boolean;
+  pendingJoinRequestsCount?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -47,6 +54,13 @@ export class ConversationDetailDto {
   isBlockedByPartner?: boolean;
   canSendMessage?: boolean;
   blockReason?: string | null;
+  aiSummaryEnabled?: boolean;
+  aiSummaryPendingAction?: 'ENABLE' | 'DISABLE' | null;
+  aiSummaryRequestedById?: string | null;
+  aiSummaryRequestedByName?: string | null;
+  aiSummaryRequestedAt?: string | null;
+  requireJoinApproval?: boolean;
+  pendingJoinRequestsCount?: number;
   createdAt: Date;
   updatedAt: Date;
   members: ConversationMemberDto[];

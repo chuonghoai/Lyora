@@ -88,6 +88,8 @@ function renderAppealStatusPill(appeal: PostAppealSummary) {
 const CommentNode: React.FC<{
   comment: PostComment;
   isReply?: boolean;
+  canDelete?: boolean;
+  onDelete?: (comment: PostComment) => void;
   onInspectAuthor: (userId: string) => void;
   onReply?: (comment: PostComment) => void;
   onReact?: (commentId: string, reactionType: ReactionType) => void;
@@ -97,6 +99,8 @@ const CommentNode: React.FC<{
 }> = ({
   comment,
   isReply = false,
+  canDelete = false,
+  onDelete,
   onInspectAuthor,
   onReply,
   onReact,
@@ -202,6 +206,15 @@ const CommentNode: React.FC<{
             Trả lời
           </button>
         )}
+        {canDelete && onDelete && (
+          <button
+            type="button"
+            onClick={() => onDelete(comment)}
+            className="font-semibold text-muted hover:text-error hover:underline cursor-pointer"
+          >
+            Xóa
+          </button>
+        )}
       </div>
     </div>
   </div>
@@ -209,6 +222,8 @@ const CommentNode: React.FC<{
 
 export const ClientPostDetailView: React.FC = () => {
   const controller = useClientPostDetailController();
+  const [deleteCommentTarget, setDeleteCommentTarget] =
+    useState<PostComment | null>(null);
   const [isReactionDockOpen, setIsReactionDockOpen] = useState(false);
   const [dockPos, setDockPos] = useState<{
     left: number;
@@ -1202,6 +1217,13 @@ export const ClientPostDetailView: React.FC = () => {
                   <li key={root.id} className="space-y-2">
                     <CommentNode
                       comment={root}
+                      canDelete={Boolean(
+                        controller.currentUser?.id &&
+                          (controller.currentUser.id === root.author.id ||
+                            controller.currentUser.id === post.author.id ||
+                            isAdminRole(controller.currentUser.role)),
+                      )}
+                      onDelete={setDeleteCommentTarget}
                       onInspectAuthor={controller.handleOpenUserProfile}
                       onReply={controller.handleStartReplyComment}
                       onReact={(commentId, reactionType) =>
@@ -1225,6 +1247,13 @@ export const ClientPostDetailView: React.FC = () => {
                             key={reply.id}
                             comment={reply}
                             isReply
+                            canDelete={Boolean(
+                              controller.currentUser?.id &&
+                                (controller.currentUser.id === reply.author.id ||
+                                  controller.currentUser.id === post.author.id ||
+                                  isAdminRole(controller.currentUser.role)),
+                            )}
+                            onDelete={setDeleteCommentTarget}
                             onInspectAuthor={controller.handleOpenUserProfile}
                             onReply={controller.handleStartReplyComment}
                             onReact={(commentId, reactionType) =>
@@ -1340,6 +1369,29 @@ export const ClientPostDetailView: React.FC = () => {
         isLoading={controller.isDeletingPost}
         onConfirm={() => void controller.handleConfirmDeletePost()}
         onCancel={controller.handleCloseDeleteConfirm}
+      />
+      <ConfirmModal
+        isOpen={Boolean(deleteCommentTarget)}
+        title="Xóa bình luận?"
+        description={
+          deleteCommentTarget && !deleteCommentTarget.parentId
+            ? 'Bình luận này và toàn bộ câu trả lời bên dưới (nếu có) sẽ bị xóa vĩnh viễn.'
+            : 'Bình luận này sẽ bị xóa vĩnh viễn và không thể khôi phục.'
+        }
+        confirmLabel="Xóa"
+        cancelLabel="Hủy"
+        variant="danger"
+        isLoading={controller.isDeletingComment}
+        onConfirm={() => {
+          if (!deleteCommentTarget) return;
+          const targetId = deleteCommentTarget.id;
+          void controller.handleDeleteComment(targetId).finally(() => {
+            setDeleteCommentTarget(null);
+          });
+        }}
+        onCancel={() => {
+          if (!controller.isDeletingComment) setDeleteCommentTarget(null);
+        }}
       />
       {isReactionDockOpen &&
         dockPos &&

@@ -251,6 +251,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
             ) : (
               <PostCommentsList
                 postId={post.id}
+                postAuthorId={post.author.id}
                 comments={post.comments}
                 inputSuffix="modal"
                 controller={controller}

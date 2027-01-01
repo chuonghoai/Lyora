@@ -32,4 +32,5 @@ export const friendsKeys = {
   searches: () => [...friendsKeys.all, 'search'] as const,
   search: (query: string) => [...friendsKeys.all, 'search', query] as const,
   receivedRequests: () => [...friendsKeys.all, 'received-requests'] as const,
+  sentRequests: () => [...friendsKeys.all, 'sent-requests'] as const,
 };

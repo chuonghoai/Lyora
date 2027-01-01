@@ -478,6 +478,7 @@ export const AdminConversationWorkspace: React.FC<
         onOpenMessageReactions={controller.handleOpenMessageReactions}
         onRetryMessage={(msg) => void controller.handleRetryFailedMessage(msg)}
         onRemoveFailedMessage={controller.handleRemoveFailedMessage}
+        onRecallMessage={(msg) => void controller.handleRecallMessage(msg)}
       />
 
       {/* Unified Rounded Message Input Bar */}

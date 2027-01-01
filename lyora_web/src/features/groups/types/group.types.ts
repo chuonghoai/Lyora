@@ -6,6 +6,7 @@ export type GroupJoinPolicy = 'OPEN' | 'APPROVAL_REQUIRED' | 'QUESTIONS_REQUIRED
 export type GroupMemberRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 export type GroupMemberStatus = 'PENDING' | 'APPROVED' | 'INVITED';
 export type GroupListScope = 'discover' | 'joined' | 'managed' | 'invited';
+export type GroupListSortBy = 'popular' | 'recent';
 export type AdminGroupStatusFilter = 'ALL' | 'ACTIVE' | 'LOCKED' | 'VIOLATED';
 export type AdminGroupPostFilter = 'ALL' | 'ACTIVE' | 'HIDDEN' | 'VIOLATED' | 'PINNED';
 
@@ -118,6 +119,7 @@ export interface GroupsQueryParams {
   search?: string;
   scope?: GroupListScope;
   privacy?: GroupPrivacy;
+  sortBy?: GroupListSortBy;
 }
 
 export interface GroupMembersQueryParams {

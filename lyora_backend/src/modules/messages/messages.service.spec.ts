@@ -485,6 +485,7 @@ describe('MessagesService', () => {
         image: 2,
         video: 0,
         audio: 1,
+        file: 0,
         post: 0,
       });
       expect(res.items).toHaveLength(1);
@@ -1351,6 +1352,125 @@ describe('MessagesService', () => {
           reactionType: null,
         }),
       );
+    });
+  });
+
+  describe('recallMessage & recalled replyTo cleanup', () => {
+    it('recallMessage cập nhật replyToMessageId về null và xóa reactions trong transaction', async () => {
+      const messageId = '77777777-7777-4777-8777-777777777701';
+      const replyTargetId = '77777777-7777-4777-8777-777777777702';
+      const txUpdate = jest.fn().mockResolvedValue(undefined);
+      const txDeleteReactions = jest.fn().mockResolvedValue(undefined);
+
+      dataSource.transaction.mockImplementationOnce(
+        async (cb: (m: unknown) => Promise<unknown>) =>
+          cb({
+            getRepository: (entity: unknown) => {
+              if (entity === Message) return { update: txUpdate };
+              if (entity === MessageReaction) {
+                return { delete: txDeleteReactions };
+              }
+              return {};
+            },
+          }),
+      );
+
+      convRepo.findOne.mockResolvedValue({ id: socialConvId, type: 'DIRECT' });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+
+      const messageEntity = {
+        id: messageId,
+        conversationScope: MessageConversationScope.SOCIAL,
+        socialConversationId: socialConvId,
+        supportConversationId: null,
+        senderId: clientA.id,
+        sender: { id: clientA.id, fullName: 'Client A' },
+        type: MessageType.TEXT,
+        content: 'Trả lời kèm text',
+        attachments: [],
+        sharedPostId: null,
+        sharedPostUrl: null,
+        replyToMessageId: replyTargetId,
+        isRecalled: false,
+        recalledAt: null,
+        createdAt: new Date('2026-12-05T02:00:00.000Z'),
+        updatedAt: new Date('2026-12-05T02:00:00.000Z'),
+      };
+
+      messageRepo.findOne
+        .mockResolvedValueOnce(messageEntity)
+        .mockResolvedValueOnce(messageEntity);
+
+      await service.recallMessage(clientA, messageId);
+
+      expect(txUpdate).toHaveBeenCalledWith(
+        { id: messageId },
+        expect.objectContaining({
+          isRecalled: true,
+          content: 'Tin nhắn đã được thu hồi',
+          attachments: [],
+          sharedPostId: null,
+          sharedPostUrl: null,
+          replyToMessageId: null,
+        }),
+      );
+      expect(txDeleteReactions).toHaveBeenCalledWith({ messageId });
+    });
+
+    it('getMessages trả replyTo và replyToMessageId là null với tin nhắn đã thu hồi cũ còn sót replyToMessageId', async () => {
+      const recalledMsgId = '77777777-7777-4777-8777-777777777711';
+      const legacyReplyTargetId = '77777777-7777-4777-8777-777777777712';
+
+      convRepo.findOne.mockResolvedValue({ id: socialConvId, type: 'DIRECT' });
+      convMemberRepo.find.mockResolvedValue([
+        { userId: clientA.id },
+        { userId: clientB.id },
+      ]);
+
+      const legacyRecalledRow = {
+        id: recalledMsgId,
+        conversationScope: MessageConversationScope.SOCIAL,
+        socialConversationId: socialConvId,
+        supportConversationId: null,
+        senderId: clientA.id,
+        sender: {
+          id: clientA.id,
+          fullName: 'Client A',
+          avatarUrl: null,
+          role: UserRole.CLIENT,
+          isOnline: false,
+        },
+        type: MessageType.TEXT,
+        content: 'Tin nhắn đã được thu hồi',
+        attachments: [],
+        sharedPostId: null,
+        sharedPostUrl: null,
+        replyToMessageId: legacyReplyTargetId,
+        isRecalled: true,
+        recalledAt: new Date('2026-12-05T02:05:00.000Z'),
+        createdAt: new Date('2026-12-05T02:00:00.000Z'),
+        updatedAt: new Date('2026-12-05T02:05:00.000Z'),
+      };
+
+      messageRepo.createQueryBuilder = jest
+        .fn()
+        .mockReturnValue(makeQueryBuilderMock([legacyRecalledRow]));
+
+      const result = await service.getMessages(
+        clientA,
+        MessageConversationScope.SOCIAL,
+        socialConvId,
+        { limit: 20 },
+      );
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].isRecalled).toBe(true);
+      expect(result.items[0].replyToMessageId).toBeNull();
+      expect(result.items[0].replyTo).toBeNull();
+      expect(messageRepo.find).not.toHaveBeenCalled();
     });
   });
 });

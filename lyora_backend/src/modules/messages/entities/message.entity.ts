@@ -71,4 +71,10 @@ export class Message extends AbstractBaseEntity {
     name: 'client_message_id',
   })
   clientMessageId: string | null;
+
+  @Column({ type: 'boolean', default: false, name: 'is_recalled' })
+  isRecalled: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true, name: 'recalled_at' })
+  recalledAt: Date | null;
 }

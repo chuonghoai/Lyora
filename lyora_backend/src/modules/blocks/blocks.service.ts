@@ -132,6 +132,16 @@ export class UserBlocksService {
           }
         }
 
+        if (typeof manager.query === 'function') {
+          await manager.query(
+            `UPDATE "user_follows" SET "deletedAt" = now()
+             WHERE "deletedAt" IS NULL
+               AND (("follower_id" = $1 AND "following_id" = $2)
+                 OR ("follower_id" = $2 AND "following_id" = $1))`,
+            [blockerId, targetUserId],
+          );
+        }
+
         return {
           blockRecord: record,
           isFriend: acceptedFriend,
@@ -203,7 +213,7 @@ export class UserBlocksService {
     query: BlockedUsersQueryDto,
   ): Promise<PaginatedBlockedUsersDto> {
     const page = Math.max(1, query.page ?? 1);
-    const limit = Math.min(50, Math.max(1, query.limit ?? 20));
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
     const keyword = query.search?.trim() ?? '';
 
     const qb = this.userBlockRepository

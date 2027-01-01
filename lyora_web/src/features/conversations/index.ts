@@ -17,6 +17,7 @@ export * from './hooks/use-remove-group-member.mutation';
 export * from './hooks/use-transfer-group-ownership.mutation';
 export * from './hooks/use-leave-group.mutation';
 export * from './hooks/use-dissolve-group.mutation';
+export * from './hooks/use-group-upgrades';
 export {
   useConversationFriendsQuery,
   useConversationFriendsQuery as useChatFriendsQuery,

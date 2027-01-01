@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BlocksModule } from '../blocks/blocks.module';
+import { FollowsModule } from '../follows/follows.module';
 import { Friendship } from '../friends/entities/friendship.entity';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RealtimeModule } from '../realtime/realtime.module';
@@ -14,6 +15,7 @@ import { UsersService } from './users.service';
   imports: [
     TypeOrmModule.forFeature([User, Friendship]),
     BlocksModule,
+    FollowsModule,
     NotificationsModule,
     RealtimeModule,
   ],

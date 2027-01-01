@@ -9,6 +9,7 @@ import {
   ImageIcon,
   LogOutIcon,
   PencilIcon,
+  SettingsIcon,
   TrashIcon,
   UserMinusIcon,
   UserPlusIcon,
@@ -33,6 +34,9 @@ export const GroupConversationInfoPanel: React.FC<
     (m) => m.userId === currentUserId,
   );
   const isCallerOwner = callerMembership?.role === 'OWNER';
+  const pendingJoinRequestsCount = isCallerOwner
+    ? Math.max(0, conversation.pendingJoinRequestsCount ?? 0)
+    : 0;
 
   return (
     <aside
@@ -113,15 +117,63 @@ export const GroupConversationInfoPanel: React.FC<
           </p>
         </div>
 
-        {/* C. Quick actions row (Owner backed action only) */}
-        {isCallerOwner && controller && (
-          <div className="flex justify-center px-4 py-4 border-b border-border/70 bg-card">
+        {/* C. Quick actions row: Thêm thành viên (mọi thành viên) & Cài đặt (chỉ Trưởng nhóm) */}
+        {controller && (
+          <div className="flex items-center justify-center gap-6 px-4 py-4 border-b border-border/70 bg-card">
             <QuickActionItem
               icon={<UserPlusIcon className="h-4.5 w-4.5" />}
-              label="Thêm bạn"
-              title="Thêm thành viên vào nhóm"
+              label="Thêm thành viên"
+              title="Mời thành viên vào nhóm"
               onClick={controller.handleOpenAddGroupMembersModal}
             />
+            {isCallerOwner && (
+              <QuickActionItem
+                icon={<SettingsIcon className="h-4.5 w-4.5" />}
+                label="Cài đặt"
+                title={
+                  pendingJoinRequestsCount > 0
+                    ? `Cài đặt nhóm trò chuyện (${pendingJoinRequestsCount} yêu cầu vào nhóm chờ phê duyệt)`
+                    : 'Cài đặt nhóm trò chuyện'
+                }
+                badgeCount={pendingJoinRequestsCount}
+                onClick={controller.handleOpenGroupSettingsModal}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Mục 12: Toggle AI tóm tắt tin nhắn (đặt dưới thông tin cơ bản và trên danh sách thành viên) */}
+        {controller && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-border/70 bg-card">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground">
+                AI tóm tắt tin nhắn
+              </p>
+              <p className="text-[11px] text-muted">
+                {conversation.aiSummaryEnabled ? 'Đang bật' : 'Đang tắt'}
+                {!isCallerOwner ? ' · Chỉ Trưởng nhóm chỉnh sửa' : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(conversation.aiSummaryEnabled)}
+              disabled={!isCallerOwner || controller.isUpdatingAiSummary}
+              onClick={() =>
+                void controller.handleToggleAiSummarySetting(
+                  !conversation.aiSummaryEnabled,
+                )
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                conversation.aiSummaryEnabled ? 'bg-primary' : 'bg-border'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-card transition-transform ${
+                  conversation.aiSummaryEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
           </div>
         )}
 
@@ -242,6 +294,17 @@ export const GroupConversationInfoPanel: React.FC<
                 );
               })}
             </div>
+            {controller && (
+              <div className="pt-2 mt-1.5 border-t border-border/60">
+                <button
+                  type="button"
+                  onClick={controller.handleOpenAllGroupMembersModal}
+                  className="w-full min-h-[36px] inline-flex items-center justify-center rounded-lg py-1.5 text-xs font-semibold text-primary hover:bg-secondary/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  Tất cả
+                </button>
+              </div>
+            )}
           </InfoPanelSection>
 
           <ChatSharedMediaSection

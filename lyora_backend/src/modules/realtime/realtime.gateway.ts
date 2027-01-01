@@ -301,6 +301,47 @@ export class RealtimeGateway
           acknowledge,
         ),
     );
+    client.on(
+      'message.recall',
+      (payload: unknown, acknowledge?: unknown) =>
+        void this.handleMessageRecall(
+          currentUserId,
+          role,
+          payload,
+          acknowledge,
+        ),
+    );
+  }
+
+  private async handleMessageRecall(
+    currentUserId: string,
+    role: UserRole,
+    payload: unknown,
+    acknowledge: unknown,
+  ): Promise<void> {
+    const respond = this.toAcknowledgement(acknowledge);
+    try {
+      const messagesService = this.moduleRef.get<RealtimeMessagesService>(
+        REALTIME_MESSAGES_SERVICE,
+        { strict: false },
+      );
+      if (!messagesService.recallMessageRealtime) {
+        throw new Error('Tính năng thu hồi tin nhắn chưa sẵn sàng.');
+      }
+      const data = await messagesService.recallMessageRealtime(
+        { id: currentUserId, role },
+        payload,
+      );
+      respond?.({ success: true, data });
+    } catch (error) {
+      respond?.({
+        success: false,
+        message: this.getErrorMessage(
+          error,
+          'Không thể thu hồi tin nhắn lúc này.',
+        ),
+      });
+    }
   }
 
   private async handleMessageReact(

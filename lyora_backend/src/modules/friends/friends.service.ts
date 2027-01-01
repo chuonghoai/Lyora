@@ -651,6 +651,39 @@ export class FriendsService {
     });
   }
 
+  async getSentRequests(
+    currentUserId: string,
+  ): Promise<FriendDiscoveryResponseDto[]> {
+    const [requests, blockedIds] = await Promise.all([
+      this.friendshipRepository.find({
+        where: { userId: currentUserId, status: FriendshipStatus.PENDING },
+        order: { createdAt: 'DESC' },
+      }),
+      this.userBlocksService
+        ? this.userBlocksService.getAllBlockedRelationUserIds(currentUserId)
+        : Promise.resolve<string[]>([]),
+    ]);
+    const blockedSet = new Set(blockedIds);
+    const eligibleRequests = requests.filter(
+      (r) => !blockedSet.has(r.friendId),
+    );
+    if (eligibleRequests.length === 0) return [];
+
+    const recipients = await this.userRepository.find({
+      where: {
+        id: In(eligibleRequests.map((request) => request.friendId)),
+        isActive: true,
+      },
+    });
+    const recipientById = new Map(recipients.map((user) => [user.id, user]));
+    return eligibleRequests.flatMap((request) => {
+      const recipient = recipientById.get(request.friendId);
+      return recipient
+        ? [this.toDiscoveryResponse(recipient, 'REQUEST_SENT')]
+        : [];
+    });
+  }
+
   async sendRequest(
     currentUserId: string,
     targetUserId: string,

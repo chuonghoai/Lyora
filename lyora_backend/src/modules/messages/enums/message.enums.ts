@@ -8,6 +8,7 @@ export enum MessageType {
   IMAGE = 'IMAGE',
   VIDEO = 'VIDEO',
   AUDIO = 'AUDIO',
+  FILE = 'FILE',
   POST = 'POST',
   SYSTEM = 'SYSTEM',
 }

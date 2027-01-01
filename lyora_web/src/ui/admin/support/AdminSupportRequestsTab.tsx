@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AppImage,
   Button,
   EmptyState,
   ErrorState,
@@ -436,6 +437,41 @@ export const AdminSupportRequestsTab: React.FC<AdminSupportRequestsTabProps> = (
                 <p className="rounded-xl border border-border bg-background/30 p-3.5 text-sm text-foreground leading-relaxed whitespace-pre-line break-words">
                   {selectedRequest.description}
                 </p>
+                {selectedRequest.attachments &&
+                  selectedRequest.attachments.length > 0 && (
+                    <div className="pt-2 space-y-1.5">
+                      <p className="text-xs font-semibold text-muted">
+                        Ảnh / Video đính kèm ({selectedRequest.attachments.length})
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {selectedRequest.attachments.map((att) =>
+                          att.type === 'IMAGE' ? (
+                            <a
+                              key={att.id}
+                              href={att.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block aspect-video overflow-hidden rounded-xl border border-border bg-card"
+                            >
+                              <AppImage
+                                src={att.url}
+                                alt={att.fileName || 'Ảnh đính kèm hỗ trợ'}
+                                className="h-full w-full rounded-none object-cover"
+                              />
+                            </a>
+                          ) : (
+                            <video
+                              key={att.id}
+                              src={att.url}
+                              controls
+                              preload="metadata"
+                              className="aspect-video w-full rounded-xl border border-border bg-foreground/10 object-cover"
+                            />
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  )}
               </div>
 
               {/* Action Controls */}

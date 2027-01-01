@@ -7,6 +7,7 @@ import type {
 } from '@/features/messages';
 import {
   ChatAudioWaveIcon,
+  ChatFileIcon,
   ChatPlayIcon,
   ChatPostLinkIcon,
   ChatReplyIcon,
@@ -19,6 +20,7 @@ export interface ChatReplyPreviewBlockProps {
   attachments?: MessageAttachment[];
   sharedPost?: MessageSharedPostPreview | null;
   isDeleted?: boolean;
+  isRecalled?: boolean;
   variant: 'composer' | 'bubble';
   isOutgoing?: boolean;
 }
@@ -39,6 +41,7 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
   attachments = [],
   sharedPost = null,
   isDeleted = false,
+  isRecalled = false,
   variant,
   isOutgoing = false,
 }) => {
@@ -60,7 +63,7 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
     </span>
   );
 
-  if (isDeleted) {
+  if (isDeleted || isRecalled) {
     return (
       <div className={`flex min-w-0 max-w-full flex-col gap-1 ${alignClass}`}>
         <span
@@ -75,7 +78,25 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
             isBubble ? 'text-sm leading-relaxed' : 'text-xs'
           }`}
         >
-          Tin nhắn không còn khả dụng
+          {isRecalled ? 'Tin nhắn đã được thu hồi' : 'Tin nhắn không còn khả dụng'}
+        </span>
+      </div>
+    );
+  }
+
+  if (type === 'FILE') {
+    return (
+      <div className={`flex min-w-0 max-w-full flex-col gap-1 ${alignClass}`}>
+        {headerLabel}
+        <span
+          className={`inline-flex max-w-full items-center gap-1.5 text-foreground/80 ${
+            isBubble ? 'text-xs' : 'text-xs'
+          }`}
+        >
+          <ChatFileIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span className="truncate">
+            {primaryAtt?.fileName || 'Tệp đính kèm'}
+          </span>
         </span>
       </div>
     );

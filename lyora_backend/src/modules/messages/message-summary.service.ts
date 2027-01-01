@@ -167,6 +167,12 @@ function formatMessageBodyForPrompt(message: Message): string {
     body = content ? `${label} ${content}` : label;
   } else if (message.type === MessageType.AUDIO) {
     body = content ? `[Tin nhắn thoại] ${content}` : '[Tin nhắn thoại]';
+  } else if (message.type === MessageType.FILE) {
+    const label =
+      attachmentCount > 1
+        ? `[Đã gửi ${attachmentCount} tệp tài liệu]`
+        : '[Đã gửi tệp tài liệu]';
+    body = content ? `${label} ${content}` : label;
   } else if (message.type === MessageType.POST) {
     const postSnippet = message.sharedPost?.content
       ?.trim()
@@ -337,7 +343,7 @@ export class MessageSummaryService {
       await Promise.all([
         this.conversationRepository.findOne({
           where: { id: conversationId, deletedAt: IsNull() },
-          select: ['id', 'type', 'title'],
+          select: ['id', 'type', 'title', 'aiSummaryEnabled'],
         }),
         this.conversationMemberRepository.findOne({
           where: { conversationId, userId: user.id, deletedAt: IsNull() },
@@ -360,6 +366,12 @@ export class MessageSummaryService {
           : Promise.resolve(new Set<string>()),
       ]);
 
+    if (!conversation?.aiSummaryEnabled) {
+      throw new ForbiddenException(
+        'Tính năng AI tóm tắt tin nhắn đang tắt trong hội thoại này',
+      );
+    }
+
     // Lấy toàn bộ tin nhắn trong đúng khung 24 giờ gần đây đến anchorMessage (không giới hạn số lượng tin)
     const rawWindowMessages = await this.messageRepository
       .createQueryBuilder('m')
@@ -367,6 +379,7 @@ export class MessageSummaryService {
       .leftJoinAndSelect('m.replyToMessage', 'replyToMessage')
       .leftJoinAndSelect('m.sharedPost', 'sharedPost')
       .where('m.deletedAt IS NULL')
+      .andWhere('m.isRecalled = false')
       .andWhere('m.conversationScope = :scope', {
         scope: MessageConversationScope.SOCIAL,
       })

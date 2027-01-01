@@ -187,14 +187,21 @@ export const PostEditModal: React.FC<PostEditModalProps> = ({
               />
             )}
 
-            {/* Vùng kéo thả ảnh / video */}
-            <div
-              className={`rounded-xl border-2 border-dashed px-4 py-4 text-center transition-colors ${
+            {/* Vùng kéo thả / chạm chọn ảnh / video */}
+            <label
+              className={`block cursor-pointer rounded-xl border-2 border-dashed px-4 py-4 text-center transition-colors focus-within:ring-2 focus-within:ring-primary/40 ${
                 controller.isDraggingMedia
                   ? 'border-primary bg-secondary/40 text-primary-active'
                   : 'border-border bg-background/60 text-muted hover:border-secondary-strong'
               }`}
             >
+              <input
+                type="file"
+                accept="image/*,video/*"
+                multiple
+                onChange={(e) => controller.handlePickLocalMedia(e)}
+                className="sr-only"
+              />
               <div className="flex flex-col items-center justify-center gap-1.5">
                 <span
                   className={`inline-flex h-9 w-9 items-center justify-center rounded-full border ${
@@ -206,15 +213,20 @@ export const PostEditModal: React.FC<PostEditModalProps> = ({
                   <UploadCloudIcon className="w-5 h-5" />
                 </span>
                 <p className="text-xs sm:text-sm font-semibold text-foreground">
-                  {controller.isDraggingMedia
-                    ? 'Thả ảnh hoặc video tại đây để đính kèm'
-                    : 'Kéo thả ảnh hoặc video từ máy tính vào đây'}
+                  {controller.isDraggingMedia ? (
+                    'Thả ảnh hoặc video tại đây để đính kèm'
+                  ) : (
+                    <>
+                      <span className="sm:hidden">Chạm để chọn ảnh hoặc video</span>
+                      <span className="hidden sm:inline">Kéo thả ảnh hoặc video từ máy tính vào đây</span>
+                    </>
+                  )}
                 </p>
                 <p className="text-[11px] text-muted">
                   Tối đa 8 ảnh, video hoặc bản ghi âm, hoặc chọn nhanh nút Ảnh / Video / Ghi âm bên dưới
                 </p>
               </div>
-            </div>
+            </label>
 
             {/* Lưới xem trước Ảnh / Video đính kèm */}
             {visualMedia.length > 0 && (

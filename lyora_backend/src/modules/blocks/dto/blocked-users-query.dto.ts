@@ -19,7 +19,7 @@ export class BlockedUsersQueryDto {
   @IsOptional()
   @IsInt({ message: 'Số lượng mỗi trang phải là số nguyên' })
   @Min(1, { message: 'Số lượng mỗi trang tối thiểu là 1' })
-  @Max(50, { message: 'Số lượng mỗi trang tối đa là 50' })
+  @Max(100, { message: 'Số lượng mỗi trang tối đa là 100' })
   limit?: number = 20;
 
   @IsOptional()

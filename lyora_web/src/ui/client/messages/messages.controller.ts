@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { isApiError, toast, useAuthStore, useDebounce } from '@/core';
+import { isApiError, toast, useAuthStore, useDebounce, webSocketService } from '@/core';
 import { getClientPostDetailPath, getClientProfilePath, ROUTES } from '@/routes/paths';
 import {
   conversationKeys,
   conversationService,
   useAddGroupMembersMutation,
+  useCancelAiSummaryRequestMutation,
   useConversationDetailQuery,
   useConversationFriendsQuery,
   useConversationsQuery,
@@ -14,8 +15,12 @@ import {
   useCreateGroupConversationMutation,
   useDissolveGroupMutation,
   useLeaveGroupMutation,
+  usePendingBlockedGroupInvitationsQuery,
   useRemoveGroupMemberMutation,
+  useRespondAiSummaryRequestMutation,
+  useRespondBlockedInvitationConsentMutation,
   useTransferGroupOwnershipMutation,
+  useUpdateAiSummarySettingMutation,
   useUpdateGroupTitleMutation,
   useUploadGroupAvatarMutation,
   type ConversationDetail,
@@ -23,7 +28,7 @@ import {
   type ConversationSummary,
   type ConversationType,
 } from '@/features/conversations';
-import { useBlockedUsersQuery } from '@/features/blocks';
+import { MAX_BLOCKED_USERS_LIMIT, useBlockedUsersQuery } from '@/features/blocks';
 import { useInfiniteAcceptedFriendsQuery } from '@/features/friends';
 import {
   appendMessageToInfiniteCache,
@@ -31,6 +36,7 @@ import {
   EMPTY_MESSAGE_UNREAD_SUMMARY,
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
+  removeConversationFromCaches,
   syncConversationCachesOnMessage,
   updateOptimisticMessageStatus,
   useConversationSummariesQuery,
@@ -41,6 +47,7 @@ import {
   useSendMessageRealtimeMutation,
   type ChatMessage,
   type ConversationMessageSummary,
+  type ConversationRemovedEvent,
   type MessageConversationScope,
 } from '@/features/messages';
 import {
@@ -146,7 +153,7 @@ export function useMessagesController() {
 
   const friendsQuery = useConversationFriendsQuery();
   const blockedUsersQuery = useBlockedUsersQuery(
-    { page: 1, limit: 100 },
+    { page: 1, limit: MAX_BLOCKED_USERS_LIMIT },
     { enabled: Boolean(currentUser) },
   );
   const blockFlow = useBlockUserFlowController();
@@ -319,6 +326,7 @@ export function useMessagesController() {
 
   const canShowSummarizeButton = useMemo(
     () =>
+      Boolean(activeConversationQuery.data?.aiSummaryEnabled) &&
       shouldShowSummarizeButton({
         conversationId: activeSocialSummaryConversationId,
         messages: chat.messages,
@@ -328,6 +336,7 @@ export function useMessagesController() {
         isMessagesError: chat.isMessagesError,
       }),
     [
+      activeConversationQuery.data?.aiSummaryEnabled,
       activeSocialSummaryConversationId,
       chat.messages,
       activeMessageSummaries,
@@ -402,8 +411,19 @@ export function useMessagesController() {
 
     const conversationTypeHint =
       activeScope === 'SOCIAL'
-        ? activeConversationQuery.data?.type
-        : activeSupportConversationQuery.data?.type;
+        ? (activeConversationQuery.data?.type ??
+            conversationsQuery.data?.find(
+              (c) => c.id === activeChatConversationId,
+            )?.type ??
+            (filterType === 'GROUP'
+              ? 'GROUP'
+              : filterType === 'DIRECT'
+                ? 'DIRECT'
+                : undefined))
+        : (activeSupportConversationQuery.data?.type ??
+            supportConversationsQuery.data?.items?.find(
+              (c) => c.id === activeChatConversationId,
+            )?.type);
 
     applyConversationReadCache(
       queryClient,
@@ -421,7 +441,10 @@ export function useMessagesController() {
     activeChatConversationId,
     unreadSummary.byConversation,
     activeConversationQuery.data?.type,
+    conversationsQuery.data,
     activeSupportConversationQuery.data?.type,
+    supportConversationsQuery.data?.items,
+    filterType,
     queryClient,
     markReadMutation,
   ]);
@@ -477,7 +500,100 @@ export function useMessagesController() {
   const transferOwnershipMutation = useTransferGroupOwnershipMutation();
   const leaveGroupMutation = useLeaveGroupMutation();
   const dissolveGroupMutation = useDissolveGroupMutation();
+  const updateAiSummaryMutation = useUpdateAiSummarySettingMutation();
+  const respondAiSummaryMutation = useRespondAiSummaryRequestMutation();
+  const cancelAiSummaryMutation = useCancelAiSummaryRequestMutation();
+  const respondBlockedInviteMutation = useRespondBlockedInvitationConsentMutation();
+  const pendingBlockedInvitationsQuery = usePendingBlockedGroupInvitationsQuery({
+    enabled: Boolean(currentUser?.id),
+  });
   const sendRealtimeMutation = useSendMessageRealtimeMutation();
+
+  const [isAllGroupMembersModalOpen, setIsAllGroupMembersModalOpen] = useState(false);
+  const [isGroupSettingsModalOpen, setIsGroupSettingsModalOpen] = useState(false);
+  const selectedConversationIdRef = useRef<string | null>(selectedConversationId);
+  selectedConversationIdRef.current = selectedConversationId;
+
+  // Lắng nghe realtime các sự kiện nhóm mới (Mục 12, 15-Chat TH2, 16)
+  useEffect(() => {
+    const unsubAiReq = webSocketService.subscribe<{ payload?: { conversationId?: string } }>(
+      'conversation.ai_summary.request',
+      (event) => {
+        const convId = event?.payload?.conversationId;
+        if (convId) {
+          void queryClient.invalidateQueries({ queryKey: conversationKeys.detail(convId) });
+        }
+        void queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
+      },
+    );
+    const unsubAiUpdated = webSocketService.subscribe<{ payload?: { conversationId?: string } }>(
+      'conversation.ai_summary.updated',
+      (event) => {
+        const convId = event?.payload?.conversationId;
+        if (convId) {
+          void queryClient.invalidateQueries({ queryKey: conversationKeys.detail(convId) });
+        }
+        void queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
+      },
+    );
+    const unsubJoinReq = webSocketService.subscribe<{ payload?: { conversationId?: string } }>(
+      'conversation.join_request.updated',
+      (event) => {
+        const convId = event?.payload?.conversationId;
+        if (convId) {
+          void queryClient.invalidateQueries({ queryKey: conversationKeys.joinRequests(convId) });
+          void queryClient.invalidateQueries({ queryKey: conversationKeys.detail(convId) });
+        }
+        void queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
+      },
+    );
+    const unsubBlockedInvite = webSocketService.subscribe('conversation.blocked_invite', () => {
+      void queryClient.invalidateQueries({
+        queryKey: conversationKeys.pendingBlockedInvitations(),
+      });
+    });
+    const unsubConversationRemoved = webSocketService.subscribe<{
+      payload?: ConversationRemovedEvent;
+    }>('conversation.removed', (event) => {
+      const payload = event?.payload;
+      if (!payload || payload.scope !== 'SOCIAL' || !payload.conversationId) {
+        return;
+      }
+
+      const isViewingRemoved =
+        selectedConversationIdRef.current === payload.conversationId;
+
+      removeConversationFromCaches(
+        queryClient,
+        'SOCIAL',
+        payload.conversationId,
+        { deferActiveDetailRemoval: isViewingRemoved },
+      );
+
+      if (isViewingRemoved) {
+        setSelectedConversationId(null);
+        setActiveView('list');
+        setIsInfoPanelOpen(false);
+        setIsRenameGroupModalOpen(false);
+        setIsAddGroupMembersModalOpen(false);
+        setIsTransferOwnershipModalOpen(false);
+        setIsOwnerLeaveGroupModalOpen(false);
+        setIsAllGroupMembersModalOpen(false);
+        setIsGroupSettingsModalOpen(false);
+        setConfirmModalState({ isOpen: false, type: null });
+        setActiveSummaryModal(null);
+        navigate(ROUTES.CLIENT.MESSAGES, { replace: true });
+      }
+    });
+
+    return () => {
+      unsubAiReq();
+      unsubAiUpdated();
+      unsubJoinReq();
+      unsubBlockedInvite();
+      unsubConversationRemoved();
+    };
+  }, [queryClient, navigate]);
 
   const isForwardModalOpen = Boolean(chat.forwardingMessage);
 
@@ -1220,11 +1336,27 @@ export function useMessagesController() {
     async (memberIds: string[]) => {
       if (!selectedConversationId) return;
       try {
-        await addGroupMembersMutation.mutateAsync({
+        const res = await addGroupMembersMutation.mutateAsync({
           conversationId: selectedConversationId,
           memberIds,
         });
-        toast.success(`Đã thêm ${memberIds.length} thành viên vào nhóm`);
+        const addedCount = res.addedUserIds?.length ?? 0;
+        const pendingApprovalCount = res.pendingApprovalUserIds?.length ?? 0;
+        const pendingConsentCount = res.pendingConsentUserIds?.length ?? 0;
+        if (addedCount > 0) {
+          toast.success(`Đã thêm ${addedCount} thành viên vào nhóm`);
+        }
+        if (pendingApprovalCount > 0) {
+          toast.info(`Đã gửi ${pendingApprovalCount} yêu cầu chờ Trưởng nhóm phê duyệt`);
+        }
+        if (pendingConsentCount > 0) {
+          toast.info(
+            `Đã gửi ${pendingConsentCount} lời mời chờ người nhận xác nhận (có người đã chặn trong nhóm)`,
+          );
+        }
+        if (addedCount === 0 && pendingApprovalCount === 0 && pendingConsentCount === 0) {
+          toast.success(`Đã xử lý lời mời ${memberIds.length} thành viên`);
+        }
         setIsAddGroupMembersModalOpen(false);
       } catch (error: unknown) {
         if (isApiError(error)) {
@@ -1238,6 +1370,95 @@ export function useMessagesController() {
       }
     },
     [selectedConversationId, addGroupMembersMutation],
+  );
+
+  const handleToggleAiSummarySetting = useCallback(
+    async (enabled: boolean) => {
+      if (!selectedConversationId) return;
+      try {
+        const updated = await updateAiSummaryMutation.mutateAsync({
+          conversationId: selectedConversationId,
+          enabled,
+        });
+        if (updated.type === 'DIRECT') {
+          toast.info(
+            enabled
+              ? 'Đã gửi yêu cầu bật AI tóm tắt tin nhắn. Đang chờ đối phương đồng ý.'
+              : 'Đã gửi yêu cầu tắt AI tóm tắt tin nhắn. Đang chờ đối phương đồng ý.',
+          );
+        } else {
+          toast.success(
+            enabled
+              ? 'Đã bật AI tóm tắt tin nhắn cho nhóm'
+              : 'Đã tắt AI tóm tắt tin nhắn cho nhóm',
+          );
+        }
+      } catch (error: unknown) {
+        toast.error(
+          isApiError(error)
+            ? error.message
+            : 'Không thể cập nhật cài đặt AI tóm tắt tin nhắn',
+        );
+      }
+    },
+    [selectedConversationId, updateAiSummaryMutation],
+  );
+
+  const handleRespondAiSummaryRequest = useCallback(
+    async (accept: boolean) => {
+      if (!selectedConversationId) return;
+      try {
+        await respondAiSummaryMutation.mutateAsync({
+          conversationId: selectedConversationId,
+          accept,
+        });
+        toast.success(
+          accept
+            ? 'Đã đồng ý thay đổi cài đặt AI tóm tắt tin nhắn'
+            : 'Đã từ chối thay đổi cài đặt AI tóm tắt tin nhắn',
+        );
+      } catch (error: unknown) {
+        toast.error(
+          isApiError(error) ? error.message : 'Không thể phản hồi yêu cầu',
+        );
+      }
+    },
+    [selectedConversationId, respondAiSummaryMutation],
+  );
+
+  const handleCancelAiSummaryRequest = useCallback(async () => {
+    if (!selectedConversationId) return;
+    try {
+      await cancelAiSummaryMutation.mutateAsync(selectedConversationId);
+      toast.info('Đã hủy yêu cầu thay đổi AI tóm tắt tin nhắn');
+    } catch (error: unknown) {
+      toast.error(
+        isApiError(error) ? error.message : 'Không thể hủy yêu cầu',
+      );
+    }
+  }, [selectedConversationId, cancelAiSummaryMutation]);
+
+  const handleRespondBlockedGroupInvitation = useCallback(
+    async (requestId: string, accept: boolean) => {
+      try {
+        const res = await respondBlockedInviteMutation.mutateAsync({
+          requestId,
+          accept,
+        });
+        if (accept) {
+          toast.success('Bạn đã tham gia nhóm trò chuyện');
+          setSelectedConversationId(res.conversationId);
+          setActiveView('detail');
+        } else {
+          toast.info('Bạn đã từ chối tham gia nhóm');
+        }
+      } catch (error: unknown) {
+        toast.error(
+          isApiError(error) ? error.message : 'Không thể phản hồi lời mời',
+        );
+      }
+    },
+    [respondBlockedInviteMutation],
   );
 
   const handleOpenTransferOwnershipModal = useCallback(
@@ -1543,6 +1764,7 @@ export function useMessagesController() {
     handleSendMessage: chat.handleSendMessage,
     handleRetryFailedMessage: chat.handleRetryFailedMessage,
     handleRemoveFailedMessage: chat.handleRemoveFailedMessage,
+    handleRecallMessage: chat.handleRecallMessage,
     handleReplyMessage: chat.handleReplyMessage,
     handleCancelReply: chat.handleCancelReply,
     handleOpenForwardModal,
@@ -1618,6 +1840,13 @@ export function useMessagesController() {
     isUpdatingGroupTitle:
       updateGroupTitleMutation.isPending || uploadGroupAvatarMutation.isPending,
     isAddingGroupMembers: addGroupMembersMutation.isPending,
+    isUpdatingAiSummary: updateAiSummaryMutation.isPending,
+    isRespondingAiSummary: respondAiSummaryMutation.isPending,
+    isCancellingAiSummary: cancelAiSummaryMutation.isPending,
+    isRespondingBlockedInvite: respondBlockedInviteMutation.isPending,
+    isAllGroupMembersModalOpen,
+    isGroupSettingsModalOpen,
+    pendingBlockedInvitation: pendingBlockedInvitationsQuery.data?.[0] ?? null,
     isRemovingGroupMember: removeMemberMutation.isPending,
     isTransferringOwnership: transferOwnershipMutation.isPending,
     isLeavingGroup: leaveGroupMutation.isPending,
@@ -1654,6 +1883,14 @@ export function useMessagesController() {
     handleCloseRenameGroupModal,
     handleUpdateGroupTitle,
     handleOpenAddGroupMembersModal,
+    handleOpenAllGroupMembersModal: () => setIsAllGroupMembersModalOpen(true),
+    handleCloseAllGroupMembersModal: () => setIsAllGroupMembersModalOpen(false),
+    handleOpenGroupSettingsModal: () => setIsGroupSettingsModalOpen(true),
+    handleCloseGroupSettingsModal: () => setIsGroupSettingsModalOpen(false),
+    handleToggleAiSummarySetting,
+    handleRespondAiSummaryRequest,
+    handleCancelAiSummaryRequest,
+    handleRespondBlockedGroupInvitation,
     handleCloseAddGroupMembersModal,
     handleAddGroupMembers,
     handleOpenTransferOwnershipModal,

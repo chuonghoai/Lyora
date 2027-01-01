@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet } from "react-router-dom";
 import { formatMessageBadgeCount } from "@/features/messages";
 import {
@@ -48,6 +48,20 @@ export const ClientLayout: React.FC = () => {
   const controller = useClientLayoutController();
   const [violationModalTarget, setViolationModalTarget] =
     useState<ViolationModalTarget | null>(null);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isMobileSearchOpen) return;
+    const t = window.setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [isMobileSearchOpen]);
+
+  useEffect(() => {
+    setIsMobileSearchOpen(false);
+  }, [controller.location.pathname, controller.location.search]);
 
   if (isAdminRole(controller.user?.role)) {
     return <Navigate to={ROUTES.ADMIN.DASHBOARD} replace />;
@@ -65,52 +79,84 @@ export const ClientLayout: React.FC = () => {
     >
       {/* Top Social Header */}
       <header className="sticky top-0 z-30 bg-card border-b border-border shadow-sm/40">
-        <div className="w-full px-3 sm:px-5 lg:px-6 h-16 flex md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center justify-between gap-3">
+        <div className="w-full px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-2 lg:gap-3">
           {/* Far Left: Brand Logo + Search Field */}
-          <div className="justify-self-start flex items-center gap-3 flex-1 min-w-0 md:flex-initial w-full md:max-w-md">
+          <div className={`flex items-center gap-2 sm:gap-3 min-w-0 ${
+            isMobileSearchOpen
+              ? "flex-1 w-full"
+              : "shrink-0 md:flex-1 md:max-w-[200px] lg:max-w-[250px] xl:max-w-[300px]"
+          }`}>
             <Link
               to={ROUTES.CLIENT.ROOT}
               onClick={() => controller.handleSelectTab("all")}
-              className="flex items-center gap-2.5 shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+              className={`items-center gap-2.5 shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 ${
+                isMobileSearchOpen ? "hidden md:flex" : "flex"
+              }`}
               aria-label="Trang chủ Lyora"
             >
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-secondary/70 border border-border p-1.5 shrink-0">
                 <img src={webIconSymbol} alt="" className="h-full w-full" />
               </span>
-              <span className="font-bold text-foreground text-lg tracking-tight hidden sm:inline">
+              <span className="font-bold text-foreground text-lg tracking-tight hidden sm:inline md:hidden xl:inline">
                 {controller.appTitle}
               </span>
             </Link>
 
-            <div ref={controller.searchRef} className="relative flex-1 min-w-0">
+            <div
+              ref={controller.searchRef}
+              className={`relative min-w-0 ${
+                isMobileSearchOpen ? "flex flex-1 items-center gap-2" : "hidden md:block md:flex-1"
+              }`}
+            >
               <form
-                onSubmit={controller.handleSearchSubmit}
+                onSubmit={(e) => {
+                  controller.handleSearchSubmit(e);
+                  setIsMobileSearchOpen(false);
+                }}
                 role="search"
-                className="relative"
+                className="relative flex-1 min-w-0"
               >
                 <SearchIcon className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
+                  ref={searchInputRef}
                   type="text"
                   value={controller.searchQuery}
                   onChange={controller.handleSearchChange}
                   onFocus={controller.handleOpenSearch}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setIsMobileSearchOpen(false);
+                      e.currentTarget.blur();
+                    }
+                  }}
                   placeholder="Tìm kiếm bài viết, mọi người..."
                   aria-label="Tìm kiếm trên bảng tin"
-                  className="h-10 w-full rounded-full border border-border bg-background pl-9 pr-8 text-sm text-foreground placeholder:text-muted focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/30 transition-colors"
+                  className="h-10 w-full rounded-full border border-border bg-background pl-9 pr-9 text-base md:text-sm text-foreground placeholder:text-muted focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/30 transition-colors"
                 />
                 {controller.searchQuery && (
                   <button
                     type="button"
-                    onClick={controller.handleClearSearch}
+                    onClick={() => {
+                      controller.handleClearSearch();
+                      searchInputRef.current?.focus();
+                    }}
                     aria-label="Xóa từ khóa tìm kiếm"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground cursor-pointer"
                   >
                     <CloseIcon className="w-3.5 h-3.5" />
                   </button>
                 )}
               </form>
+              <button
+                type="button"
+                onClick={() => setIsMobileSearchOpen(false)}
+                aria-label="Đóng tìm kiếm"
+                className="md:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-background text-foreground hover:bg-secondary/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
               {controller.isSearchOpen && (
-                <div className="absolute left-0 top-[calc(100%+0.5rem)] z-50 w-full min-w-[320px] overflow-hidden rounded-xl border border-border bg-card p-2 shadow-lg">
+                <div className="fixed inset-x-3 top-[68px] z-50 max-h-[calc(100dvh-5.5rem)] overflow-y-auto md:absolute md:inset-x-auto md:left-0 md:top-[calc(100%+0.5rem)] md:w-full md:min-w-[320px] md:max-h-[70vh] rounded-xl border border-border bg-card p-2 shadow-lg">
                   {controller.searchQuery.trim().length < 2 ? (
                     <>
                       <div className="flex items-center justify-between px-2 py-2">
@@ -304,47 +350,53 @@ export const ClientLayout: React.FC = () => {
           {/* Exact Center: Navigation Tabs (Desktop) */}
           <nav
             aria-label="Điều hướng chính cộng đồng"
-            className="hidden md:flex items-center justify-center gap-1.5 justify-self-center"
+            className="hidden md:flex items-center justify-center gap-1 xl:gap-1.5 shrink-0"
           >
             <button
               type="button"
               onClick={() => controller.handleSelectTab("all")}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+              aria-label="Bảng tin"
+              title="Bảng tin"
+              className={`inline-flex items-center gap-1.5 xl:gap-2 px-2.5 lg:px-3 xl:px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 controller.isHomeRoute && controller.activeTab === "all"
                   ? "bg-secondary text-primary"
                   : "text-muted hover:bg-background hover:text-foreground"
               }`}
             >
-              <HomeFeedIcon className="w-4 h-4" />
-              <span>Bảng tin</span>
+              <HomeFeedIcon className="w-4 h-4 shrink-0" />
+              <span className="hidden lg:inline">Bảng tin</span>
             </button>
 
             <button
               type="button"
               onClick={controller.handleNavigateVideos}
               aria-current={controller.isVideosRoute ? "page" : undefined}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+              aria-label="Video"
+              title="Video"
+              className={`inline-flex items-center gap-1.5 xl:gap-2 px-2.5 lg:px-3 xl:px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 controller.isVideosRoute
                   ? "bg-secondary text-primary"
                   : "text-muted hover:bg-background hover:text-foreground"
               }`}
             >
-              <FilmPlayIcon className="w-4 h-4" />
-              <span>Video</span>
+              <FilmPlayIcon className="w-4 h-4 shrink-0" />
+              <span className="hidden lg:inline">Video</span>
             </button>
 
             <button
               type="button"
               onClick={controller.handleNavigateGroups}
               aria-current={controller.isGroupsRoute ? "page" : undefined}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+              aria-label="Hội nhóm"
+              title="Hội nhóm"
+              className={`inline-flex items-center gap-1.5 xl:gap-2 px-2.5 lg:px-3 xl:px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 controller.isGroupsRoute
                   ? "bg-secondary text-primary"
                   : "text-muted hover:bg-background hover:text-foreground"
               }`}
             >
-              <GroupsCommunityIcon className="w-4 h-4" />
-              <span>Hội nhóm</span>
+              <GroupsCommunityIcon className="w-4 h-4 shrink-0" />
+              <span className="hidden lg:inline">Hội nhóm</span>
             </button>
 
             {controller.isAuthenticated && (
@@ -352,41 +404,59 @@ export const ClientLayout: React.FC = () => {
                 <button
                   type="button"
                   onClick={controller.handleNavigateFriends}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                  aria-label="Bạn bè"
+                  title="Bạn bè"
+                  className={`inline-flex items-center gap-1.5 xl:gap-2 px-2.5 lg:px-3 xl:px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     controller.isFriendsRoute
                       ? "bg-secondary text-primary"
                       : "text-muted hover:bg-background hover:text-foreground"
                   }`}
                 >
-                  <UsersIcon className="w-4 h-4" />
-                  <span>Bạn bè</span>
+                  <UsersIcon className="w-4 h-4 shrink-0" />
+                  <span className="hidden lg:inline">Bạn bè</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={controller.handleOpenProfile}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                  aria-label="Hồ sơ"
+                  title="Hồ sơ"
+                  className={`inline-flex items-center gap-1.5 xl:gap-2 px-2.5 lg:px-3 xl:px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     controller.isProfileRoute
                       ? "bg-secondary text-primary"
                       : "text-muted hover:bg-background hover:text-foreground"
                   }`}
                 >
-                  <UserCircleIcon className="w-4 h-4" />
-                  <span>Hồ sơ</span>
+                  <UserCircleIcon className="w-4 h-4 shrink-0" />
+                  <span className="hidden lg:inline">Hồ sơ</span>
                 </button>
               </>
             )}
           </nav>
 
           {/* Far Right: Guest Auth Buttons OR Authenticated Controls */}
-          <div className="justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className={`items-center gap-1.5 sm:gap-2 shrink-0 ${
+            isMobileSearchOpen ? "hidden md:flex" : "flex"
+          }`}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSearchOpen(true);
+                controller.handleOpenSearch();
+              }}
+              aria-label="Mở tìm kiếm"
+              title="Tìm kiếm"
+              className="md:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-background text-foreground hover:bg-secondary/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <SearchIcon className="w-5 h-5" />
+            </button>
             {!controller.isAuthenticated ? (
               <>
                 <Button
                   type="button"
                   variant="outline"
                   onClick={controller.handleNavigateLogin}
-                  className="h-9 px-3 sm:px-4 text-xs sm:text-sm"
+                  className="h-9 px-2.5 sm:px-4 text-xs sm:text-sm whitespace-nowrap"
                 >
                   Đăng nhập
                 </Button>
@@ -394,7 +464,7 @@ export const ClientLayout: React.FC = () => {
                   type="button"
                   variant="primary"
                   onClick={controller.handleNavigateRegister}
-                  className="h-9 px-3 sm:px-4 text-xs sm:text-sm"
+                  className="h-9 px-2.5 sm:px-4 text-xs sm:text-sm whitespace-nowrap"
                 >
                   Đăng ký
                 </Button>
@@ -455,18 +525,18 @@ export const ClientLayout: React.FC = () => {
                   aria-label="Thông báo cộng đồng"
                   className="fixed inset-x-3 top-[68px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-[420px] md:w-[460px] min-h-[320px] max-h-[78vh] flex flex-col rounded-2xl border border-border bg-card shadow-md overflow-hidden z-40"
                 >
-                  <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-3.5 border-b border-border bg-card">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-bold text-foreground">
+                  <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border bg-card">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <h2 className="text-base font-bold text-foreground whitespace-nowrap">
                         Thông báo
                       </h2>
                       {controller.unreadNotificationsCount > 0 && (
-                        <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
                           {controller.unreadNotificationsCount} chưa đọc
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1 shrink-0">
                       {controller.unreadNotificationsCount > 0 && (
                         <button
                           type="button"
@@ -474,7 +544,7 @@ export const ClientLayout: React.FC = () => {
                           onClick={() =>
                             void controller.handleMarkAllNotificationsRead()
                           }
-                          className="rounded-lg px-2.5 py-1 text-xs font-medium text-primary hover:bg-secondary/50 disabled:opacity-50 transition-colors cursor-pointer"
+                          className="rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-secondary/50 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
                         >
                           Đánh dấu đã đọc
                         </button>
@@ -630,7 +700,7 @@ export const ClientLayout: React.FC = () => {
               <span className="sr-only xl:not-sr-only">Liên hệ hỗ trợ</span>
             </button>
 
-            {/* Header Message Button */}
+            {/* Header Message Button (hidden on mobile because bottom nav already shows it with badge) */}
             <button
               type="button"
               onClick={controller.handleNavigateMessages}
@@ -641,7 +711,7 @@ export const ClientLayout: React.FC = () => {
                   : "Tin nhắn"
               }
               aria-current={controller.isMessagesRoute ? "page" : undefined}
-              className="group relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent border-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:rounded-full"
+              className="hidden md:inline-flex group relative h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent border-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:rounded-full"
             >
               <ChatBubbleOutlineIcon
                 className={`w-6 h-6 ${ICON_SCALE_ANIMATION} ${
@@ -1228,10 +1298,10 @@ export const ClientLayout: React.FC = () => {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Thanh điều hướng nhanh"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card px-2 py-1.5 md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 h-16 border-t border-border bg-card px-2 flex items-center md:hidden"
       >
         {!controller.isAuthenticated ? (
-          <div className="grid grid-cols-5 gap-1">
+          <div className="grid grid-cols-5 gap-1 w-full">
             <button
               type="button"
               onClick={() => controller.handleSelectTab("all")}
@@ -1297,7 +1367,7 @@ export const ClientLayout: React.FC = () => {
             </button>
           </div>
         ) : (
-        <div className="grid grid-cols-5 gap-1">
+        <div className="grid grid-cols-5 gap-1 w-full">
           <button
             type="button"
             onClick={() => controller.handleSelectTab("all")}

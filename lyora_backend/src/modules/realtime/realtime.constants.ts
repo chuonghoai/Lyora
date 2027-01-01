@@ -34,6 +34,10 @@ export interface RealtimeMessagesService {
     user: RealtimeMessagesActor,
     payload: unknown,
   ): Promise<unknown>;
+  recallMessageRealtime?(
+    user: RealtimeMessagesActor,
+    payload: unknown,
+  ): Promise<unknown>;
 }
 
 export interface RealtimeAiChatService {

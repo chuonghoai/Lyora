@@ -294,9 +294,16 @@ export class GroupsService {
       );
     }
 
+    if (query.sortBy === 'recent') {
+      qb.orderBy('grp.updatedAt', 'DESC').addOrderBy('grp.createdAt', 'DESC');
+    } else {
+      qb.orderBy('grp.membersCount', 'DESC').addOrderBy(
+        'grp.createdAt',
+        'DESC',
+      );
+    }
+
     const [groups, totalItems] = await qb
-      .orderBy('grp.membersCount', 'DESC')
-      .addOrderBy('grp.createdAt', 'DESC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();

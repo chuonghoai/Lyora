@@ -431,6 +431,41 @@ describe('GroupsService', () => {
     },
   );
 
+  it('uses updatedAt and createdAt DESC ordering with limit 5 when sortBy=recent for scope=managed', async () => {
+    const qb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      innerJoin: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    groupRepo.createQueryBuilder = jest.fn().mockReturnValue(qb);
+
+    const res = await service.findAll(ownerUser, {
+      page: 1,
+      limit: 5,
+      scope: 'managed',
+      sortBy: 'recent',
+    });
+
+    expect(res.items).toEqual([]);
+    expect(qb.innerJoin).toHaveBeenCalledWith(
+      GroupMember,
+      'gm',
+      'gm.groupId = grp.id AND gm.userId = :viewerId AND gm.status = :approvedStatus AND gm.role IN (:...adminRoles) AND gm.deletedAt IS NULL',
+      expect.objectContaining({
+        viewerId: ownerUser.id,
+        adminRoles: [GroupMemberRole.OWNER, GroupMemberRole.ADMIN],
+      }),
+    );
+    expect(qb.orderBy).toHaveBeenCalledWith('grp.updatedAt', 'DESC');
+    expect(qb.addOrderBy).toHaveBeenCalledWith('grp.createdAt', 'DESC');
+    expect(qb.take).toHaveBeenCalledWith(5);
+  });
+
   it('uses unquoted grp.isLocked filter in findAll for scope=discover', async () => {
     const qb = {
       leftJoinAndSelect: jest.fn().mockReturnThis(),

@@ -23,10 +23,10 @@ export class MessageAttachmentDto {
   @MaxLength(255, { message: 'Mã tệp đính kèm quá dài' })
   id: string;
 
-  @IsIn(['IMAGE', 'VIDEO', 'AUDIO'], {
-    message: 'Loại tệp đính kèm chỉ hỗ trợ IMAGE, VIDEO hoặc AUDIO',
+  @IsIn(['IMAGE', 'VIDEO', 'AUDIO', 'FILE'], {
+    message: 'Loại tệp đính kèm chỉ hỗ trợ IMAGE, VIDEO, AUDIO hoặc FILE',
   })
-  type: 'IMAGE' | 'VIDEO' | 'AUDIO';
+  type: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
 
   @IsUrl(
     { protocols: ['http', 'https'], require_protocol: true },

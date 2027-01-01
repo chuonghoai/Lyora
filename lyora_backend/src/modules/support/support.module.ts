@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PostAppeal } from '../posts/entities/post-appeal.entity';
+import { PostsModule } from '../posts/posts.module';
 import { Message } from '../messages/entities/message.entity';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { User } from '../users/entities/user.entity';
@@ -26,6 +27,7 @@ import { SupportService } from './support.service';
       Message,
     ]),
     NotificationsModule,
+    PostsModule,
     UsersModule,
     RealtimeModule,
   ],

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { apiClient, CORE_CONSTANTS } from '@/core';
 import {
   blockKeys,
+  BlockRepository,
   BlockService,
+  MAX_BLOCKED_USERS_LIMIT,
   type BlockActionResult,
   type IBlockRepository,
 } from '@/features/blocks';
@@ -200,5 +203,39 @@ describe('User Blocking Feature, Routing & Controller Contracts', () => {
       LayoutBlockCheck = true;
 
     expect(allValid).toBe(true);
+  });
+
+  it('BlockRepository giới hạn limit trong khoảng [1, MAX_BLOCKED_USERS_LIMIT]', async () => {
+    expect(MAX_BLOCKED_USERS_LIMIT).toBe(100);
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        items: [],
+        meta: {
+          page: 1,
+          limit: 100,
+          totalItems: 0,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      },
+    } as never);
+
+    try {
+      const repo = new BlockRepository();
+      await repo.getBlockedUsers({ page: 0, limit: 150 });
+      expect(getSpy).toHaveBeenLastCalledWith(CORE_CONSTANTS.API_ENDPOINTS.BLOCKS, {
+        params: { page: 1, limit: 100 },
+      });
+
+      await repo.getBlockedUsers({ page: 2, limit: 0 });
+      expect(getSpy).toHaveBeenLastCalledWith(CORE_CONSTANTS.API_ENDPOINTS.BLOCKS, {
+        params: { page: 2, limit: 1 },
+      });
+    } finally {
+      getSpy.mockRestore();
+    }
   });
 });

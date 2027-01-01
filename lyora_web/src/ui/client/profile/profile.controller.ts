@@ -9,8 +9,10 @@ import {
 import { isApiError, toast, useAuthStore, useClickOutside } from "@/core";
 import {
   updateExtendedProfileSchema,
+  useFollowUserMutation,
   useProfileMyActivityQuery,
   useProfilePageQuery,
+  useUnfollowUserMutation,
   useUpdateExtendedProfileMutation,
   useUploadProfileImageMutation,
   type MyActivityItem,
@@ -126,6 +128,8 @@ export function useProfileController() {
   const removeRequestMutation = useRemoveFriendRequestMutation();
   const acceptRequestMutation = useAcceptFriendRequestMutation();
   const unfriendMutation = useUnfriendMutation();
+  const followUserMutation = useFollowUserMutation();
+  const unfollowUserMutation = useUnfollowUserMutation();
   const createDirectMutation = useCreateDirectConversationMutation();
   const createPostAppealMutation = useCreatePostAppealMutation();
   const bookmarkPostMutation = useBookmarkPostMutation();
@@ -776,6 +780,28 @@ export function useProfileController() {
     }
   };
 
+  const handleToggleFollow = async () => {
+    if (!profile || isOwnProfile || isBlockedByMe || isBlockedByTarget) return;
+    if (!requireAuthForAction("Vui lòng đăng nhập để theo dõi thành viên.")) return;
+    try {
+      if (profile.isFollowing) {
+        await unfollowUserMutation.mutateAsync(profile.id);
+        toast.info(`Đã bỏ theo dõi ${profile.fullName}.`);
+      } else {
+        await followUserMutation.mutateAsync(profile.id);
+        toast.success(`Đã theo dõi ${profile.fullName}.`);
+      }
+    } catch (err) {
+      toast.error(
+        isApiError(err)
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Không thể cập nhật trạng thái theo dõi.",
+      );
+    }
+  };
+
   const handleRequestUnfriend = (
     targetUserId: string,
     targetFullName: string,
@@ -1056,6 +1082,8 @@ export function useProfileController() {
       updateProfileMutation.isPending || uploadProfileImageMutation.isPending,
     isCreatingDirectChat: createDirectMutation.isPending,
     isFriendshipMutating,
+    isFollowMutating:
+      followUserMutation.isPending || unfollowUserMutation.isPending,
     isFriendMenuOpen,
     friendMenuRef,
     isProfileMoreMenuOpen,
@@ -1092,6 +1120,7 @@ export function useProfileController() {
     handleToggleProfileMoreMenu,
     handleRequestBlockProfileUser,
     handleRequestUnblockProfileUser,
+    handleToggleFollow,
     handleSendFriendRequest,
     handleCancelFriendRequest,
     handleAcceptFriendRequest,

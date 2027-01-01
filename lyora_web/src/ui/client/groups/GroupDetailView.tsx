@@ -8,6 +8,7 @@ import {
   ErrorState,
   formatDate,
   formatRelativeTime,
+  HorizontalScrollTabs,
   LoadingState,
 } from '@/core';
 import { getClientProfilePath, ROUTES } from '@/routes/paths';
@@ -19,6 +20,7 @@ import {
   type ViolationModalTarget,
 } from '@/ui/shared/ViolationIndicators';
 import {
+  CameraIcon,
   ClockIcon,
   GlobeIcon,
   GroupsCommunityIcon,
@@ -39,6 +41,7 @@ import { PostReactionsModal } from '../home/PostReactionsModal';
 import { PostSharesModal } from '../home/PostSharesModal';
 import { SharePostModal } from '../home/SharePostModal';
 import { GroupInviteFriendsModal } from './GroupInviteFriendsModal';
+import { GroupMediaEditModal } from './GroupMediaEditModal';
 import { GroupMyProfileSection } from './GroupMyProfileSection';
 import { GroupPendingPostCard } from './GroupPendingPostCard';
 import { GroupRejectReasonModal } from './GroupRejectReasonModal';
@@ -88,7 +91,7 @@ export default function GroupDetailView(): React.ReactElement {
       {/* Header Nhóm */}
       <section className="mx-auto w-[92%] overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div
-          className={`relative h-56 sm:h-72 md:h-80 lg:h-[360px] w-full bg-secondary/45 ${
+          className={`group/cover relative h-56 sm:h-72 md:h-80 lg:h-[360px] w-full bg-secondary/45 ${
             group.coverViolation ? 'ring-2 ring-inset ring-error' : ''
           }`}
         >
@@ -100,6 +103,18 @@ export default function GroupDetailView(): React.ReactElement {
             />
           ) : (
             <div className="h-full w-full bg-secondary/50" />
+          )}
+
+          {controller.isGroupAdmin && !group.isLocked && (
+            <button
+              type="button"
+              onClick={() => controller.handleOpenMediaEditModal('cover')}
+              aria-label="Chỉnh sửa ảnh bìa nhóm"
+              className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 inline-flex items-center gap-1.5 rounded-lg border border-border bg-card/95 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-semibold text-foreground shadow-sm opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/cover:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-card cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <CameraIcon className="w-4 h-4 text-primary" />
+              <span>Chỉnh sửa ảnh bìa</span>
+            </button>
           )}
 
           {group.coverViolation && (
@@ -122,7 +137,7 @@ export default function GroupDetailView(): React.ReactElement {
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 -mt-14 sm:-mt-20 lg:-mt-24">
             <div className="flex flex-col sm:flex-row sm:items-end gap-4 min-w-0">
               <div className="flex flex-col items-start gap-2.5 shrink-0">
-                <div className="relative z-10">
+                <div className="group/avatar relative z-10">
                   <div
                     className={`h-28 w-28 sm:h-36 sm:w-36 lg:h-40 lg:w-40 overflow-hidden rounded-2xl border-4 border-card bg-secondary shadow-sm flex items-center justify-center ${
                       group.avatarViolation ? 'ring-[3px] ring-error' : ''
@@ -140,6 +155,19 @@ export default function GroupDetailView(): React.ReactElement {
                       </span>
                     )}
                   </div>
+
+                  {controller.isGroupAdmin && !group.isLocked && (
+                    <button
+                      type="button"
+                      onClick={() => controller.handleOpenMediaEditModal('avatar')}
+                      aria-label="Chỉnh sửa ảnh đại diện nhóm"
+                      title="Chỉnh sửa ảnh đại diện nhóm"
+                      className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 z-20 inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card/95 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-foreground shadow-sm opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/avatar:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-card cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    >
+                      <CameraIcon className="w-3.5 h-3.5 shrink-0 text-primary" />
+                      <span>Chỉnh sửa</span>
+                    </button>
+                  )}
 
                   {group.avatarViolation && (
                     <AvatarViolationButton
@@ -339,12 +367,16 @@ export default function GroupDetailView(): React.ReactElement {
           )}
 
           {/* Thanh Tab */}
-          <nav
-            aria-label="Phân mục hội nhóm"
-            className="mt-5 flex items-center gap-1 border-t border-border pt-3 overflow-x-auto"
+          <HorizontalScrollTabs
+            as="nav"
+            ariaLabel="Phân mục hội nhóm"
+            activeKey={controller.activeTab}
+            className="mt-5 border-t border-border pt-3"
+            navClassName="flex items-center gap-1"
           >
             <button
               type="button"
+              data-active={controller.activeTab === 'discussion'}
               onClick={() => controller.handleSelectTab('discussion')}
               className={`shrink-0 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 controller.activeTab === 'discussion'
@@ -357,6 +389,7 @@ export default function GroupDetailView(): React.ReactElement {
 
             <button
               type="button"
+              data-active={controller.activeTab === 'members'}
               onClick={() => controller.handleSelectTab('members')}
               className={`shrink-0 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 controller.activeTab === 'members'
@@ -371,6 +404,7 @@ export default function GroupDetailView(): React.ReactElement {
               <>
                 <button
                   type="button"
+                  data-active={controller.activeTab === 'requests'}
                   onClick={() => controller.handleSelectTab('requests')}
                   className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     controller.activeTab === 'requests'
@@ -388,6 +422,7 @@ export default function GroupDetailView(): React.ReactElement {
 
                 <button
                   type="button"
+                  data-active={controller.activeTab === 'pending-posts'}
                   onClick={() => controller.handleSelectTab('pending-posts')}
                   className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     controller.activeTab === 'pending-posts'
@@ -405,6 +440,7 @@ export default function GroupDetailView(): React.ReactElement {
 
                 <button
                   type="button"
+                  data-active={controller.activeTab === 'settings'}
                   onClick={() => controller.handleSelectTab('settings')}
                   className={`shrink-0 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     controller.activeTab === 'settings'
@@ -416,7 +452,7 @@ export default function GroupDetailView(): React.ReactElement {
                 </button>
               </>
             )}
-          </nav>
+          </HorizontalScrollTabs>
         </div>
       </section>
 
@@ -1081,6 +1117,16 @@ export default function GroupDetailView(): React.ReactElement {
       />
       <MediaLightboxModal controller={controller.feedController} />
       <BlockUserFlowModals controller={controller.feedController.blockFlow} />
+      <GroupMediaEditModal
+        mode={controller.mediaEditMode}
+        groupName={group.name}
+        currentUrl={
+          controller.mediaEditMode === 'avatar' ? group.avatarUrl : group.coverUrl
+        }
+        isSaving={controller.isUpdatingGroup}
+        onClose={controller.handleCloseMediaEditModal}
+        onSave={controller.handleSaveGroupMedia}
+      />
       <ViolationDetailModal
         target={violationModalTarget}
         onClose={() => setViolationModalTarget(null)}

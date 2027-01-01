@@ -12,4 +12,10 @@ export class GroupQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(GroupPrivacy, { message: 'Quyền riêng tư lọc không hợp lệ' })
   privacy?: GroupPrivacy;
+
+  @IsOptional()
+  @IsIn(['popular', 'recent'], {
+    message: 'Tiêu chí sắp xếp hội nhóm không hợp lệ',
+  })
+  sortBy?: 'popular' | 'recent';
 }

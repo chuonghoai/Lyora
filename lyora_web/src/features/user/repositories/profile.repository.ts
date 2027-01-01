@@ -6,6 +6,7 @@ import {
   type UserProfile,
 } from '@/core';
 import type {
+  FollowStatusResponse,
   ProfileMediaUploadResult,
   PublicUserProfile,
   UpdateExtendedProfilePayload,
@@ -71,6 +72,8 @@ export interface IProfileRepository {
   getMyActivity?(
     params: MyActivityQueryParams,
   ): Promise<ApiResponse<MyActivityItem[] | MyActivityPage>>;
+  followUser?(userId: string): Promise<ApiResponse<FollowStatusResponse>>;
+  unfollowUser?(userId: string): Promise<ApiResponse<FollowStatusResponse>>;
 }
 
 export class ProfileRepository implements IProfileRepository {
@@ -127,6 +130,17 @@ export class ProfileRepository implements IProfileRepository {
         limit: params.limit ?? 15,
       },
     });
+  }
+  async followUser(userId: string): Promise<ApiResponse<FollowStatusResponse>> {
+    return apiClient.post<ApiResponse<FollowStatusResponse>, ApiResponse<FollowStatusResponse>>(
+      `/follows/${encodeURIComponent(userId)}`,
+    );
+  }
+
+  async unfollowUser(userId: string): Promise<ApiResponse<FollowStatusResponse>> {
+    return apiClient.delete<ApiResponse<FollowStatusResponse>, ApiResponse<FollowStatusResponse>>(
+      `/follows/${encodeURIComponent(userId)}`,
+    );
   }
 }
 

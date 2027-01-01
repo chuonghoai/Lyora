@@ -13,7 +13,13 @@ export const AdminLayout: React.FC = () => {
     ctrl.location.pathname.startsWith(`${ROUTES.ADMIN.MESSAGES}/`);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <div
+      className={
+        isMessagesRoute
+          ? 'h-dvh bg-background text-foreground flex flex-col'
+          : 'min-h-dvh bg-background text-foreground flex flex-col'
+      }
+    >
       <AdminHeader
         isSidebarCollapsed={ctrl.isSidebarCollapsed}
         searchQuery={ctrl.headerSearchQuery}
@@ -61,11 +67,11 @@ export const AdminLayout: React.FC = () => {
         <main
           className={
             isMessagesRoute
-              ? 'flex-1 min-w-0 p-0 overflow-hidden'
-              : 'flex-1 min-w-0 px-2.5 py-5'
+              ? 'flex-1 min-w-0 min-h-0 p-0 flex flex-col overflow-hidden'
+              : 'flex-1 min-w-0 px-3 py-4 md:px-2.5 md:py-5'
           }
         >
-          <div className="w-full h-full">
+          <div className={isMessagesRoute ? 'w-full flex-1 min-h-0' : 'w-full h-full'}>
             <Outlet />
           </div>
         </main>

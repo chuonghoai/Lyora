@@ -20,6 +20,7 @@ import {
   messageKeys,
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
+  removeConversationFromCaches,
   removeOptimisticMessageFromCache,
   sendTextMessageSchema,
   updateMessageReactionsInCache,
@@ -478,6 +479,78 @@ describe('Realtime Messaging Layer & Contracts', () => {
       expect(summary?.byConversation['SOCIAL:conv-direct-1']).toBeUndefined();
     });
 
+    it('applyConversationReadCache giảm đúng badge tab Nhóm kể cả khi chưa truyền hint hoặc cache danh sách chưa có hội thoại', () => {
+      const queryClient = new QueryClient();
+      const groupId = 'conv-group-realtime-1';
+
+      // Case 1: nhận tin nhắn mới của nhóm có conversationType = 'GROUP' nhưng chưa có list cache
+      queryClient.setQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+        { ...EMPTY_MESSAGE_UNREAD_SUMMARY, byConversation: {} },
+      );
+      applyIncomingMessageUnreadCache(
+        queryClient,
+        {
+          id: 'gm-1',
+          scope: 'SOCIAL',
+          conversationId: groupId,
+          conversationType: 'GROUP',
+          senderId: 'user-other',
+          sender: {
+            id: 'user-other',
+            fullName: 'Thành viên B',
+            avatarUrl: null,
+            role: 'CLIENT',
+            isOnline: true,
+          },
+          type: 'TEXT',
+          content: 'Chào nhóm',
+          attachments: [],
+          sharedPostId: null,
+          sharedPostUrl: null,
+          sharedPost: null,
+          clientMessageId: 'cid-gm1',
+          createdAt: '2026-12-05T03:00:00.000Z',
+          updatedAt: '2026-12-05T03:00:00.000Z',
+        },
+        'me',
+        false,
+      );
+
+      applyConversationReadCache(queryClient, 'SOCIAL', groupId);
+      let summary = queryClient.getQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+      );
+      expect(summary?.group).toBe(0);
+      expect(summary?.direct).toBe(0);
+      expect(summary?.socialTotal).toBe(0);
+      expect(summary?.total).toBe(0);
+      expect(summary?.byConversation[`SOCIAL:${groupId}`]).toBeUndefined();
+
+      // Case 2: summary tải từ server có group=1, direct=0 nhưng chưa hề biết loại conv -> không được kẹt badge Nhóm
+      const unknownGroupId = 'conv-group-unknown-1';
+      queryClient.setQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+        {
+          ...EMPTY_MESSAGE_UNREAD_SUMMARY,
+          total: 1,
+          socialTotal: 1,
+          direct: 0,
+          group: 1,
+          byConversation: { [`SOCIAL:${unknownGroupId}`]: 1 },
+        },
+      );
+      applyConversationReadCache(queryClient, 'SOCIAL', unknownGroupId);
+      summary = queryClient.getQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+      );
+      expect(summary?.group).toBe(0);
+      expect(summary?.direct).toBe(0);
+      expect(summary?.socialTotal).toBe(0);
+      expect(summary?.total).toBe(0);
+      expect(summary?.byConversation[`SOCIAL:${unknownGroupId}`]).toBeUndefined();
+    });
+
     it('migrateConversationMessagesCache di chuyển tin nhắn Render-First từ temp-* sang conversation ID thật', () => {
       const queryClient = new QueryClient();
       const tempId = 'temp-direct-123';
@@ -870,6 +943,88 @@ describe('Realtime Messaging Layer & Contracts', () => {
       expect(listCache?.pages[0].items[0].reactions?.totalCount).toBe(1);
       expect(listCache?.pages[0].items[0].reactions?.topTypes).toEqual(['LOVE']);
       expect(detailCache?.totalCount).toBe(1);
+    });
+  });
+
+  describe('removeConversationFromCaches', () => {
+    it('xóa hội thoại khỏi mọi cache list, detail, messages và giảm đúng unread badge nhóm', () => {
+      const queryClient = new QueryClient();
+      const removedGroupId = 'conv-group-removed';
+      const keepDirectId = 'conv-direct-keep';
+      const makeSummary = (
+        id: string,
+        type: 'GROUP' | 'DIRECT',
+        title: string,
+      ): ConversationSummary => ({
+        id,
+        type,
+        title,
+        avatarUrl: null,
+        memberCount: type === 'GROUP' ? 3 : 2,
+        lastMessage: null,
+        updatedAt: '2026-12-20T10:00:00.000Z',
+        createdAt: '2026-12-20T09:00:00.000Z',
+      });
+
+      const removedGroup = makeSummary(removedGroupId, 'GROUP', 'Nhóm Bị Mời Ra');
+      const keepDirect = makeSummary(keepDirectId, 'DIRECT', 'Bạn Bè');
+
+      queryClient.setQueryData(conversationKeys.list({ type: undefined }), [
+        removedGroup,
+        keepDirect,
+      ]);
+      queryClient.setQueryData(conversationKeys.list({ type: 'GROUP' }), [
+        removedGroup,
+      ]);
+      queryClient.setQueryData(conversationKeys.detail(removedGroupId), {
+        id: removedGroupId,
+        type: 'GROUP',
+        title: 'Nhóm Bị Mời Ra',
+        members: [],
+      });
+      queryClient.setQueryData(messageKeys.list('SOCIAL', removedGroupId), {
+        pages: [{ items: [], hasMore: false, nextBeforeId: null }],
+        pageParams: [undefined],
+      });
+      queryClient.setQueryData<MessageUnreadSummary>(messageKeys.unreadSummary(), {
+        total: 3,
+        socialTotal: 3,
+        direct: 1,
+        group: 2,
+        supportClient: 0,
+        supportAdmin: 0,
+        byConversation: {
+          [`SOCIAL:${removedGroupId}`]: 2,
+          [`SOCIAL:${keepDirectId}`]: 1,
+        },
+      });
+
+      removeConversationFromCaches(queryClient, 'SOCIAL', removedGroupId);
+
+      const allList = queryClient.getQueryData<ConversationSummary[]>(
+        conversationKeys.list({ type: undefined }),
+      );
+      const groupList = queryClient.getQueryData<ConversationSummary[]>(
+        conversationKeys.list({ type: 'GROUP' }),
+      );
+      expect(allList?.map((item) => item.id)).toEqual([keepDirectId]);
+      expect(groupList).toEqual([]);
+      expect(
+        queryClient.getQueryData(conversationKeys.detail(removedGroupId)),
+      ).toBeUndefined();
+      expect(
+        queryClient.getQueryData(messageKeys.list('SOCIAL', removedGroupId)),
+      ).toBeUndefined();
+
+      const unread = queryClient.getQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+      );
+      expect(unread?.group).toBe(0);
+      expect(unread?.direct).toBe(1);
+      expect(unread?.socialTotal).toBe(1);
+      expect(unread?.total).toBe(1);
+      expect(unread?.byConversation[`SOCIAL:${removedGroupId}`]).toBeUndefined();
+      expect(unread?.byConversation[`SOCIAL:${keepDirectId}`]).toBe(1);
     });
   });
 });

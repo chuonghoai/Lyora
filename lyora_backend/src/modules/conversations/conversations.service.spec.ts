@@ -14,6 +14,7 @@ import {
 import { User } from '../users/entities/user.entity';
 import { ConversationsService } from './conversations.service';
 import { ConversationMember } from './entities/conversation-member.entity';
+import { ConversationBan } from './entities/conversation-ban.entity';
 import { Conversation } from './entities/conversation.entity';
 import { IdempotencyRecord } from './entities/idempotency-record.entity';
 import { ConversationMemberRole } from './enums/conversation-member-role.enum';
@@ -767,6 +768,415 @@ describe('ConversationsService', () => {
         }),
       ).rejects.toThrow(NotFoundException);
       expect(ctx.savedMessages).toHaveLength(0);
+    });
+  });
+
+  describe('removeMember & banGroupMember realtime conversation.removed', () => {
+    const groupId = 'group-kick-1';
+    const ownerUserId = 'owner-kick-1';
+    const targetUserId = 'member-kick-1';
+
+    function setupKickService() {
+      const convRepoMock = {
+        findOne: jest.fn(),
+        update: jest.fn().mockResolvedValue(undefined),
+      };
+      const memRepoMock = {
+        findOne: jest.fn(),
+        find: jest.fn(),
+        softDelete: jest.fn().mockResolvedValue(undefined),
+      };
+      const userRepoMock = {
+        findOne: jest.fn(),
+      };
+      const msgRepoMock = {
+        create: jest.fn((v: Record<string, unknown>) => ({ ...v })),
+        save: jest.fn((v: Record<string, unknown>) =>
+          Promise.resolve({
+            id: 'sys-msg-ban-1',
+            createdAt: new Date('2026-12-05T03:00:00.000Z'),
+            updatedAt: new Date('2026-12-05T03:00:00.000Z'),
+            ...v,
+          }),
+        ),
+        find: jest.fn().mockResolvedValue([]),
+        createQueryBuilder: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          orderBy: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue([]),
+        }),
+      };
+      const banRepoMock = {
+        findOne: jest.fn(),
+        create: jest.fn((v: Record<string, unknown>) => ({ ...v })),
+        save: jest.fn((v: Record<string, unknown>) => Promise.resolve(v)),
+      };
+      const realtimeMock = {
+        emitToUsers: jest.fn(),
+      };
+      const managerMock = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === Conversation) return convRepoMock;
+          if (entity === ConversationMember) return memRepoMock;
+          if (entity === ConversationBan) return banRepoMock;
+          return null;
+        }),
+        findOne: jest.fn(),
+        softDelete: jest.fn().mockResolvedValue(undefined),
+        update: jest.fn().mockResolvedValue(undefined),
+        create: jest.fn((_entity: unknown, v: Record<string, unknown>) => ({
+          ...v,
+        })),
+        save: jest.fn((v: unknown) => Promise.resolve(v)),
+      };
+      const txMock = {
+        transaction: jest.fn(async (cb: (m: unknown) => Promise<unknown>) =>
+          cb(managerMock),
+        ),
+      };
+
+      const svc = new ConversationsService(
+        convRepoMock as unknown as Repository<Conversation>,
+        memRepoMock as unknown as Repository<ConversationMember>,
+        {} as Repository<IdempotencyRecord>,
+        userRepoMock as unknown as Repository<User>,
+        {} as FriendsService,
+        txMock as unknown as DataSource,
+        msgRepoMock as unknown as Repository<Message>,
+        undefined,
+        realtimeMock as never,
+        banRepoMock as unknown as Repository<ConversationBan>,
+      );
+
+      return {
+        svc,
+        convRepoMock,
+        memRepoMock,
+        userRepoMock,
+        managerMock,
+        realtimeMock,
+      };
+    }
+
+    it('removeMember soft-delete thành viên và phát conversation.removed (KICKED) tới targetUserId', async () => {
+      const ctx = setupKickService();
+      const groupConv = {
+        id: groupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm Kiểm Thử',
+        avatarUrl: null,
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+      };
+      const ownerMember = {
+        id: 'm-owner',
+        conversationId: groupId,
+        userId: ownerUserId,
+        role: ConversationMemberRole.OWNER,
+        joinedAt: new Date('2026-12-01T00:00:00.000Z'),
+        user: {
+          id: ownerUserId,
+          fullName: 'Trưởng Nhóm',
+          avatarUrl: null,
+          isOnline: true,
+        },
+      };
+      const targetMember = {
+        id: 'm-target',
+        conversationId: groupId,
+        userId: targetUserId,
+        role: ConversationMemberRole.MEMBER,
+      };
+
+      ctx.managerMock.findOne.mockImplementation(
+        async (entity: unknown, options: { where?: { userId?: string } }) => {
+          if (entity === Conversation) return groupConv;
+          if (entity === ConversationMember) {
+            return options?.where?.userId === ownerUserId
+              ? ownerMember
+              : targetMember;
+          }
+          return null;
+        },
+      );
+      ctx.convRepoMock.findOne.mockResolvedValue(groupConv);
+      ctx.memRepoMock.findOne.mockResolvedValue(ownerMember);
+      ctx.memRepoMock.find.mockResolvedValue([ownerMember]);
+
+      await ctx.svc.removeMember(ownerUserId, groupId, targetUserId);
+
+      expect(ctx.managerMock.softDelete).toHaveBeenCalledWith(
+        ConversationMember,
+        targetMember.id,
+      );
+      expect(ctx.realtimeMock.emitToUsers).toHaveBeenCalledWith(
+        [targetUserId],
+        'conversation.removed',
+        expect.objectContaining({
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: groupId,
+          conversationTitle: 'Nhóm Kiểm Thử',
+          reason: 'KICKED',
+          actorId: ownerUserId,
+        }),
+      );
+    });
+
+    it('banGroupMember phát conversation.removed (BANNED) tới targetUserId', async () => {
+      const ctx = setupKickService();
+      const groupConv = {
+        id: groupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm Bảo Mật',
+        avatarUrl: null,
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+      };
+      const ownerMember = {
+        id: 'm-owner',
+        conversationId: groupId,
+        userId: ownerUserId,
+        role: ConversationMemberRole.OWNER,
+        joinedAt: new Date('2026-12-01T00:00:00.000Z'),
+        user: {
+          id: ownerUserId,
+          fullName: 'Trưởng Nhóm',
+          avatarUrl: null,
+          isOnline: true,
+        },
+      };
+      const targetMember = {
+        id: 'm-target',
+        conversationId: groupId,
+        userId: targetUserId,
+        role: ConversationMemberRole.MEMBER,
+      };
+
+      ctx.convRepoMock.findOne.mockResolvedValue(groupConv);
+      ctx.memRepoMock.findOne.mockResolvedValue(ownerMember);
+      ctx.memRepoMock.find.mockResolvedValue([ownerMember]);
+      ctx.userRepoMock.findOne.mockImplementation(
+        async (options: { where?: { id?: string } }) => ({
+          id: options?.where?.id ?? '',
+          fullName:
+            options?.where?.id === ownerUserId ? 'Trưởng Nhóm' : 'Thành Viên',
+          avatarUrl: null,
+          role: UserRole.CLIENT,
+          isOnline: false,
+        }),
+      );
+      ctx.managerMock.findOne.mockImplementation(async (entity: unknown) => {
+        if (entity === ConversationMember) return targetMember;
+        if (entity === ConversationBan) return null;
+        return null;
+      });
+
+      await ctx.svc.banGroupMember(ownerUserId, groupId, targetUserId, 'Spam');
+
+      expect(ctx.managerMock.softDelete).toHaveBeenCalledWith(
+        ConversationMember,
+        targetMember.id,
+      );
+      expect(ctx.realtimeMock.emitToUsers).toHaveBeenCalledWith(
+        [targetUserId],
+        'conversation.removed',
+        expect.objectContaining({
+          scope: MessageConversationScope.SOCIAL,
+          conversationId: groupId,
+          conversationTitle: 'Nhóm Bảo Mật',
+          reason: 'BANNED',
+          actorId: ownerUserId,
+        }),
+      );
+    });
+  });
+
+  describe('pendingJoinRequestsCount & join request realtime events', () => {
+    const ownerUserId = 'owner-user-id';
+    const ownedGroupId = 'group-owned-id';
+    const memberGroupId = 'group-member-id';
+
+    it('findAllPaginated trả về pendingJoinRequestsCount cho nhóm là OWNER và 0 cho nhóm chỉ là MEMBER', async () => {
+      const userConvQbMock = {
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getQuery: jest.fn().mockReturnValue('SELECT cm.conversationId FROM cm'),
+        getParameters: jest
+          .fn()
+          .mockReturnValue({ currentUserId: ownerUserId }),
+      };
+      const directOtherMembersQbMock = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+      const groupMemberCountsQbMock = {
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([
+          { conversationId: ownedGroupId, count: '4' },
+          { conversationId: memberGroupId, count: '3' },
+        ]),
+      };
+      const joinRequestCountsQbMock = {
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockReturnThis(),
+        getRawMany: jest
+          .fn()
+          .mockResolvedValue([{ conversationId: ownedGroupId, count: '3' }]),
+      };
+
+      const ownedConv = {
+        id: ownedGroupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm Tôi Quản Lý',
+        avatarUrl: null,
+        requireJoinApproval: true,
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-02T00:00:00.000Z'),
+      } as Conversation;
+      const memberConv = {
+        id: memberGroupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm Tôi Tham Gia',
+        avatarUrl: null,
+        requireJoinApproval: true,
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-01T12:00:00.000Z'),
+      } as Conversation;
+
+      const mainQbMock = {
+        where: jest.fn().mockReturnThis(),
+        setParameters: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        getCount: jest.fn().mockResolvedValue(2),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([ownedConv, memberConv]),
+      };
+
+      const convRepoMock = {
+        createQueryBuilder: jest.fn().mockReturnValue(mainQbMock),
+      };
+      const memRepoMock = {
+        createQueryBuilder: jest
+          .fn()
+          .mockReturnValueOnce(userConvQbMock)
+          .mockReturnValueOnce(directOtherMembersQbMock)
+          .mockReturnValueOnce(groupMemberCountsQbMock),
+        find: jest.fn().mockResolvedValue([{ conversationId: ownedGroupId }]),
+      };
+      const joinRequestRepoMock = {
+        createQueryBuilder: jest.fn().mockReturnValue(joinRequestCountsQbMock),
+      };
+
+      const svc = new ConversationsService(
+        convRepoMock as unknown as Repository<Conversation>,
+        memRepoMock as unknown as Repository<ConversationMember>,
+        {} as Repository<IdempotencyRecord>,
+        {} as Repository<User>,
+        {} as FriendsService,
+        {} as DataSource,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        joinRequestRepoMock as never,
+      );
+
+      const result = await svc.findAllPaginated(ownerUserId, {
+        page: 1,
+        limit: 20,
+      });
+
+      expect(result.items).toHaveLength(2);
+      expect(result.items[0].id).toBe(ownedGroupId);
+      expect(result.items[0].pendingJoinRequestsCount).toBe(3);
+      expect(result.items[1].id).toBe(memberGroupId);
+      expect(result.items[1].pendingJoinRequestsCount).toBe(0);
+    });
+
+    it('approveJoinRequest và rejectJoinRequest phát conversation.join_request.updated tới currentUserId', async () => {
+      const groupConv = {
+        id: ownedGroupId,
+        type: ConversationType.GROUP,
+        title: 'Nhóm Kiểm Duyệt',
+        avatarUrl: null,
+        requireJoinApproval: true,
+      } as Conversation;
+      const ownerMember = {
+        id: 'm-owner',
+        conversationId: ownedGroupId,
+        userId: ownerUserId,
+        role: ConversationMemberRole.OWNER,
+      } as ConversationMember;
+
+      const convRepoMock = {
+        findOne: jest.fn().mockResolvedValue(groupConv),
+      };
+      const memRepoMock = {
+        findOne: jest.fn().mockResolvedValue(ownerMember),
+        find: jest.fn().mockResolvedValue([{ userId: 'target-user-id' }]),
+      };
+      const joinRequestRepoMock = {
+        findOne: jest.fn(),
+        save: jest.fn().mockImplementation((x: unknown) => Promise.resolve(x)),
+      };
+      const realtimeMock = {
+        emitToUsers: jest.fn(),
+      };
+
+      const svc = new ConversationsService(
+        convRepoMock as unknown as Repository<Conversation>,
+        memRepoMock as unknown as Repository<ConversationMember>,
+        {} as Repository<IdempotencyRecord>,
+        {} as Repository<User>,
+        {} as FriendsService,
+        {} as DataSource,
+        undefined,
+        undefined,
+        realtimeMock as never,
+        undefined,
+        joinRequestRepoMock as never,
+      );
+
+      joinRequestRepoMock.findOne.mockResolvedValueOnce({
+        id: 'req-approve-1',
+        conversationId: ownedGroupId,
+        targetUserId: 'target-user-id',
+        status: 'PENDING_APPROVAL',
+      });
+      await svc.approveJoinRequest(ownerUserId, ownedGroupId, 'req-approve-1');
+      expect(realtimeMock.emitToUsers).toHaveBeenCalledWith(
+        [ownerUserId],
+        'conversation.join_request.updated',
+        { conversationId: ownedGroupId, requestId: 'req-approve-1' },
+      );
+
+      realtimeMock.emitToUsers.mockClear();
+      joinRequestRepoMock.findOne.mockResolvedValueOnce({
+        id: 'req-reject-1',
+        conversationId: ownedGroupId,
+        targetUserId: 'other-user-id',
+        status: 'PENDING_APPROVAL',
+      });
+      await svc.rejectJoinRequest(ownerUserId, ownedGroupId, 'req-reject-1');
+      expect(realtimeMock.emitToUsers).toHaveBeenCalledWith(
+        [ownerUserId],
+        'conversation.join_request.updated',
+        { conversationId: ownedGroupId, requestId: 'req-reject-1' },
+      );
     });
   });
 });

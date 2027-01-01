@@ -56,6 +56,7 @@ export function useGroupDetailController() {
   const [isTransferOwnerModalOpen, setIsTransferOwnerModalOpen] = useState(false);
   const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
   const [isDeleteGroupConfirmOpen, setIsDeleteGroupConfirmOpen] = useState(false);
+  const [mediaEditMode, setMediaEditMode] = useState<'avatar' | 'cover' | null>(null);
   const [isApproveAllRequestsConfirmOpen, setIsApproveAllRequestsConfirmOpen] =
     useState(false);
   const [isRejectAllRequestsConfirmOpen, setIsRejectAllRequestsConfirmOpen] =
@@ -130,6 +131,7 @@ export function useGroupDetailController() {
       isTransferOwnerModalOpen ||
       isLeaveConfirmOpen ||
       isDeleteGroupConfirmOpen ||
+      Boolean(mediaEditMode) ||
       isApproveAllRequestsConfirmOpen ||
       isRejectAllRequestsConfirmOpen ||
       isApproveAllPostsConfirmOpen ||
@@ -626,6 +628,7 @@ export function useGroupDetailController() {
     isTransferOwnerModalOpen,
     isLeaveConfirmOpen,
     isDeleteGroupConfirmOpen,
+    mediaEditMode,
     isApproveAllRequestsConfirmOpen,
     isRejectAllRequestsConfirmOpen,
     isApproveAllPostsConfirmOpen,
@@ -684,6 +687,26 @@ export function useGroupDetailController() {
     handleUpdateGroup,
     handleOpenDeleteGroupConfirm: () => setIsDeleteGroupConfirmOpen(true),
     handleCloseDeleteGroupConfirm: () => setIsDeleteGroupConfirmOpen(false),
+    handleOpenMediaEditModal: (mode: 'avatar' | 'cover') => setMediaEditMode(mode),
+    handleCloseMediaEditModal: () => setMediaEditMode(null),
+    handleSaveGroupMedia: async (url: string, mode: 'avatar' | 'cover') => {
+      if (!groupId) return;
+      try {
+        await updateGroupMutation.mutateAsync({
+          groupId,
+          payload: mode === 'avatar' ? { avatarUrl: url } : { coverUrl: url },
+        });
+        toast.success(
+          mode === 'avatar'
+            ? 'Đã cập nhật ảnh đại diện nhóm.'
+            : 'Đã cập nhật ảnh bìa nhóm.',
+        );
+        setMediaEditMode(null);
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+        throw err;
+      }
+    },
     handleDeleteGroup,
     handleApproveRequest,
     handleRejectRequest,

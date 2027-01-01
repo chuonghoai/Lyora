@@ -9,12 +9,17 @@ export const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
 export interface ComposerSendMediaInput {
   id: string;
-  mediaType: 'IMAGE' | 'VIDEO';
+  mediaType: 'IMAGE' | 'VIDEO' | 'FILE';
 }
 
 export type ComposerSendPlanItem =
   | { kind: 'AUDIO'; attachReply: boolean }
-  | { kind: 'FILES'; mediaType: 'IMAGE' | 'VIDEO'; fileIds: string[]; attachReply: boolean }
+  | {
+      kind: 'FILES';
+      mediaType: 'IMAGE' | 'VIDEO' | 'FILE';
+      fileIds: string[];
+      attachReply: boolean;
+    }
   | { kind: 'POST'; attachReply: boolean }
   | { kind: 'TEXT'; content: string; attachReply: boolean };
 
@@ -61,6 +66,18 @@ export function buildComposerSendPlan(params: {
       kind: 'FILES',
       mediaType: 'VIDEO',
       fileIds: videoIds,
+      attachReply: consumeReply(),
+    });
+  }
+
+  const docIds = params.files
+    .filter((f) => f.mediaType === 'FILE')
+    .map((f) => f.id);
+  if (docIds.length > 0) {
+    plan.push({
+      kind: 'FILES',
+      mediaType: 'FILE',
+      fileIds: docIds,
       attachReply: consumeReply(),
     });
   }
@@ -122,7 +139,7 @@ export function buildMessageReplyPreviewText(message: ChatMessage): string {
 }
 
 export function getCopyableMessageText(message: ChatMessage): string {
-  if (message.type === 'SYSTEM') return '';
+  if (message.type === 'SYSTEM' || message.isRecalled) return '';
   const text = message.content?.trim() ?? '';
   if (message.type === 'POST') {
     const postPath = message.sharedPostId
@@ -158,6 +175,10 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 function resolveDownloadExtension(attachment: MessageAttachment): string {
+  const fromName = attachment.fileName?.split('.').pop()?.trim().toLowerCase();
+  if (fromName && fromName.length <= 8 && /^[a-z0-9]+$/.test(fromName)) {
+    return fromName;
+  }
   const mime = (attachment.mimeType ?? '').toLowerCase();
   if (mime.includes('png')) return 'png';
   if (mime.includes('webp')) return 'webp';
@@ -167,9 +188,26 @@ function resolveDownloadExtension(attachment: MessageAttachment): string {
   if (mime.includes('webm')) return 'webm';
   if (mime.includes('mpeg') || mime.includes('mp3')) return 'mp3';
   if (mime.includes('wav')) return 'wav';
+  if (mime.includes('pdf')) return 'pdf';
+  if (mime.includes('wordprocessingml')) return 'docx';
+  if (mime.includes('msword')) return 'doc';
+  if (mime.includes('spreadsheetml')) return 'xlsx';
+  if (mime.includes('ms-excel')) return 'xls';
+  if (mime.includes('presentationml')) return 'pptx';
+  if (mime.includes('ms-powerpoint')) return 'ppt';
+  if (mime.includes('text/plain')) return 'txt';
+  if (mime.includes('zip')) return 'zip';
   if (attachment.type === 'IMAGE') return 'jpg';
   if (attachment.type === 'VIDEO') return 'mp4';
+  if (attachment.type === 'FILE') return 'bin';
   return 'webm';
+}
+
+export function formatChatFileSize(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export async function downloadChatAttachment(

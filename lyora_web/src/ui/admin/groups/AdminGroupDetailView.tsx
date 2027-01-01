@@ -24,7 +24,7 @@ export const AdminGroupDetailView: React.FC = () => {
 
   if (controller.isLoadingGroup) {
     return (
-      <div className="space-y-5 px-5">
+      <div className="space-y-5 px-0 md:px-5">
         <div className="h-8 w-56 rounded-lg bg-secondary/50 animate-pulse" />
         <div className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="h-52 sm:h-64 bg-secondary/50 animate-pulse" />
@@ -43,7 +43,7 @@ export const AdminGroupDetailView: React.FC = () => {
 
   if (controller.isGroupError || !controller.group) {
     return (
-      <div className="mx-auto max-w-2xl py-8 px-5">
+      <div className="mx-auto max-w-2xl py-8 px-0 md:px-5">
         <ErrorState
           title="Không tìm thấy hội nhóm"
           description="Hội nhóm có thể đã bị giải tán hoặc đường dẫn không tồn tại."
@@ -62,7 +62,7 @@ export const AdminGroupDetailView: React.FC = () => {
   const pendingPostsCount = group.pendingPostsCount ?? 0;
 
   return (
-    <div className="space-y-6 px-5 pb-8">
+    <div className="space-y-6 px-0 md:px-5 pb-8">
       {/* Breadcrumb Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">

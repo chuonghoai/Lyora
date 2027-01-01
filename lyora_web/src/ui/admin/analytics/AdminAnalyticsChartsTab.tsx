@@ -295,7 +295,7 @@ export const AdminAnalyticsChartsTab: React.FC<
           <div
             role="tablist"
             aria-label="Chọn nhóm phân tích chuyên sâu"
-            className="inline-flex self-start rounded-lg border border-border bg-background p-0.5"
+            className="flex flex-wrap max-w-full sm:inline-flex self-start gap-0.5 rounded-lg border border-border bg-background p-0.5"
           >
             {DOMAIN_TABS.map((tab) => (
               <button

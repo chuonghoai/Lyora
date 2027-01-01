@@ -6,11 +6,14 @@ import {
 import { ChatForwardMessageModal } from '@/ui/shared/ChatForwardMessageModal';
 import { BlockUserFlowModals } from '@/ui/shared/BlockUserFlowModals';
 import { AddGroupMembersModal } from './components/AddGroupMembersModal';
+import { AllGroupMembersModal } from './components/AllGroupMembersModal';
+import { BlockedGroupInviteConsentModal } from './components/BlockedGroupInviteConsentModal';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { ConversationEmptyState } from './components/ConversationEmptyState';
 import { ConversationInfoPanel } from './components/ConversationInfoPanel';
 import { ConversationSidebar } from './components/ConversationSidebar';
 import { ConversationWorkspace } from './components/ConversationWorkspace';
+import { GroupChatSettingsModal } from './components/GroupChatSettingsModal';
 import { NewDirectChatModal } from './components/NewDirectChatModal';
 import { NewGroupChatModal } from './components/NewGroupChatModal';
 import { OwnerLeaveGroupModal } from './components/OwnerLeaveGroupModal';
@@ -29,7 +32,7 @@ export const MessagesPage: React.FC = () => {
   );
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] w-full overflow-hidden bg-background">
+    <div className="flex h-[calc(100dvh-8rem)] md:h-[calc(100dvh-4rem)] min-h-0 w-full overflow-hidden bg-background">
       {/* 1. Left Sidebar: Hidden on mobile when viewing detail */}
       <div
         className={`${
@@ -106,7 +109,7 @@ export const MessagesPage: React.FC = () => {
 
       {/* 3. Right Info Panel: Collapsible on desktop, full modal on mobile if open */}
       {controller.isInfoPanelOpen && hasAnySelection && (
-        <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
+        <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
           {controller.isAiChannelSelected ? (
             <AiConversationInfoPanel
               chat={controller.aiChat}
@@ -245,6 +248,31 @@ export const MessagesPage: React.FC = () => {
       />
 
       <BlockUserFlowModals controller={controller.blockFlow} />
+
+      <AllGroupMembersModal
+        isOpen={controller.isAllGroupMembersModalOpen}
+        onClose={controller.handleCloseAllGroupMembersModal}
+        conversationId={controller.activeConversation?.id ?? null}
+        currentUserId={controller.currentUser?.id}
+        blockedByMeUserIds={controller.blockedByMeUserIds}
+        onOpenUserProfile={controller.handleOpenUserProfile}
+        onInviteMembers={controller.handleOpenAddGroupMembersModal}
+      />
+
+      <GroupChatSettingsModal
+        isOpen={controller.isGroupSettingsModalOpen}
+        onClose={controller.handleCloseGroupSettingsModal}
+        conversation={controller.activeConversation}
+        currentUserId={controller.currentUser?.id}
+      />
+
+      <BlockedGroupInviteConsentModal
+        invitation={controller.pendingBlockedInvitation}
+        isSubmitting={controller.isRespondingBlockedInvite}
+        onRespond={(requestId, accept) =>
+          void controller.handleRespondBlockedGroupInvitation(requestId, accept)
+        }
+      />
     </div>
   );
 };

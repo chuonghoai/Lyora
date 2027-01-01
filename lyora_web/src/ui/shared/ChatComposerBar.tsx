@@ -5,12 +5,15 @@ import { ChatAudioPlayer } from './ChatAudioPlayer';
 import { ChatAudioRecorderBar } from './ChatAudioRecorderBar';
 import {
   ChatCloseIcon,
+  ChatFileIcon,
   ChatImageIcon,
   ChatMicIcon,
+  ChatPaperclipIcon,
   ChatPostLinkIcon,
   ChatSendIcon,
   ChatVideoIcon,
 } from './ChatIcons';
+import { formatChatFileSize } from './chatMessageHelpers';
 import { ChatPostEmbedCard } from './ChatPostEmbedCard';
 import { ChatPostLinkPopover } from './ChatPostLinkPopover';
 import { ChatReplyPreviewBlock } from './ChatReplyPreviewBlock';
@@ -19,7 +22,7 @@ export interface PendingChatFile {
   id: string;
   file: File;
   previewUrl: string;
-  mediaType: 'IMAGE' | 'VIDEO';
+  mediaType: 'IMAGE' | 'VIDEO' | 'FILE';
 }
 
 export interface RecordedChatAudio {
@@ -34,7 +37,10 @@ export interface ChatComposerBarProps {
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onSend: () => void;
   pendingFiles: PendingChatFile[];
-  onPickFiles: (files: FileList | File[] | null, kind?: 'IMAGE' | 'VIDEO' | 'AUTO') => void;
+  onPickFiles: (
+    files: FileList | File[] | null,
+    kind?: 'IMAGE' | 'VIDEO' | 'FILE' | 'AUTO',
+  ) => void;
   onRemovePendingFile: (id: string) => void;
   recordedAudio: RecordedChatAudio | null;
   onClearRecordedAudio: () => void;
@@ -92,6 +98,7 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
   const popoverContainerRef = useRef<HTMLDivElement>(null);
   const [isPostPopoverOpen, setIsPostPopoverOpen] = useState(false);
 
@@ -201,38 +208,64 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
             <div className="border-b border-border/70 px-3.5 pt-3 pb-2.5 space-y-2">
               {pendingFiles.length > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  {pendingFiles.map((item) => (
-                    <div
-                      key={item.id}
-                      className="relative h-16 w-16 overflow-hidden rounded-xl border border-border bg-background group"
-                    >
-                      {item.mediaType === 'IMAGE' ? (
-                        <AppImage
-                          src={item.previewUrl}
-                          alt={item.file.name}
-                          className="h-full w-full object-cover rounded-none"
-                        />
-                      ) : (
-                        <video
-                          src={item.previewUrl}
-                          muted
-                          className="h-full w-full object-cover"
-                        />
-                      )}
-                      <span className="absolute bottom-1 left-1 rounded bg-foreground/75 px-1 py-0.2 text-[9px] font-semibold text-card">
-                        {item.mediaType === 'IMAGE' ? 'Ảnh' : 'Video'}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={isSending}
-                        onClick={() => onRemovePendingFile(item.id)}
-                        aria-label={`Gỡ ${item.file.name}`}
-                        className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-foreground/80 text-card hover:bg-error transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  {pendingFiles.map((item) =>
+                    item.mediaType === 'FILE' ? (
+                      <div
+                        key={item.id}
+                        className="relative flex max-w-[220px] items-center gap-2 rounded-xl border border-border bg-background px-2.5 py-2 pr-7"
                       >
-                        <ChatCloseIcon className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
+                        <ChatFileIcon className="h-4 w-4 shrink-0 text-primary" />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-foreground">
+                            {item.file.name}
+                          </p>
+                          <p className="text-[10px] text-muted">
+                            {formatChatFileSize(item.file.size)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isSending}
+                          onClick={() => onRemovePendingFile(item.id)}
+                          aria-label={`Gỡ ${item.file.name}`}
+                          className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-foreground/80 text-card hover:bg-error transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <ChatCloseIcon className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        key={item.id}
+                        className="relative h-16 w-16 overflow-hidden rounded-xl border border-border bg-background group"
+                      >
+                        {item.mediaType === 'IMAGE' ? (
+                          <AppImage
+                            src={item.previewUrl}
+                            alt={item.file.name}
+                            className="h-full w-full object-cover rounded-none"
+                          />
+                        ) : (
+                          <video
+                            src={item.previewUrl}
+                            muted
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                        <span className="absolute bottom-1 left-1 rounded bg-foreground/75 px-1 py-0.2 text-[9px] font-semibold text-card">
+                          {item.mediaType === 'IMAGE' ? 'Ảnh' : 'Video'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isSending}
+                          onClick={() => onRemovePendingFile(item.id)}
+                          aria-label={`Gỡ ${item.file.name}`}
+                          className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-foreground/80 text-card hover:bg-error transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <ChatCloseIcon className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ),
+                  )}
                 </div>
               )}
 
@@ -304,7 +337,7 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
                 disabled={disabled || isSending}
                 placeholder={disabled ? lockedPlaceholder : placeholder}
                 aria-label="Nội dung tin nhắn"
-                className="w-full min-h-[40px] max-h-[196px] resize-none bg-transparent text-sm leading-[21px] text-foreground placeholder:text-muted focus:outline-none disabled:cursor-not-allowed disabled:text-muted/70 block"
+                className="w-full min-h-[40px] max-h-[196px] resize-none bg-transparent text-base md:text-sm leading-[22px] md:leading-[21px] text-foreground placeholder:text-muted focus:outline-none disabled:cursor-not-allowed disabled:text-muted/70 block"
               />
             </div>
           )}
@@ -344,6 +377,22 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
                 tabIndex={-1}
               />
 
+              <input
+                ref={docInputRef}
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip"
+                multiple
+                onChange={(e) => {
+                  const files = e.target.files ? Array.from(e.target.files) : [];
+                  e.target.value = '';
+                  if (files.length > 0) {
+                    onPickFiles(files, 'FILE');
+                  }
+                }}
+                className="sr-only"
+                tabIndex={-1}
+              />
+
               {/* 1. Nút Gửi ảnh */}
               <button
                 type="button"
@@ -370,7 +419,19 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
                 </button>
               )}
 
-              {/* 3. Nút Thu âm Audio */}
+              {/* 3. Nút Gửi tệp tài liệu */}
+              <button
+                type="button"
+                disabled={actionDisabled}
+                onClick={() => docInputRef.current?.click()}
+                aria-label="Gửi tệp tài liệu"
+                title={disabled ? 'Hội thoại đã khóa' : 'Gửi tệp tài liệu (PDF, Word, Excel, PowerPoint, TXT, ZIP)'}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-secondary/70 hover:text-primary transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <ChatPaperclipIcon className="h-[18px] w-[18px]" />
+              </button>
+
+              {/* 4. Nút Thu âm Audio */}
               <button
                 type="button"
                 disabled={actionDisabled}

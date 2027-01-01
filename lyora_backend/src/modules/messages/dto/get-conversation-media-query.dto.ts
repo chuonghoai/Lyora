@@ -2,12 +2,13 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export type ConversationMediaFilterType =
-  'ALL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'POST';
+  'ALL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'POST';
 
 export class GetConversationMediaQueryDto {
   @IsOptional()
-  @IsIn(['ALL', 'IMAGE', 'VIDEO', 'AUDIO', 'POST'], {
-    message: 'Bộ lọc phương tiện chỉ hỗ trợ ALL, IMAGE, VIDEO, AUDIO hoặc POST',
+  @IsIn(['ALL', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'POST'], {
+    message:
+      'Bộ lọc phương tiện chỉ hỗ trợ ALL, IMAGE, VIDEO, AUDIO, FILE hoặc POST',
   })
   type?: ConversationMediaFilterType;
 

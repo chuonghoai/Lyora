@@ -220,7 +220,16 @@ export interface PublicUserProfile {
   blockStatus?: ProfileBlockStatus;
   friendsCount: number;
   mutualFriendsCount: number;
+  followersCount?: number;
+  followingCount?: number;
+  isFollowing?: boolean;
   friendsPreview: ProfileFriendSummary[];
+}
+
+export interface FollowStatusResponse {
+  isFollowing: boolean;
+  followersCount: number;
+  followingCount: number;
 }
 
 export interface UpdateExtendedProfilePayload extends UpdateUserProfilePayload {

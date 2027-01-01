@@ -25,7 +25,7 @@ export const AdminMessagesView: React.FC = () => {
   const ctrl = useAdminMessagesController();
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] w-full overflow-hidden bg-background">
+    <div className="flex h-full min-h-0 w-full overflow-hidden bg-background">
       {/* 1. Left Conversation Sidebar */}
       <div
         className={`${
@@ -114,7 +114,7 @@ export const AdminMessagesView: React.FC = () => {
       {/* 3. Right Conversation Detail Drawer */}
       {ctrl.isDetailPanelOpen &&
         (ctrl.selectedConversationId || ctrl.isAiChannelSelected) && (
-          <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
+          <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
             {ctrl.isAiChannelSelected ? (
               <AiConversationInfoPanel
                 chat={ctrl.aiChat}

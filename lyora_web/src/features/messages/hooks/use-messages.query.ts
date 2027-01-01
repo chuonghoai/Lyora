@@ -61,23 +61,72 @@ export function formatMessageBadgeCount(count: number): string {
   return count > 99 ? '99+' : String(Math.floor(count));
 }
 
+const knownConversationTypes = new Map<string, ChatConversationTypeTag>();
+const MAX_KNOWN_CONVERSATION_TYPES = 500;
+
+function rememberConversationType(
+  scope: MessageConversationScope,
+  conversationId: string,
+  conversationType?: ChatConversationTypeTag,
+): void {
+  if (!conversationId || !conversationType) return;
+  const key = `${scope}:${conversationId}`;
+  if (knownConversationTypes.has(key)) {
+    knownConversationTypes.delete(key);
+  }
+  knownConversationTypes.set(key, conversationType);
+  if (knownConversationTypes.size > MAX_KNOWN_CONVERSATION_TYPES) {
+    const oldestKey = knownConversationTypes.keys().next().value;
+    if (oldestKey) knownConversationTypes.delete(oldestKey);
+  }
+}
+
 function resolveConversationTypeFromCaches(
   queryClient: QueryClient,
   scope: MessageConversationScope,
   conversationId: string,
   hint?: ChatConversationTypeTag,
 ): ChatConversationTypeTag | undefined {
-  if (hint) return hint;
+  if (hint) {
+    rememberConversationType(scope, conversationId, hint);
+    return hint;
+  }
   if (scope === 'SOCIAL') {
+    const detail = queryClient.getQueryData<ConversationDetail>(
+      conversationKeys.detail(conversationId),
+    );
+    if (detail?.type) {
+      rememberConversationType(scope, conversationId, detail.type);
+      return detail.type;
+    }
+
     const entries = queryClient.getQueriesData<ConversationSummary[]>({
       queryKey: conversationKeys.lists(),
     });
     for (const [, list] of entries) {
       if (!Array.isArray(list)) continue;
       const found = list.find((c) => c.id === conversationId);
-      if (found) return found.type;
+      if (found?.type) {
+        rememberConversationType(scope, conversationId, found.type);
+        return found.type;
+      }
     }
-    return undefined;
+    return knownConversationTypes.get(`${scope}:${conversationId}`);
+  }
+
+  const adminDetail = queryClient.getQueryData<SupportConversationDetail>(
+    supportKeys.adminConversationDetail(conversationId),
+  );
+  if (adminDetail?.type) {
+    rememberConversationType(scope, conversationId, adminDetail.type);
+    return adminDetail.type;
+  }
+  const clientDetail = queryClient.getQueryData<SupportConversationDetail>(
+    supportKeys.clientConversationDetail(conversationId),
+  );
+  if (clientDetail?.type) {
+    rememberConversationType(scope, conversationId, clientDetail.type);
+    return clientDetail.type;
   }
 
   const supportLists = [
@@ -90,9 +139,12 @@ function resolveConversationTypeFromCaches(
   ];
   for (const [, page] of supportLists) {
     const found = page?.items?.find((c) => c.id === conversationId);
-    if (found) return found.type;
+    if (found?.type) {
+      rememberConversationType(scope, conversationId, found.type);
+      return found.type;
+    }
   }
-  return undefined;
+  return knownConversationTypes.get(`${scope}:${conversationId}`);
 }
 
 export function applyIncomingMessageUnreadCache(
@@ -102,6 +154,13 @@ export function applyIncomingMessageUnreadCache(
   isCurrentlyViewing: boolean,
 ): void {
   if (!incoming.conversationId || isCurrentlyViewing) return;
+  if (incoming.conversationType) {
+    rememberConversationType(
+      incoming.scope,
+      incoming.conversationId,
+      incoming.conversationType,
+    );
+  }
   if (currentUserId && incoming.senderId === currentUserId) return;
 
   const convType = resolveConversationTypeFromCaches(
@@ -168,6 +227,7 @@ export function applyConversationReadCache(
     conversationId,
     conversationTypeHint,
   );
+  let needsServerReconcile = false;
 
   queryClient.setQueryData<MessageUnreadSummary>(
     messageKeys.unreadSummary(),
@@ -180,45 +240,88 @@ export function applyConversationReadCache(
       delete nextByConv[convKey];
 
       if (scope === 'SOCIAL') {
-        const isGroup = convType === 'GROUP';
-        const nextDirect = isGroup
-          ? prev.direct
-          : Math.max(0, prev.direct - currentConvUnread);
-        const nextGroup = isGroup
-          ? Math.max(0, prev.group - currentConvUnread)
-          : prev.group;
-        const nextSocialTotal = Math.max(
-          0,
-          prev.socialTotal - currentConvUnread,
-        );
+        let nextDirect = prev.direct;
+        let nextGroup = prev.group;
+        if (convType === 'GROUP') {
+          nextGroup = Math.max(0, prev.group - currentConvUnread);
+        } else if (convType === 'DIRECT') {
+          nextDirect = Math.max(0, prev.direct - currentConvUnread);
+        } else {
+          needsServerReconcile = true;
+          if (prev.direct === 0 && prev.group > 0) {
+            nextGroup = Math.max(0, prev.group - currentConvUnread);
+            nextDirect = 0;
+          } else if (prev.group === 0 && prev.direct > 0) {
+            nextDirect = Math.max(0, prev.direct - currentConvUnread);
+            nextGroup = 0;
+          } else {
+            const targetSocialTotal = Math.max(
+              0,
+              prev.socialTotal - currentConvUnread,
+            );
+            nextGroup = Math.min(prev.group, targetSocialTotal);
+            nextDirect = Math.max(0, targetSocialTotal - nextGroup);
+          }
+        }
+        const nextSocialTotal = nextDirect + nextGroup;
         return {
           ...prev,
           direct: nextDirect,
           group: nextGroup,
           socialTotal: nextSocialTotal,
-          total: Math.max(0, nextSocialTotal + prev.supportClient + prev.supportAdmin),
+          total: Math.max(
+            0,
+            nextSocialTotal + prev.supportClient + prev.supportAdmin,
+          ),
           byConversation: nextByConv,
         };
       }
 
-      const isAdminInternal =
-        convType === 'ADMIN_DIRECT' || convType === 'ADMIN_GROUP';
-      const nextSupportClient = isAdminInternal
-        ? prev.supportClient
-        : Math.max(0, prev.supportClient - currentConvUnread);
-      const nextSupportAdmin = isAdminInternal
-        ? Math.max(0, prev.supportAdmin - currentConvUnread)
-        : prev.supportAdmin;
+      let nextSupportClient = prev.supportClient;
+      let nextSupportAdmin = prev.supportAdmin;
+      if (convType === 'ADMIN_DIRECT' || convType === 'ADMIN_GROUP') {
+        nextSupportAdmin = Math.max(0, prev.supportAdmin - currentConvUnread);
+      } else if (convType === 'SUPPORT' || convType === 'ADMIN_OUTREACH') {
+        nextSupportClient = Math.max(0, prev.supportClient - currentConvUnread);
+      } else {
+        needsServerReconcile = true;
+        if (prev.supportClient === 0 && prev.supportAdmin > 0) {
+          nextSupportAdmin = Math.max(0, prev.supportAdmin - currentConvUnread);
+          nextSupportClient = 0;
+        } else if (prev.supportAdmin === 0 && prev.supportClient > 0) {
+          nextSupportClient = Math.max(
+            0,
+            prev.supportClient - currentConvUnread,
+          );
+          nextSupportAdmin = 0;
+        } else {
+          const targetSupportTotal = Math.max(
+            0,
+            prev.supportClient + prev.supportAdmin - currentConvUnread,
+          );
+          nextSupportAdmin = Math.min(prev.supportAdmin, targetSupportTotal);
+          nextSupportClient = Math.max(0, targetSupportTotal - nextSupportAdmin);
+        }
+      }
 
       return {
         ...prev,
         supportClient: nextSupportClient,
         supportAdmin: nextSupportAdmin,
-        total: Math.max(0, prev.socialTotal + nextSupportClient + nextSupportAdmin),
+        total: Math.max(
+          0,
+          prev.socialTotal + nextSupportClient + nextSupportAdmin,
+        ),
         byConversation: nextByConv,
       };
     },
   );
+
+  if (needsServerReconcile) {
+    void queryClient.invalidateQueries({
+      queryKey: messageKeys.unreadSummary(),
+    });
+  }
 }
 
 export function migrateConversationMessagesCache(
@@ -458,6 +561,13 @@ export function syncConversationCachesOnMessage(
   queryClient: QueryClient,
   message: ChatMessage,
 ): boolean {
+  if (message.conversationType) {
+    rememberConversationType(
+      message.scope,
+      message.conversationId,
+      message.conversationType,
+    );
+  }
   const lastMessage = toLastMessageSummary(message);
   let matchedInAnyList = false;
 
@@ -532,6 +642,81 @@ export function syncConversationCachesOnMessage(
   return matchedInAnyList;
 }
 
+const RECALLED_MESSAGE_TEXT = 'Tin nhắn đã được thu hồi';
+
+export function syncConversationLastMessageOnRecall(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  messageId: string,
+): void {
+  if (!conversationId || !messageId) return;
+
+  if (scope === 'SOCIAL') {
+    const entries = queryClient.getQueriesData<ConversationSummary[]>({
+      queryKey: conversationKeys.lists(),
+    });
+    for (const [key, list] of entries) {
+      if (!Array.isArray(list)) continue;
+      let changed = false;
+      const nextList = list.map((c) => {
+        if (c.id !== conversationId || c.lastMessage?.id !== messageId) {
+          return c;
+        }
+        changed = true;
+        return {
+          ...c,
+          lastMessage: {
+            ...c.lastMessage,
+            content: RECALLED_MESSAGE_TEXT,
+            previewText: RECALLED_MESSAGE_TEXT,
+          },
+        };
+      });
+      if (changed) {
+        queryClient.setQueryData<ConversationSummary[]>(key, nextList);
+      }
+    }
+    return;
+  }
+
+  const updateSupportList = (baseKey: readonly unknown[]) => {
+    const entries = queryClient.getQueriesData<
+      PaginatedSupportResult<SupportConversationSummary>
+    >({
+      queryKey: baseKey,
+    });
+    for (const [key, data] of entries) {
+      if (!data || !Array.isArray(data.items)) continue;
+      let changed = false;
+      const nextItems = data.items.map((c) => {
+        if (c.id !== conversationId || c.lastMessage?.id !== messageId) {
+          return c;
+        }
+        changed = true;
+        return {
+          ...c,
+          lastMessage: {
+            ...c.lastMessage,
+            content: RECALLED_MESSAGE_TEXT,
+            previewText: RECALLED_MESSAGE_TEXT,
+          },
+        };
+      });
+      if (changed) {
+        queryClient.setQueryData<
+          PaginatedSupportResult<SupportConversationSummary>
+        >(key, {
+          ...data,
+          items: nextItems,
+        });
+      }
+    }
+  };
+  updateSupportList(supportKeys.clientConversationLists());
+  updateSupportList(supportKeys.adminConversationLists());
+}
+
 export function syncConversationMetaCaches(
   queryClient: QueryClient,
   event: ConversationUpdatedEvent,
@@ -545,9 +730,13 @@ export function syncConversationMetaCaches(
         prev
           ? {
               ...prev,
-              title: event.title,
-              avatarUrl: event.avatarUrl,
-              updatedAt: event.updatedAt,
+              ...(event.title !== undefined ? { title: event.title } : {}),
+              ...(event.avatarUrl !== undefined
+                ? { avatarUrl: event.avatarUrl }
+                : {}),
+              ...(event.updatedAt !== undefined
+                ? { updatedAt: event.updatedAt }
+                : {}),
             }
           : prev,
     );
@@ -564,9 +753,16 @@ export function syncConversationMetaCaches(
           c.id === event.conversationId
             ? {
                 ...c,
-                title: event.title,
-                avatarUrl: event.avatarUrl,
-                updatedAt: event.updatedAt,
+                ...(event.title !== undefined ? { title: event.title } : {}),
+                ...(event.avatarUrl !== undefined
+                  ? { avatarUrl: event.avatarUrl }
+                  : {}),
+                ...(event.updatedAt !== undefined
+                  ? { updatedAt: event.updatedAt }
+                  : {}),
+                ...(event.lastMessage !== undefined
+                  ? { lastMessage: event.lastMessage }
+                  : {}),
               }
             : c,
         ),
@@ -580,9 +776,16 @@ export function syncConversationMetaCaches(
       prev
         ? {
             ...prev,
-            subject: event.title,
-            avatarUrl: event.avatarUrl,
-            updatedAt: event.updatedAt,
+            ...(event.title !== undefined ? { subject: event.title } : {}),
+            ...(event.avatarUrl !== undefined
+              ? { avatarUrl: event.avatarUrl }
+              : {}),
+            ...(event.updatedAt !== undefined
+              ? { updatedAt: event.updatedAt }
+              : {}),
+            ...(event.lastMessage !== undefined
+              ? { lastMessage: event.lastMessage }
+              : {}),
           }
         : prev,
     );
@@ -607,9 +810,16 @@ export function syncConversationMetaCaches(
           c.id === event.conversationId
             ? {
                 ...c,
-                subject: event.title,
-                avatarUrl: event.avatarUrl,
-                updatedAt: event.updatedAt,
+                ...(event.title !== undefined ? { subject: event.title } : {}),
+                ...(event.avatarUrl !== undefined
+                  ? { avatarUrl: event.avatarUrl }
+                  : {}),
+                ...(event.updatedAt !== undefined
+                  ? { updatedAt: event.updatedAt }
+                  : {}),
+                ...(event.lastMessage !== undefined
+                  ? { lastMessage: event.lastMessage }
+                  : {}),
               }
             : c,
         ),
@@ -618,6 +828,71 @@ export function syncConversationMetaCaches(
   };
   updateSupportList(supportKeys.adminConversationLists());
   updateSupportList(supportKeys.clientConversationLists());
+}
+
+export function removeConversationFromCaches(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  options?: { deferActiveDetailRemoval?: boolean },
+): void {
+  if (!conversationId) return;
+
+  if (scope === 'SOCIAL') {
+    const entries = queryClient.getQueriesData<ConversationSummary[]>({
+      queryKey: conversationKeys.lists(),
+    });
+    for (const [queryKey, oldList] of entries) {
+      if (!Array.isArray(oldList)) continue;
+      if (!oldList.some((item) => item.id === conversationId)) continue;
+      queryClient.setQueryData<ConversationSummary[]>(
+        queryKey,
+        oldList.filter((item) => item.id !== conversationId),
+      );
+    }
+
+    void queryClient.cancelQueries({
+      queryKey: conversationKeys.detail(conversationId),
+    });
+    void queryClient.cancelQueries({
+      queryKey: messageKeys.list(scope, conversationId),
+    });
+
+    const cleanupDetailAndMessages = () => {
+      queryClient.removeQueries({
+        queryKey: conversationKeys.detail(conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: [...conversationKeys.all, 'members', conversationId],
+      });
+      queryClient.removeQueries({
+        queryKey: conversationKeys.bans(conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: conversationKeys.joinRequests(conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: messageKeys.list(scope, conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: messageKeys.mediaByConversation(scope, conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: [...messageKeys.summariesRoot(), conversationId],
+      });
+    };
+
+    if (options?.deferActiveDetailRemoval) {
+      setTimeout(cleanupDetailAndMessages, 0);
+    } else {
+      cleanupDetailAndMessages();
+    }
+
+    applyConversationReadCache(queryClient, scope, conversationId, 'GROUP');
+    void queryClient.invalidateQueries({
+      queryKey: messageKeys.unreadSummary(),
+    });
+  }
 }
 
 export function useMessageUnreadSummaryQuery(options?: { enabled?: boolean }) {
@@ -647,6 +922,11 @@ export function useMarkConversationReadMutation() {
         variables.conversationId,
         variables.conversationTypeHint,
       );
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: messageKeys.unreadSummary(),
+      });
     },
   });
 }

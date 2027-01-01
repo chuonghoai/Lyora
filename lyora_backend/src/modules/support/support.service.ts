@@ -14,6 +14,7 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { NotificationType } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PostAppeal } from '../posts/entities/post-appeal.entity';
+import { CloudinaryService } from '../posts/services/cloudinary.service';
 import { Message } from '../messages/entities/message.entity';
 import {
   MessageConversationScope,
@@ -57,6 +58,7 @@ import {
   SupportConversationMemberResponse,
   SupportConversationSummaryResponse,
   SupportHistoryItemResponse,
+  SupportRequestAttachment,
   SupportRequestDetailResponse,
   SupportRequestItemResponse,
   SupportRequestSummaryRef,
@@ -157,7 +159,42 @@ export class SupportService {
     private readonly messageRepository?: Repository<Message>,
     @Optional()
     private readonly realtimeGateway?: RealtimeGateway,
+    @Optional()
+    private readonly cloudinaryService?: CloudinaryService,
   ) {}
+
+  async uploadSupportMedia(
+    files: Express.Multer.File[],
+  ): Promise<SupportRequestAttachment[]> {
+    if (!files || files.length === 0) {
+      throw new BadRequestException('Vui lòng chọn ít nhất một ảnh hoặc video');
+    }
+    if (!this.cloudinaryService?.isConfigured) {
+      throw new BadRequestException(
+        'Dịch vụ lưu trữ phương tiện chưa sẵn sàng. Vui lòng thử lại sau.',
+      );
+    }
+    return Promise.all(
+      files.map(async (file) => {
+        const mimeType = (file.mimetype ?? '').toLowerCase();
+        const type: 'IMAGE' | 'VIDEO' = mimeType.startsWith('image/')
+          ? 'IMAGE'
+          : 'VIDEO';
+        const uploaded = await this.cloudinaryService!.uploadStream(
+          file,
+          'lyora/support',
+        );
+        return {
+          id: uploaded.publicId,
+          type,
+          url: uploaded.url,
+          fileName: file.originalname || null,
+          mimeType,
+          size: uploaded.size ?? file.size ?? null,
+        };
+      }),
+    );
+  }
 
   async createSupportRequest(
     clientUser: AuthenticatedUser,
@@ -179,6 +216,14 @@ export class SupportService {
           clientId: clientUser.id,
           title: dto.title.trim(),
           description: dto.description.trim(),
+          attachments: (dto.attachments ?? []).map((att) => ({
+            id: att.id,
+            type: att.type,
+            url: att.url,
+            fileName: att.fileName ?? null,
+            mimeType: att.mimeType ?? null,
+            size: att.size ?? null,
+          })),
           category: dto.category,
           status: SupportRequestStatus.PENDING,
           primaryAdminId: null,
@@ -2201,6 +2246,7 @@ export class SupportService {
         clientId: req.clientId,
         title: req.title,
         description: req.description,
+        attachments: Array.isArray(req.attachments) ? req.attachments : [],
         category: req.category,
         status: req.status,
         primaryAdminId: req.primaryAdminId ?? null,
@@ -2405,6 +2451,7 @@ export class SupportService {
         id: req.id,
         title: req.title,
         description: req.description,
+        attachments: Array.isArray(req.attachments) ? req.attachments : [],
         category: req.category,
         status: req.status,
         acceptedAt: req.acceptedAt ?? null,
@@ -2452,11 +2499,12 @@ export class SupportService {
       map.set(row.supportConversationId, {
         id: row.id,
         type: row.type,
-        content: row.content,
+        content: row.isRecalled ? 'Tin nhắn đã được thu hồi' : row.content,
         previewText: buildLastMessagePreviewText(
           row.type,
           row.content,
-          attachments,
+          row.isRecalled ? [] : attachments,
+          Boolean(row.isRecalled),
         ),
         senderId: row.senderId,
         senderName: row.sender?.fullName ?? 'Người dùng Lyora',
@@ -2476,6 +2524,7 @@ export class SupportService {
         conversationScope: MessageConversationScope.SUPPORT,
         supportConversationId: conversationId,
         type: In([MessageType.IMAGE, MessageType.VIDEO]),
+        isRecalled: false,
         deletedAt: IsNull(),
       },
       relations: ['sender'],

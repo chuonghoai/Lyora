@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ReportModal, type ReportModalTarget } from '@/ui/shared/ReportModal';
-import { AppImage, Button, formatDate, isAdminRole } from '@/core';
+import { AppImage, Button, formatDate, HorizontalScrollTabs, isAdminRole } from '@/core';
 import {
   BanIcon,
   BriefcaseIcon,
@@ -243,6 +243,16 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                         </span>
                       )}
                     </button>
+
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <span className="font-semibold text-foreground">{profile.followersCount ?? 0}</span>
+                      <span>Người theo dõi</span>
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <span className="font-semibold text-foreground">{profile.followingCount ?? 0}</span>
+                      <span>Đang theo dõi</span>
+                    </span>
                   </div>
                 </>
               )}
@@ -417,6 +427,21 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                   </Button>
                 )}
 
+                {!controller.isBlockedByTarget &&
+                  !isAdminRole(controller.currentUser?.role) &&
+                  !isAdminRole(profile.role) && (
+                    <Button
+                      type="button"
+                      variant={profile.isFollowing ? 'secondary' : 'outline'}
+                      disabled={controller.isFollowMutating}
+                      isLoading={controller.isFollowMutating}
+                      onClick={() => void controller.handleToggleFollow()}
+                      className="gap-1.5"
+                    >
+                      <span>{profile.isFollowing ? 'Đang theo dõi' : 'Theo dõi'}</span>
+                    </Button>
+                  )}
+
                 <div ref={controller.profileMoreMenuRef} className="relative">
                   <button
                     type="button"
@@ -473,9 +498,11 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
 
         {/* Thanh Tab điều hướng của Hồ sơ */}
         {!controller.isBlockedByMe && (
-          <nav
-            aria-label="Phân mục trang cá nhân"
-            className="flex items-center gap-1 overflow-x-auto pt-1"
+          <HorizontalScrollTabs
+            as="nav"
+            ariaLabel="Phân mục trang cá nhân"
+            activeKey={controller.activeTab}
+            navClassName="flex items-center gap-1 pt-1"
           >
             <button
               type="button"
@@ -545,7 +572,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 )}
               </button>
             )}
-          </nav>
+          </HorizontalScrollTabs>
         )}
       </div>
 

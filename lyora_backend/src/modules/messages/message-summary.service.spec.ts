@@ -93,6 +93,7 @@ describe('MessageSummaryService', () => {
         id: convId,
         type: ConversationType.GROUP,
         title: 'Nhóm dự án',
+        aiSummaryEnabled: true,
       }),
     };
 

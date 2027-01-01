@@ -15,9 +15,11 @@ import type {
   MessageReactionUpdatedEvent,
   MessageReactorSummary,
   MessageReadEvent,
+  MessageRecalledEvent,
   MessageSharedPostPreview,
   MessageUnreadSummary,
   PaginatedConversationMedia,
+  PaginatedMessageSearch,
   PaginatedMessages,
   ReactMessageRealtimePayload,
   RemoveMessageReactionRealtimePayload,
@@ -217,6 +219,9 @@ export function applyOptimisticMessageReactionRemove(
 }
 
 export function formatLastMessagePreview(message: ChatMessage): string {
+  if (message.isRecalled) {
+    return 'Tin nhắn đã được thu hồi';
+  }
   const trimmed = message.content?.trim() ?? '';
   if (message.type === 'TEXT') {
     return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
@@ -235,6 +240,14 @@ export function formatLastMessagePreview(message: ChatMessage): string {
   }
   if (message.type === 'AUDIO') {
     return 'Đã gửi một tin nhắn thoại';
+  }
+  if (message.type === 'FILE') {
+    if (message.attachments.length === 1 && message.attachments[0]?.fileName) {
+      return `Tệp đính kèm: ${message.attachments[0].fileName}`;
+    }
+    return message.attachments.length > 1
+      ? `Đã gửi ${message.attachments.length} tệp đính kèm`
+      : 'Đã gửi một tệp đính kèm';
   }
   if (message.type === 'POST') {
     return 'Đã chia sẻ một bài viết';
@@ -399,6 +412,61 @@ export class MessageService {
       throw new Error('Không thể gỡ cảm xúc của tin nhắn');
     }
     return response.data;
+  }
+
+  async recallMessage(messageId: string): Promise<MessageRecalledEvent> {
+    if (webSocketService.getStatus() === 'CONNECTED') {
+      return this.repo.recallMessageRealtime(messageId);
+    }
+    const response = await this.repo.recallMessageRest(messageId);
+    if (!response.data) {
+      throw new Error('Không thể thu hồi tin nhắn lúc này');
+    }
+    return response.data;
+  }
+
+  async searchMessages(
+    scope: MessageConversationScope,
+    conversationId: string,
+    params: { q: string; page?: number; limit?: number },
+  ): Promise<PaginatedMessageSearch> {
+    const response = await this.repo.searchMessages(scope, conversationId, params);
+    const defaultMeta = {
+      page: params.page ?? 1,
+      limit: params.limit ?? 20,
+      totalItems: 0,
+      totalPages: 0,
+      hasNextPage: false,
+      hasPrevPage: false,
+    };
+    const raw = response.data as unknown;
+    if (Array.isArray(raw)) {
+      const items = raw as ChatMessage[];
+      return {
+        items,
+        meta: response.meta ?? {
+          ...defaultMeta,
+          totalItems: items.length,
+          totalPages: items.length > 0 ? 1 : 0,
+        },
+      };
+    }
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      'items' in raw &&
+      Array.isArray((raw as PaginatedMessageSearch).items)
+    ) {
+      const paginated = raw as PaginatedMessageSearch;
+      return {
+        items: paginated.items,
+        meta: paginated.meta ?? response.meta ?? defaultMeta,
+      };
+    }
+    return {
+      items: [],
+      meta: response.meta ?? defaultMeta,
+    };
   }
 
   emitTypingStart(

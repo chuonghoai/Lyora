@@ -55,6 +55,9 @@ function invalidateFriendData(queryClient: QueryClient) {
   void queryClient.invalidateQueries({
     queryKey: friendsKeys.receivedRequests(),
   });
+  void queryClient.invalidateQueries({
+    queryKey: friendsKeys.sentRequests(),
+  });
   void queryClient.invalidateQueries({ queryKey: friendsKeys.suggestions() });
   void queryClient.invalidateQueries({ queryKey: ['users', 'profile-page'] });
   void queryClient.invalidateQueries({
@@ -343,6 +346,14 @@ export function useReceivedFriendRequestsQuery() {
   return useQuery({
     queryKey: friendsKeys.receivedRequests(),
     queryFn: () => friendsService.getReceivedRequests(),
+    staleTime: 30_000,
+  });
+}
+
+export function useSentFriendRequestsQuery() {
+  return useQuery({
+    queryKey: friendsKeys.sentRequests(),
+    queryFn: () => friendsService.getSentRequests(),
     staleTime: 30_000,
   });
 }
