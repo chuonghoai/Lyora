@@ -16,7 +16,8 @@ export type CoreAiFeatureType =
   | 'AI_CHAT'
   | 'POST_MODERATION'
   | 'POST_SUGGESTION'
-  | 'POST_TAGGING';
+  | 'POST_TAGGING'
+  | 'MESSAGE_SUMMARY';
 
 export type AdminAiFeatureFilter = 'ALL' | CoreAiFeatureType;
 export type AdminAiLogFeatureFilter = 'ALL' | AiFeatureType;
@@ -54,6 +55,7 @@ export interface EffectiveAiSettings {
   postTaggingEnabled: boolean;
   postTaggingBatchSize: number;
   feedRankingEnabled: boolean;
+  messageSummaryEnabled: boolean;
   updatedAt: string | null;
   updatedById: string | null;
   updatedByName: string | null;
@@ -72,6 +74,7 @@ export interface UpdateAiSettingsPayload {
   postTaggingEnabled?: boolean;
   postTaggingBatchSize?: number;
   feedRankingEnabled?: boolean;
+  messageSummaryEnabled?: boolean;
   updatedNote?: string;
 }
 

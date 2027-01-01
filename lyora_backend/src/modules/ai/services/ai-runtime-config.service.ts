@@ -24,6 +24,7 @@ export interface EffectiveAiSettings {
   postTaggingEnabled: boolean;
   postTaggingBatchSize: number;
   feedRankingEnabled: boolean;
+  messageSummaryEnabled: boolean;
   updatedAt: string | null;
   updatedById: string | null;
   updatedByName: string | null;
@@ -42,6 +43,7 @@ export interface UpdateEffectiveAiSettingsInput {
   postTaggingEnabled?: boolean;
   postTaggingBatchSize?: number;
   feedRankingEnabled?: boolean;
+  messageSummaryEnabled?: boolean;
   updatedNote?: string | null;
 }
 
@@ -123,6 +125,9 @@ export class AiRuntimeConfigService {
       ),
       feedRankingEnabled:
         this.configService?.get<boolean>('feed.rankingEnabled', true) ?? true,
+      messageSummaryEnabled:
+        this.configService?.get<boolean>('ai.messageSummaryEnabled', true) ??
+        true,
       updatedAt: null,
       updatedById: null,
       updatedByName: null,
@@ -255,6 +260,7 @@ export class AiRuntimeConfigService {
         postTaggingEnabled: defaults.postTaggingEnabled,
         postTaggingBatchSize: defaults.postTaggingBatchSize,
         feedRankingEnabled: defaults.feedRankingEnabled,
+        messageSummaryEnabled: defaults.messageSummaryEnabled,
       });
     }
 
@@ -311,6 +317,9 @@ export class AiRuntimeConfigService {
     if (typeof input.feedRankingEnabled === 'boolean') {
       entity.feedRankingEnabled = input.feedRankingEnabled;
     }
+    if (typeof input.messageSummaryEnabled === 'boolean') {
+      entity.messageSummaryEnabled = input.messageSummaryEnabled;
+    }
 
     entity.updatedById = adminUserId;
     if (input.updatedNote !== undefined) {
@@ -347,6 +356,7 @@ export class AiRuntimeConfigService {
       postTaggingEnabled: Boolean(entity.postTaggingEnabled),
       postTaggingBatchSize: clampInt(entity.postTaggingBatchSize, 5, 50, 20),
       feedRankingEnabled: Boolean(entity.feedRankingEnabled),
+      messageSummaryEnabled: Boolean(entity.messageSummaryEnabled ?? true),
       updatedAt: entity.updatedAt ? entity.updatedAt.toISOString() : null,
       updatedById: entity.updatedById ?? null,
       updatedByName: entity.updatedBy?.fullName ?? null,

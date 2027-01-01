@@ -14,7 +14,7 @@ import {
   type ReportTargetType,
   type ResolveReportAction,
 } from '@/features/reports';
-import { getAdminUserDetailPath, getClientPostDetailPath } from '@/routes/paths';
+import { getAdminPostDetailPath, getAdminUserDetailPath } from '@/routes/paths';
 import { AdminDialog } from '../posts/AdminDialog';
 import { describeResolution, ReasonChips, StatusChip, UserAvatar } from './reportUi';
 
@@ -230,9 +230,9 @@ export const AdminReportCaseModal: React.FC<AdminReportCaseModalProps> = ({
                     )}
                     {!detail.post.isDeleted && (
                       <a
-                        href={getClientPostDetailPath(detail.post.id)}
+                        href={getAdminPostDetailPath(detail.post.id)}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="inline-block text-xs font-semibold text-primary hover:underline"
                       >
                         Mở bài viết ở tab mới

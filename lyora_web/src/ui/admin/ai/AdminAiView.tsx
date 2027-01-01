@@ -24,7 +24,7 @@ export const AdminAiView: React.FC = () => {
           </h1>
           <p className="text-sm text-muted">
             {overview?.topFinding ??
-              'Điều khiển bật/tắt, tham số vận hành và kiểm tra kết nối của 4 tính năng AI trên nền tảng Lyora.'}
+              'Điều khiển bật/tắt, tham số vận hành và kiểm tra kết nối của 5 tính năng AI trên nền tảng Lyora.'}
           </p>
         </div>
 
@@ -101,7 +101,7 @@ export const AdminAiView: React.FC = () => {
                     {overview?.activeFeaturesCount ?? 0}
                   </p>
                   <span className="text-sm text-muted tabular-nums">
-                    /{overview?.totalFeaturesCount ?? 4}
+                    /{overview?.totalFeaturesCount ?? 5}
                   </span>
                 </div>
                 <p className="text-xs text-muted">

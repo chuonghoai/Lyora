@@ -143,7 +143,7 @@ export const GroupConversationInfoPanel: React.FC<
         )}
 
         {/* Mục 12: Toggle AI tóm tắt tin nhắn (đặt dưới thông tin cơ bản và trên danh sách thành viên) */}
-        {controller && (
+        {controller && controller.isMessageSummaryFeatureEnabled && (
           <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-border/70 bg-card">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-foreground">

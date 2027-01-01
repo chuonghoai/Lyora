@@ -22,7 +22,8 @@ export type AiBooleanSettingKey =
   | 'postSuggestionEnabled'
   | 'postModerationEnabled'
   | 'postTaggingEnabled'
-  | 'feedRankingEnabled';
+  | 'feedRankingEnabled'
+  | 'messageSummaryEnabled';
 
 export type AiNumberSettingKey =
   | 'aiChatHistoryLimit'
@@ -42,6 +43,7 @@ function toFormValues(settings: EffectiveAiSettings): UpdateAiSettingsFormValues
     postTaggingEnabled: settings.postTaggingEnabled,
     postTaggingBatchSize: settings.postTaggingBatchSize,
     feedRankingEnabled: settings.feedRankingEnabled,
+    messageSummaryEnabled: settings.messageSummaryEnabled,
     updatedNote: '',
   };
 }
@@ -57,6 +59,7 @@ const DEFAULT_FORM_VALUES: UpdateAiSettingsFormValues = {
   postTaggingEnabled: true,
   postTaggingBatchSize: 20,
   feedRankingEnabled: true,
+  messageSummaryEnabled: true,
   updatedNote: '',
 };
 
@@ -114,6 +117,7 @@ export function useAdminAiController() {
       formValues.postTaggingEnabled !== savedRuntime.postTaggingEnabled ||
       formValues.postTaggingBatchSize !== savedRuntime.postTaggingBatchSize ||
       formValues.feedRankingEnabled !== savedRuntime.feedRankingEnabled ||
+      formValues.messageSummaryEnabled !== savedRuntime.messageSummaryEnabled ||
       (formValues.updatedNote?.trim() ?? '').length > 0
     );
   }, [formValues, savedRuntime]);

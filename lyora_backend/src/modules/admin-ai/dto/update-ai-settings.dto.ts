@@ -71,6 +71,12 @@ export class UpdateAiSettingsDto {
   feedRankingEnabled?: boolean;
 
   @IsOptional()
+  @IsBoolean({
+    message: 'Trạng thái bật/tắt AI Tóm tắt tin nhắn phải là boolean',
+  })
+  messageSummaryEnabled?: boolean;
+
+  @IsOptional()
   @IsString({ message: 'Ghi chú cập nhật cấu hình phải là chuỗi văn bản' })
   @MaxLength(300, { message: 'Ghi chú cập nhật cấu hình tối đa 300 ký tự' })
   updatedNote?: string;

@@ -33,6 +33,7 @@ export interface ConversationSummary {
   canSendMessage?: boolean;
   blockReason?: string | null;
   aiSummaryEnabled?: boolean;
+  aiSummaryFeatureEnabled?: boolean;
   aiSummaryPendingAction?: 'ENABLE' | 'DISABLE' | null;
   aiSummaryRequestedById?: string | null;
   aiSummaryRequestedByName?: string | null;
@@ -55,6 +56,7 @@ export interface ConversationDetail {
   canSendMessage?: boolean;
   blockReason?: string | null;
   aiSummaryEnabled?: boolean;
+  aiSummaryFeatureEnabled?: boolean;
   aiSummaryPendingAction?: 'ENABLE' | 'DISABLE' | null;
   aiSummaryRequestedById?: string | null;
   aiSummaryRequestedByName?: string | null;

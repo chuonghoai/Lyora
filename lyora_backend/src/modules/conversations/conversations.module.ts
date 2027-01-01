@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AiModule } from '../ai/ai.module';
 import { BlocksModule } from '../blocks/blocks.module';
 import { FriendsModule } from '../friends/friends.module';
 import { Message } from '../messages/entities/message.entity';
@@ -27,6 +28,7 @@ import { IdempotencyRecord } from './entities/idempotency-record.entity';
       User,
     ]),
     BlocksModule,
+    AiModule,
     FriendsModule,
     NotificationsModule,
     UsersModule,

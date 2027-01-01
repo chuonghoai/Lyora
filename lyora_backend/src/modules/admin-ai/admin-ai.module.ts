@@ -8,6 +8,7 @@ import { PostFeedback } from '../posts/entities/post-feedback.entity';
 import { PostModerationReview } from '../posts/entities/post-moderation-review.entity';
 import { Post } from '../posts/entities/post.entity';
 import { PostsModule } from '../posts/posts.module';
+import { RealtimeModule } from '../realtime/realtime.module';
 import { User } from '../users/entities/user.entity';
 import { AdminAiController } from './admin-ai.controller';
 import { AdminAiService } from './admin-ai.service';
@@ -26,6 +27,7 @@ import { AiActivityTargetsService } from './services/ai-activity-targets.service
     ]),
     AiModule,
     PostsModule,
+    RealtimeModule,
   ],
   controllers: [AdminAiController],
   providers: [AdminAiService, AiActivityTargetsService],

@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
@@ -16,6 +17,7 @@ import {
   AiFeatureType,
   AiUsageStatus,
 } from '../ai/enums/ai-telemetry.enums';
+import { AiRuntimeConfigService } from '../ai/services/ai-runtime-config.service';
 import { AiUsageRecorderService } from '../ai/services/ai-usage-recorder.service';
 import { UserBlocksService } from '../blocks/blocks.service';
 import { ConversationMember } from '../conversations/entities/conversation-member.entity';
@@ -245,6 +247,8 @@ export class MessageSummaryService {
     private readonly aiUsageRecorderService?: AiUsageRecorderService,
     @Optional()
     private readonly userBlocksService?: UserBlocksService,
+    @Optional()
+    private readonly aiRuntimeConfigService?: AiRuntimeConfigService,
   ) {}
 
   async getSummariesForConversation(
@@ -315,6 +319,15 @@ export class MessageSummaryService {
       conversationId,
       false,
     );
+
+    if (this.aiRuntimeConfigService) {
+      const settings = await this.aiRuntimeConfigService.getEffectiveSettings();
+      if (!settings.messageSummaryEnabled) {
+        throw new ServiceUnavailableException(
+          'Tính năng AI tóm tắt tin nhắn hiện đang được quản trị viên tạm tắt trên toàn hệ thống',
+        );
+      }
+    }
 
     const anchorMessage = await this.resolveAnchorMessage(
       conversationId,

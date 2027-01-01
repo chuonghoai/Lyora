@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -17,6 +18,7 @@ import {
 } from 'typeorm';
 import { PaginationMetaDto } from '../../common/dto/api-response.dto';
 import { UserRole } from '../../common/enums/role.enum';
+import { AiRuntimeConfigService } from '../ai/services/ai-runtime-config.service';
 import { UserBlocksService } from '../blocks/blocks.service';
 import { FriendsService } from '../friends/friends.service';
 import { Message } from '../messages/entities/message.entity';
@@ -98,7 +100,17 @@ export class ConversationsService {
     private readonly joinRequestRepository?: Repository<ConversationJoinRequest>,
     @Optional()
     private readonly notificationsService?: NotificationsService,
+    @Optional()
+    private readonly aiRuntimeConfigService?: AiRuntimeConfigService,
   ) {}
+
+  private async isMessageSummaryFeatureEnabled(): Promise<boolean> {
+    if (!this.aiRuntimeConfigService) {
+      return true;
+    }
+    const settings = await this.aiRuntimeConfigService.getEffectiveSettings();
+    return settings.messageSummaryEnabled;
+  }
 
   /**
    * Tạo hoặc lấy lại cuộc hội thoại trực tiếp 1-1 (Idempotent & Race-condition safe)
@@ -545,6 +557,8 @@ export class ConversationsService {
             }
           >();
 
+    const aiSummaryFeatureEnabled = await this.isMessageSummaryFeatureEnabled();
+
     const items: ConversationSummaryDto[] = rawConversations.map((c) => {
       if (c.type === ConversationType.DIRECT) {
         const partner = directMemberMap.get(c.id);
@@ -575,6 +589,7 @@ export class ConversationsService {
           canSendMessage: !isAnyBlocked,
           blockReason,
           aiSummaryEnabled: Boolean(c.aiSummaryEnabled),
+          aiSummaryFeatureEnabled,
           aiSummaryPendingAction: c.aiSummaryPendingAction ?? null,
           aiSummaryRequestedById: c.aiSummaryRequestedById ?? null,
           aiSummaryRequestedAt: c.aiSummaryRequestedAt
@@ -597,6 +612,7 @@ export class ConversationsService {
         canSendMessage: true,
         blockReason: null,
         aiSummaryEnabled: Boolean(c.aiSummaryEnabled),
+        aiSummaryFeatureEnabled,
         aiSummaryPendingAction: null,
         aiSummaryRequestedById: null,
         aiSummaryRequestedAt: null,
@@ -789,6 +805,8 @@ export class ConversationsService {
       aiSummaryRequestedByName = reqMember?.user?.fullName ?? null;
     }
 
+    const aiSummaryFeatureEnabled = await this.isMessageSummaryFeatureEnabled();
+
     return {
       id: conversation.id,
       type: conversation.type,
@@ -801,6 +819,7 @@ export class ConversationsService {
       canSendMessage,
       blockReason,
       aiSummaryEnabled: Boolean(conversation.aiSummaryEnabled),
+      aiSummaryFeatureEnabled,
       aiSummaryPendingAction: conversation.aiSummaryPendingAction ?? null,
       aiSummaryRequestedById: conversation.aiSummaryRequestedById ?? null,
       aiSummaryRequestedByName,
@@ -1588,6 +1607,11 @@ export class ConversationsService {
     conversationId: string,
     enabled: boolean,
   ): Promise<ConversationDetailDto> {
+    if (!(await this.isMessageSummaryFeatureEnabled())) {
+      throw new ServiceUnavailableException(
+        'Tính năng AI tóm tắt tin nhắn hiện đang được quản trị viên tạm tắt trên toàn hệ thống',
+      );
+    }
     const member = await this.memberRepository.findOne({
       where: { conversationId, userId: currentUserId, deletedAt: IsNull() },
     });
@@ -1657,6 +1681,11 @@ export class ConversationsService {
     conversationId: string,
     accept: boolean,
   ): Promise<ConversationDetailDto> {
+    if (!(await this.isMessageSummaryFeatureEnabled())) {
+      throw new ServiceUnavailableException(
+        'Tính năng AI tóm tắt tin nhắn hiện đang được quản trị viên tạm tắt trên toàn hệ thống',
+      );
+    }
     const member = await this.memberRepository.findOne({
       where: { conversationId, userId: currentUserId, deletedAt: IsNull() },
     });

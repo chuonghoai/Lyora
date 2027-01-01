@@ -26,6 +26,7 @@ const VALID_FEATURES: readonly AdminAiFeatureFilter[] = [
   'POST_MODERATION',
   'POST_SUGGESTION',
   'POST_TAGGING',
+  'MESSAGE_SUMMARY',
 ];
 
 const LOGS_PAGE_SIZE = 15;

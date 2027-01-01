@@ -421,7 +421,28 @@ export const AdminAiFeatureControlPanel: React.FC<
           </div>
         </div>
 
-        {/* 5. Ghi chú & Lưu cấu hình */}
+        {/* 5. AI Tóm tắt tin nhắn */}
+        <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-4 space-y-1">
+            <h3 className="text-sm font-semibold text-foreground">
+              {AI_FEATURE_META.MESSAGE_SUMMARY.label}
+            </h3>
+            <p className="text-xs text-muted leading-relaxed">
+              {AI_FEATURE_META.MESSAGE_SUMMARY.description}
+            </p>
+          </div>
+
+          <div className="lg:col-span-8 rounded-xl border border-border bg-background/40 p-4 space-y-4">
+            {renderToggleRow(
+              'toggle-message-summary',
+              'messageSummaryEnabled',
+              'Cho phép AI tóm tắt tin nhắn trong hội thoại',
+              'Khi tắt, nút Tóm tắt tin nhắn và công tắc bật/tắt tính năng này trong thông tin hội thoại 1-1 và nhóm sẽ tự động ẩn.',
+            )}
+          </div>
+        </div>
+
+        {/* 6. Ghi chú & Lưu cấu hình */}
         <div className="p-5 bg-background/30 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="flex-1 max-w-xl space-y-2">
             <label

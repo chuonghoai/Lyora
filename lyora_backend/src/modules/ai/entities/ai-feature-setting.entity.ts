@@ -44,6 +44,9 @@ export class AiFeatureSetting extends AbstractBaseEntity {
   @Column({ type: 'boolean', default: true })
   feedRankingEnabled: boolean;
 
+  @Column({ type: 'boolean', default: true })
+  messageSummaryEnabled: boolean;
+
   @Column({ type: 'uuid', nullable: true })
   updatedById?: string | null;
 

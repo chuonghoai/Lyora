@@ -262,6 +262,16 @@ export class RealtimeGateway
     } satisfies RealtimeEvent<T>);
   }
 
+  /** Gửi sự kiện tới toàn bộ socket đang kết nối trên namespace /realtime. */
+  emitToAll<T>(event: string, payload: T): void {
+    if (!this.server) return;
+    this.server.emit(event, {
+      type: event,
+      payload,
+      timestamp: new Date().toISOString(),
+    } satisfies RealtimeEvent<T>);
+  }
+
   private sessionRoom(sessionId: string): string {
     return `session:${sessionId}`;
   }

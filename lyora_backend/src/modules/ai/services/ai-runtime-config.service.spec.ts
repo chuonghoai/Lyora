@@ -18,6 +18,7 @@ describe('AiRuntimeConfigService', () => {
       'feed.topicTaggingEnabled': true,
       'feed.topicTaggingBatchSize': 20,
       'feed.rankingEnabled': true,
+      'ai.messageSummaryEnabled': true,
       ...overrides,
     };
     return {
@@ -39,6 +40,7 @@ describe('AiRuntimeConfigService', () => {
       postTaggingEnabled: true,
       postTaggingBatchSize: 25,
       feedRankingEnabled: false,
+      messageSummaryEnabled: false,
       updatedAt: '2026-12-14T10:00:00.000Z',
       updatedById: 'admin-1',
       updatedByName: 'Admin Lyora',
@@ -67,6 +69,7 @@ describe('AiRuntimeConfigService', () => {
     expect(result.aiChatEnabled).toBe(false);
     expect(result.postModerationFailMode).toBe('FAIL_OPEN');
     expect(result.feedRankingEnabled).toBe(false);
+    expect(result.messageSummaryEnabled).toBe(false);
     expect(findOneMock).not.toHaveBeenCalled();
   });
 
@@ -90,6 +93,7 @@ describe('AiRuntimeConfigService', () => {
     const result = await service.getEffectiveSettings();
     expect(result.postSuggestionDailyQuotaPerUser).toBe(45);
     expect(result.aiChatEnabled).toBe(true);
+    expect(result.messageSummaryEnabled).toBe(true);
     expect(setMock).toHaveBeenCalledTimes(1);
   });
 
@@ -107,6 +111,7 @@ describe('AiRuntimeConfigService', () => {
       postTaggingEnabled: true,
       postTaggingBatchSize: 20,
       feedRankingEnabled: true,
+      messageSummaryEnabled: true,
       updatedAt: new Date('2026-12-14T12:00:00.000Z'),
     };
 
@@ -120,6 +125,7 @@ describe('AiRuntimeConfigService', () => {
           aiChatHistoryLimit: 30,
           postSuggestionDailyQuotaPerUser: 200,
           postModerationFailMode: 'FAIL_OPEN',
+          messageSummaryEnabled: false,
           updatedById: 'admin-1',
           updatedNote: 'Tăng hạn mức gợi ý',
         }),
@@ -150,6 +156,7 @@ describe('AiRuntimeConfigService', () => {
         aiChatHistoryLimit: 99,
         postSuggestionDailyQuotaPerUser: 999,
         postModerationFailMode: 'FAIL_OPEN',
+        messageSummaryEnabled: false,
         updatedNote: 'Tăng hạn mức gợi ý',
       },
       'admin-1',
@@ -159,6 +166,7 @@ describe('AiRuntimeConfigService', () => {
     expect(updated.aiChatHistoryLimit).toBe(30);
     expect(updated.postSuggestionDailyQuotaPerUser).toBe(200);
     expect(updated.postModerationFailMode).toBe('FAIL_OPEN');
+    expect(updated.messageSummaryEnabled).toBe(false);
     expect(delMock).toHaveBeenCalledTimes(1);
     expect(setMock).toHaveBeenCalledTimes(1);
   });

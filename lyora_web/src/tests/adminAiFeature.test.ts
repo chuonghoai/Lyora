@@ -26,6 +26,7 @@ describe('admin-ai feature models, query keys & chart helpers', () => {
       postTaggingEnabled: true,
       postTaggingBatchSize: 20,
       feedRankingEnabled: true,
+      messageSummaryEnabled: true,
       updatedNote: 'Cấu hình mặc định',
     });
     expect(valid.success).toBe(true);
@@ -41,6 +42,7 @@ describe('admin-ai feature models, query keys & chart helpers', () => {
       postTaggingEnabled: true,
       postTaggingBatchSize: 2,
       feedRankingEnabled: true,
+      messageSummaryEnabled: true,
     });
     expect(invalid.success).toBe(false);
     if (!invalid.success) {
@@ -72,6 +74,7 @@ describe('admin-ai feature models, query keys & chart helpers', () => {
 
   it('formats Vietnamese labels, latency values, and dates cleanly', () => {
     expect(getAiFeatureLabel('AI_CHAT')).toBe('Trợ lý Lyora AI');
+    expect(getAiFeatureLabel('MESSAGE_SUMMARY')).toBe('AI Tóm tắt tin nhắn');
     expect(getAiUsageStatusLabel('RATE_LIMITED')).toBe('Vượt hạn mức / Quá tải');
     expect(getAiErrorCodeLabel('DAILY_QUOTA_EXCEEDED')).toBe(
       'Vượt hạn mức ngày',

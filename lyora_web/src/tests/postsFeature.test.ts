@@ -42,7 +42,7 @@ import {
   type Post,
   type PostComment,
 } from '@/features/posts';
-import { ROUTES } from '@/routes/paths';
+import { getAdminPostDetailPath, ROUTES } from '@/routes/paths';
 
 const MOCK_POST: Post = {
   id: 'post-1',
@@ -1683,5 +1683,14 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
     });
     expect(fallbackRes.summary.totalMonthlyReactions).toBe(12);
     expect(fallbackRes.items).toHaveLength(1);
+  });
+
+  it('getAdminPostDetailPath builds encoded /admin/posts?postId=... URL', () => {
+    expect(getAdminPostDetailPath('a0be8366-4273-40d4-a8c1-0d14b22fbb50')).toBe(
+      '/admin/posts?postId=a0be8366-4273-40d4-a8c1-0d14b22fbb50',
+    );
+    expect(getAdminPostDetailPath('  post with space&1  ')).toBe(
+      '/admin/posts?postId=post%20with%20space%261',
+    );
   });
 });

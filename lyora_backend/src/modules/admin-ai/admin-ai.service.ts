@@ -30,6 +30,7 @@ import {
   PostTopicsStatus,
 } from '../posts/enums/post.enums';
 import { PostTaggingService } from '../posts/services/post-tagging.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { AdminAiAnalyticsQueryDto } from './dto/admin-ai-analytics-query.dto';
 import { AdminAiLogsQueryDto } from './dto/admin-ai-logs-query.dto';
 import { AdminAiReportExportQueryDto } from './dto/admin-ai-report-export-query.dto';
@@ -64,6 +65,7 @@ export const CORE_AI_FEATURES: readonly CoreAiFeatureType[] = [
   AiFeatureType.POST_MODERATION,
   AiFeatureType.POST_SUGGESTION,
   AiFeatureType.POST_TAGGING,
+  AiFeatureType.MESSAGE_SUMMARY,
 ] as const;
 
 const FEATURE_LABELS_VI: Record<AiFeatureType, string> = {
@@ -195,6 +197,8 @@ export class AdminAiService {
     private readonly postTaggingService?: PostTaggingService,
     @Optional()
     private readonly aiActivityTargetsService?: AiActivityTargetsService,
+    @Optional()
+    private readonly realtimeGateway?: RealtimeGateway,
   ) {}
 
   getInfrastructureInfo(): AdminAiInfrastructureInfo {
@@ -231,6 +235,13 @@ export class AdminAiService {
       dto,
       adminUser.id,
     );
+    this.realtimeGateway?.emitToAll('ai.settings.updated', {
+      aiChatEnabled: runtime.aiChatEnabled,
+      postSuggestionEnabled: runtime.postSuggestionEnabled,
+      postModerationEnabled: runtime.postModerationEnabled,
+      messageSummaryEnabled: runtime.messageSummaryEnabled,
+      updatedAt: runtime.updatedAt,
+    });
     return {
       runtime,
       infrastructure: this.getInfrastructureInfo(),
@@ -429,6 +440,7 @@ export class AdminAiService {
       [AiFeatureType.POST_MODERATION]: settings.postModerationEnabled,
       [AiFeatureType.POST_SUGGESTION]: settings.postSuggestionEnabled,
       [AiFeatureType.POST_TAGGING]: settings.postTaggingEnabled,
+      [AiFeatureType.MESSAGE_SUMMARY]: settings.messageSummaryEnabled,
     };
 
     const featureStatuses = CORE_AI_FEATURES.map((feature) => {
@@ -594,6 +606,7 @@ export class AdminAiService {
           [AiFeatureType.POST_MODERATION]: 0,
           [AiFeatureType.POST_SUGGESTION]: 0,
           [AiFeatureType.POST_TAGGING]: 0,
+          [AiFeatureType.MESSAGE_SUMMARY]: 0,
         },
       });
     }

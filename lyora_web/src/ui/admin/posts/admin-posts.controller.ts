@@ -124,7 +124,8 @@ export function useAdminPostsController() {
         : tabParam === 'hashtags'
           ? 'hashtags'
           : 'posts';
-  const paramPostId = searchParams.get('postId')?.trim() || null;
+  const detailPostId = searchParams.get('postId')?.trim() || null;
+  const isDetailModalOpen = Boolean(detailPostId);
   const focusedAiReviewId = searchParams.get('reviewId')?.trim() || null;
   const rawHashtagsParam = searchParams.get('hashtags');
   const rawSingleHashtagParam = searchParams.get('hashtag');
@@ -329,15 +330,6 @@ export function useAdminPostsController() {
     { enabled: isHashtagFilterModalOpen },
   );
 
-  const [detailPostId, setDetailPostId] = useState<string | null>(null);
-  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-
-  useEffect(() => {
-    if (paramPostId) {
-      setDetailPostId(paramPostId);
-      setIsDetailModalOpen(true);
-    }
-  }, [paramPostId]);
   const [lightbox, setLightbox] = useState<AdminMediaLightboxState | null>(null);
   const detailQuery = useAdminPostDetailQuery(detailPostId);
   const appealHistoryQuery = useInfiniteAdminPostAppealsHistoryQuery(
@@ -385,6 +377,13 @@ export function useAdminPostsController() {
   const [removeCommentError, setRemoveCommentError] = useState<string | null>(
     null,
   );
+
+  useEffect(() => {
+    setRemoveCommentTarget(null);
+    setRemoveCommentReason('');
+    setRemoveCommentError(null);
+    setLightbox(null);
+  }, [detailPostId]);
   const lastCommentCompositionEndRef = useRef<number | null>(null);
   const lastAiCompositionEndRef = useRef<number | null>(null);
 
@@ -515,7 +514,6 @@ export function useAdminPostsController() {
       const cleaned = tag.trim().replace(/^#+/, '').trim();
       if (!cleaned) return;
       setPage(1);
-      setIsDetailModalOpen(false);
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -1074,31 +1072,41 @@ export function useAdminPostsController() {
   };
 
   // Detail Modal Handlers
-  const handleOpenDetail = (postId: string) => {
-    setRemoveCommentTarget(null);
-    setRemoveCommentReason('');
-    setRemoveCommentError(null);
-    setDetailPostId(postId);
-    setIsDetailModalOpen(true);
-  };
+  const handleOpenDetail = useCallback(
+    (postId: string) => {
+      const normalizedId = postId.trim();
+      if (!normalizedId) return;
+      setRemoveCommentTarget(null);
+      setRemoveCommentReason('');
+      setRemoveCommentError(null);
+      setLightbox(null);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('postId', normalizedId);
+          return next;
+        },
+        { replace: false },
+      );
+    },
+    [setSearchParams],
+  );
 
   const handleCloseDetail = useCallback(() => {
     setRemoveCommentTarget(null);
     setRemoveCommentReason('');
     setRemoveCommentError(null);
     setLightbox(null);
-    setIsDetailModalOpen(false);
-    if (searchParams.has('postId')) {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete('postId');
-          return next;
-        },
-        { replace: true },
-      );
-    }
-  }, [searchParams, setSearchParams]);
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('postId')) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete('postId');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
 
   const handleOpenLightbox = useCallback(
     (items: PostMediaItem[], index: number) => {
@@ -1222,8 +1230,6 @@ export function useAdminPostsController() {
         reason: parsedRemove.data.reason?.trim() || undefined,
       });
       if (detailPostId === targetId) {
-        setIsDetailModalOpen(false);
-        setDetailPostId(null);
         if (searchParams.has('postId')) {
           setSearchParams(
             (prev) => {

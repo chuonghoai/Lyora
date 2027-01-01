@@ -35,6 +35,7 @@ export const updateAiSettingsSchema = z.object({
     .min(5, 'Tối thiểu 5 bài/lô')
     .max(50, 'Tối đa 50 bài/lô'),
   feedRankingEnabled: z.boolean(),
+  messageSummaryEnabled: z.boolean(),
   updatedNote: z
     .string()
     .max(300, 'Ghi chú thay đổi tối đa 300 ký tự')
@@ -85,6 +86,12 @@ export const AI_FEATURE_META: Record<
     description:
       'Phân loại chủ đề theo lô định kỳ để phục vụ hồ sơ sở thích và bảng tin đề xuất.',
   },
+  MESSAGE_SUMMARY: {
+    label: 'AI Tóm tắt tin nhắn',
+    shortLabel: 'Tóm tắt tin nhắn',
+    description:
+      'Tóm tắt nội dung hội thoại 1-1 và nhóm trong 24 giờ gần nhất thành ý chính và việc cần làm.',
+  },
 };
 
 export const AI_FEATURE_LABELS: Record<AiFeatureType, string> = {
@@ -93,7 +100,7 @@ export const AI_FEATURE_LABELS: Record<AiFeatureType, string> = {
   POST_SUGGESTION: AI_FEATURE_META.POST_SUGGESTION.label,
   POST_TAGGING: AI_FEATURE_META.POST_TAGGING.label,
   FRIEND_PROFILE_TAGGING: 'AI Phân tích sở thích hồ sơ',
-  MESSAGE_SUMMARY: 'AI Tóm tắt tin nhắn',
+  MESSAGE_SUMMARY: AI_FEATURE_META.MESSAGE_SUMMARY.label,
   HEALTH_CHECK: 'Kiểm tra kết nối AI',
   SYSTEM_HEALTH_ASSESSMENT: 'AI Đánh giá hệ thống',
 };

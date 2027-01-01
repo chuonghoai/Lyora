@@ -2,10 +2,12 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { UserRole } from '../../common/enums/role.enum';
 import { AiService } from '../ai/ai.service';
+import { AiRuntimeConfigService } from '../ai/services/ai-runtime-config.service';
 import { AiUsageRecorderService } from '../ai/services/ai-usage-recorder.service';
 import { UserBlocksService } from '../blocks/blocks.service';
 import { ConversationMember } from '../conversations/entities/conversation-member.entity';
@@ -379,5 +381,41 @@ describe('MessageSummaryService', () => {
     const calledPrompt = calls[0][0].userPrompt;
     expect(calledPrompt).not.toContain('Tin của người bị chặn');
     expect(calledPrompt).toContain('Tin mới hợp lệ');
+  });
+
+  it('throws ServiceUnavailableException when messageSummaryEnabled is disabled globally', async () => {
+    const {
+      summaryRepository,
+      messageRepository,
+      conversationRepository,
+      conversationMemberRepository,
+      messagesService,
+      aiService,
+      aiUsageRecorderService,
+      userBlocksService,
+    } = createHarness();
+
+    const runtimeConfig = {
+      getEffectiveSettings: jest.fn().mockResolvedValue({
+        messageSummaryEnabled: false,
+      }),
+    } as unknown as AiRuntimeConfigService;
+
+    const gatedService = new MessageSummaryService(
+      summaryRepository as unknown as Repository<ConversationMessageSummary>,
+      messageRepository as unknown as Repository<Message>,
+      conversationRepository as unknown as Repository<Conversation>,
+      conversationMemberRepository as unknown as Repository<ConversationMember>,
+      messagesService as unknown as MessagesService,
+      aiService as unknown as AiService,
+      aiUsageRecorderService as unknown as AiUsageRecorderService,
+      userBlocksService as unknown as UserBlocksService,
+      runtimeConfig,
+    );
+
+    await expect(gatedService.createSummary(userA, convId)).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    expect(aiService.generateStructuredWithMeta).not.toHaveBeenCalled();
   });
 });

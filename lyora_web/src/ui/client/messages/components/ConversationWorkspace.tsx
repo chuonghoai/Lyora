@@ -249,7 +249,9 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
       )}
 
       {/* Mục 12: Topup/banner xác nhận AI tóm tắt tin nhắn cho hội thoại 1-1 */}
-      {!isGroup && conversation.aiSummaryPendingAction && (
+      {!isGroup &&
+        controller.isMessageSummaryFeatureEnabled &&
+        conversation.aiSummaryPendingAction && (
         <div
           role="status"
           className="flex flex-wrap items-center justify-between gap-3 border-b border-secondary-strong/60 bg-secondary/45 px-4 py-2.5 text-xs text-foreground z-10"

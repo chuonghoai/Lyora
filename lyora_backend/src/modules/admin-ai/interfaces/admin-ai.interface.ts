@@ -13,7 +13,8 @@ export type CoreAiFeatureType =
   | AiFeatureType.AI_CHAT
   | AiFeatureType.POST_MODERATION
   | AiFeatureType.POST_SUGGESTION
-  | AiFeatureType.POST_TAGGING;
+  | AiFeatureType.POST_TAGGING
+  | AiFeatureType.MESSAGE_SUMMARY;
 
 export type AdminAiFeatureFilter = 'ALL' | CoreAiFeatureType;
 

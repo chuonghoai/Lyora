@@ -133,15 +133,34 @@ describe('AdminAiService', () => {
         postTaggingEnabled: true,
         postTaggingBatchSize: 20,
         feedRankingEnabled: true,
+        messageSummaryEnabled: true,
         updatedAt: null,
         updatedById: null,
         updatedByName: null,
         updatedByEmail: null,
         updatedNote: null,
       }),
-      updateSettings: jest.fn(),
+      updateSettings: jest.fn().mockResolvedValue({
+        aiChatEnabled: true,
+        aiChatHistoryLimit: 14,
+        aiChatMaxOutputTokens: 1536,
+        postSuggestionEnabled: true,
+        postSuggestionDailyQuotaPerUser: 30,
+        postModerationEnabled: true,
+        postModerationFailMode: 'FAIL_CLOSED',
+        postTaggingEnabled: true,
+        postTaggingBatchSize: 20,
+        feedRankingEnabled: true,
+        messageSummaryEnabled: false,
+        updatedAt: '2026-12-20T10:00:00.000Z',
+        updatedById: 'admin-1',
+        updatedByName: 'Admin',
+        updatedByEmail: 'admin@lyora.vn',
+        updatedNote: null,
+      }),
     } as unknown as AiRuntimeConfigService;
 
+    const emitToAllMock = jest.fn();
     const recordMock = jest.fn().mockResolvedValue(undefined);
     const recorder = {
       record: recordMock,
@@ -162,6 +181,9 @@ describe('AdminAiService', () => {
       runtimeConfigService,
       recorder,
       configService,
+      undefined,
+      undefined,
+      { emitToAll: emitToAllMock } as never,
     );
 
     const settingsRes = await service.getSettings();
@@ -173,6 +195,18 @@ describe('AdminAiService', () => {
       'apiKey' in
         (settingsRes.infrastructure as unknown as Record<string, unknown>),
     ).toBe(false);
+
+    await service.updateSettings({ messageSummaryEnabled: false }, adminUser);
+    expect(emitToAllMock).toHaveBeenCalledWith(
+      'ai.settings.updated',
+      expect.objectContaining({
+        aiChatEnabled: true,
+        postSuggestionEnabled: true,
+        postModerationEnabled: true,
+        messageSummaryEnabled: false,
+        updatedAt: '2026-12-20T10:00:00.000Z',
+      }),
+    );
 
     const healthRes = await service.runHealthCheck(adminUser);
     expect(healthRes.ok).toBe(true);
@@ -271,6 +305,7 @@ describe('AdminAiService', () => {
           postTaggingEnabled: false,
           postTaggingBatchSize: 20,
           feedRankingEnabled: true,
+          messageSummaryEnabled: true,
           updatedAt: null,
           updatedById: null,
           updatedByName: null,
@@ -286,7 +321,8 @@ describe('AdminAiService', () => {
     );
 
     const overview = await service.getOverview({ range: '7d' });
-    expect(overview.activeFeaturesCount).toBe(3);
+    expect(overview.activeFeaturesCount).toBe(4);
+    expect(overview.totalFeaturesCount).toBe(5);
     expect(overview.kpis.totalCalls).toBe(100);
     expect(overview.kpis.callsChangePct).toBe(25);
     expect(overview.kpis.successRatePct).toBe(96);
@@ -346,7 +382,7 @@ describe('AdminAiService', () => {
     });
 
     expect(analytics.dailySeries).toHaveLength(7);
-    expect(analytics.featureBreakdown).toHaveLength(4);
+    expect(analytics.featureBreakdown).toHaveLength(5);
     expect(analytics.chatAnalytics.totalConversations).toBe(4);
     expect(reviewCreateQb).not.toHaveBeenCalled();
     expect(reviewCount).not.toHaveBeenCalled();

@@ -34,4 +34,5 @@ export default registerAs('ai', () => ({
     'FAIL_OPEN'
       ? 'FAIL_OPEN'
       : 'FAIL_CLOSED',
+  messageSummaryEnabled: process.env.AI_MESSAGE_SUMMARY_ENABLED !== 'false',
 }));

@@ -43,6 +43,10 @@ export function getAdminUserDetailPath(userId: string): string {
   return `/admin/users/${encodeURIComponent(userId.trim())}`;
 }
 
+export function getAdminPostDetailPath(postId: string): string {
+  return `${ROUTES.ADMIN.POSTS}?postId=${encodeURIComponent(postId.trim())}`;
+}
+
 export function getAdminGroupDetailPath(groupId: string): string {
   return `/admin/groups/${encodeURIComponent(groupId.trim())}`;
 }

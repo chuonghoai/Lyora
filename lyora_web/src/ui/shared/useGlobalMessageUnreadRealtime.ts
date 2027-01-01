@@ -2,6 +2,10 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast, useAuthStore, webSocketService } from '@/core';
 import { conversationKeys } from '@/features/conversations/hooks/conversation.keys';
+import type {
+  ConversationDetail,
+  ConversationSummary,
+} from '@/features/conversations/types/conversation.types';
 import {
   appendMessageToInfiniteCache,
   applyConversationReadCache,
@@ -183,6 +187,38 @@ export function useGlobalMessageUnreadRealtime() {
       }
     });
 
+    const unsubscribeAiSettingsUpdated = webSocketService.subscribe<{
+      payload?: { messageSummaryEnabled?: boolean };
+    }>('ai.settings.updated', (event) => {
+      const enabled = event?.payload?.messageSummaryEnabled;
+      if (typeof enabled !== 'boolean') return;
+
+      const listEntries = queryClient.getQueriesData<ConversationSummary[]>({
+        queryKey: conversationKeys.lists(),
+      });
+      for (const [key, list] of listEntries) {
+        if (!Array.isArray(list)) continue;
+        queryClient.setQueryData<ConversationSummary[]>(
+          key,
+          list.map((item) => ({
+            ...item,
+            aiSummaryFeatureEnabled: enabled,
+          })),
+        );
+      }
+
+      const detailEntries = queryClient.getQueriesData<ConversationDetail>({
+        queryKey: conversationKeys.details(),
+      });
+      for (const [key, detail] of detailEntries) {
+        if (!detail) continue;
+        queryClient.setQueryData<ConversationDetail>(key, {
+          ...detail,
+          aiSummaryFeatureEnabled: enabled,
+        });
+      }
+    });
+
     let previousStatus = webSocketService.getStatus();
     const unsubscribeStatus = webSocketService.onStatusChange((nextStatus) => {
       if (nextStatus === 'CONNECTED' && previousStatus !== 'CONNECTED') {
@@ -198,6 +234,7 @@ export function useGlobalMessageUnreadRealtime() {
       unsubscribeRead();
       unsubscribeReaction();
       unsubscribeConversationRemoved();
+      unsubscribeAiSettingsUpdated();
       unsubscribeStatus();
     };
   }, [currentUserId, isAuthenticated, queryClient]);

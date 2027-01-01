@@ -57,7 +57,9 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
       onUnblockUser={controller?.handleRequestUnblockUser}
       isUpdatingAiSummary={controller?.isUpdatingAiSummary}
       onToggleAiSummary={
-        controller ? (enabled) => void controller.handleToggleAiSummarySetting(enabled) : undefined
+        controller && controller.isMessageSummaryFeatureEnabled
+          ? (enabled) => void controller.handleToggleAiSummarySetting(enabled)
+          : undefined
       }
     />
   );

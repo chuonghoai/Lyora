@@ -13,6 +13,7 @@ export const ALLOWED_AI_FEATURE_FILTERS = [
   AiFeatureType.POST_MODERATION,
   AiFeatureType.POST_SUGGESTION,
   AiFeatureType.POST_TAGGING,
+  AiFeatureType.MESSAGE_SUMMARY,
 ] as const;
 
 export class AdminAiAnalyticsQueryDto {

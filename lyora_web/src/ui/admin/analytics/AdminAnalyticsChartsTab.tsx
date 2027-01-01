@@ -40,6 +40,10 @@ const FEATURE_FILTER_OPTIONS: ReadonlyArray<{
     label: AI_FEATURE_META.POST_SUGGESTION.shortLabel,
   },
   { value: 'POST_TAGGING', label: AI_FEATURE_META.POST_TAGGING.shortLabel },
+  {
+    value: 'MESSAGE_SUMMARY',
+    label: AI_FEATURE_META.MESSAGE_SUMMARY.shortLabel,
+  },
 ];
 
 const DOMAIN_TABS: ReadonlyArray<{

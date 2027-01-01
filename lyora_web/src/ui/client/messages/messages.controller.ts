@@ -324,8 +324,12 @@ export function useMessagesController() {
     [messageSummariesQuery.data, currentUser?.id],
   );
 
+  const isMessageSummaryFeatureEnabled =
+    activeConversationQuery.data?.aiSummaryFeatureEnabled !== false;
+
   const canShowSummarizeButton = useMemo(
     () =>
+      isMessageSummaryFeatureEnabled &&
       Boolean(activeConversationQuery.data?.aiSummaryEnabled) &&
       shouldShowSummarizeButton({
         conversationId: activeSocialSummaryConversationId,
@@ -336,6 +340,7 @@ export function useMessagesController() {
         isMessagesError: chat.isMessagesError,
       }),
     [
+      isMessageSummaryFeatureEnabled,
       activeConversationQuery.data?.aiSummaryEnabled,
       activeSocialSummaryConversationId,
       chat.messages,
@@ -586,12 +591,45 @@ export function useMessagesController() {
       }
     });
 
+    const unsubAiSettingsUpdated = webSocketService.subscribe<{
+      payload?: { messageSummaryEnabled?: boolean };
+    }>('ai.settings.updated', (event) => {
+      const enabled = event?.payload?.messageSummaryEnabled;
+      if (typeof enabled !== 'boolean') return;
+
+      const listEntries = queryClient.getQueriesData<ConversationSummary[]>({
+        queryKey: conversationKeys.lists(),
+      });
+      for (const [key, list] of listEntries) {
+        if (!Array.isArray(list)) continue;
+        queryClient.setQueryData<ConversationSummary[]>(
+          key,
+          list.map((item) => ({
+            ...item,
+            aiSummaryFeatureEnabled: enabled,
+          })),
+        );
+      }
+
+      const detailEntries = queryClient.getQueriesData<ConversationDetail>({
+        queryKey: conversationKeys.details(),
+      });
+      for (const [key, detail] of detailEntries) {
+        if (!detail) continue;
+        queryClient.setQueryData<ConversationDetail>(key, {
+          ...detail,
+          aiSummaryFeatureEnabled: enabled,
+        });
+      }
+    });
+
     return () => {
       unsubAiReq();
       unsubAiUpdated();
       unsubJoinReq();
       unsubBlockedInvite();
       unsubConversationRemoved();
+      unsubAiSettingsUpdated();
     };
   }, [queryClient, navigate]);
 
@@ -1794,6 +1832,7 @@ export function useMessagesController() {
     // AI Message Summary
     activeMessageSummaries,
     activeSummaryModal,
+    isMessageSummaryFeatureEnabled,
     canShowSummarizeButton,
     isSummarizingMessages: createSummaryMutation.isPending,
     handleSummarizeConversationMessages,
