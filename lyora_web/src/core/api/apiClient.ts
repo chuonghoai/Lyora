@@ -86,6 +86,24 @@ export function getSharedAuthEpoch(): number {
   return sharedAuthEpoch;
 }
 
+class InvalidRefreshPayloadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidRefreshPayloadError';
+  }
+}
+
+async function withCrossTabRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.locks &&
+    typeof navigator.locks.request === 'function'
+  ) {
+    return navigator.locks.request('lyora-auth-refresh', fn);
+  }
+  return fn();
+}
+
 export function executeSharedTokenRefresh(
   executor: (refreshToken: string, epoch: number) => Promise<SharedRefreshResult | null>,
 ): Promise<SharedRefreshResult | null> {
@@ -105,26 +123,49 @@ export function executeSharedTokenRefresh(
   };
   const refreshPromise = (async () => {
     try {
-      const result = await executor(currentRefreshToken, epoch);
-      if (epoch !== sharedAuthEpoch) {
-        return null;
-      }
-      if (!result) {
-        return null;
-      }
-      if (typeof result.accessToken !== 'string' || !result.accessToken.trim()) {
-        throw new Error('Phản hồi làm mới phiên từ máy chủ không hợp lệ.');
-      }
-      const nextRefresh =
-        typeof result.refreshToken === 'string' && result.refreshToken.trim()
-          ? result.refreshToken
-          : currentRefreshToken;
-      TokenStorage.updateTokens(result.accessToken, nextRefresh, result.user);
-      return {
-        accessToken: result.accessToken,
-        refreshToken: nextRefresh,
-        ...(result.user ? { user: result.user } : {}),
-      };
+      return await withCrossTabRefreshLock(async () => {
+        if (epoch !== sharedAuthEpoch) {
+          return null;
+        }
+        const latestRefreshToken = TokenStorage.getRefreshToken();
+        if (!latestRefreshToken) {
+          return null;
+        }
+        // Tab khác đã xoay vòng refresh token trong lúc chờ lock
+        if (latestRefreshToken !== currentRefreshToken) {
+          const latestAccessToken = TokenStorage.getAccessToken();
+          const latestUser = TokenStorage.getUser();
+          if (latestAccessToken) {
+            return {
+              accessToken: latestAccessToken,
+              refreshToken: latestRefreshToken,
+              ...(latestUser ? { user: latestUser } : {}),
+            };
+          }
+          return null;
+        }
+
+        const result = await executor(latestRefreshToken, epoch);
+        if (epoch !== sharedAuthEpoch) {
+          return null;
+        }
+        if (!result) {
+          return null;
+        }
+        if (typeof result.accessToken !== 'string' || !result.accessToken.trim()) {
+          throw new InvalidRefreshPayloadError('Phản hồi làm mới phiên từ máy chủ không hợp lệ.');
+        }
+        const nextRefresh =
+          typeof result.refreshToken === 'string' && result.refreshToken.trim()
+            ? result.refreshToken
+            : latestRefreshToken;
+        TokenStorage.updateTokens(result.accessToken, nextRefresh, result.user);
+        return {
+          accessToken: result.accessToken,
+          refreshToken: nextRefresh,
+          ...(result.user ? { user: result.user } : {}),
+        };
+      });
     } finally {
       if (sharedRefreshInFlight === refreshRef.promise) {
         sharedRefreshInFlight = null;
@@ -274,6 +315,20 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
           return Promise.reject(normalizedOriginalError);
         }
 
+        if (isRefreshing) {
+          originalRequest._retry = true;
+          return new Promise<string>((resolve, reject) => {
+            failedQueue.push({ resolve, reject });
+          })
+            .then((newToken) => {
+              if (originalRequest.headers) {
+                originalRequest.headers.Authorization = `Bearer ${newToken}`;
+              }
+              return client(originalRequest);
+            })
+            .catch((err) => Promise.reject(normalizeQueueError(err, normalizedOriginalError)));
+        }
+
         const now = Date.now();
         if (now - lastRefreshTime <= 3000) {
           refreshCount++;
@@ -287,20 +342,6 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
           TokenStorage.clearAuth();
           toast.error('Phiên đăng nhập của bạn đã hết hạn. Vui lòng đăng nhập lại.');
           return Promise.reject(normalizedOriginalError);
-        }
-
-        if (isRefreshing) {
-          originalRequest._retry = true;
-          return new Promise<string>((resolve, reject) => {
-            failedQueue.push({ resolve, reject });
-          })
-            .then((newToken) => {
-              if (originalRequest.headers) {
-                originalRequest.headers.Authorization = `Bearer ${newToken}`;
-              }
-              return client(originalRequest);
-            })
-            .catch((err) => Promise.reject(normalizeQueueError(err, normalizedOriginalError)));
         }
 
         originalRequest._retry = true;
@@ -330,7 +371,7 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
 
             const payload = refreshResponse.data?.data;
             if (!payload || typeof payload.accessToken !== 'string' || !payload.accessToken.trim()) {
-              throw new Error('Phản hồi làm mới phiên từ máy chủ không hợp lệ.');
+              throw new InvalidRefreshPayloadError('Phản hồi làm mới phiên từ máy chủ không hợp lệ.');
             }
 
             return {
@@ -359,9 +400,22 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
           }
           return client(originalRequest);
         } catch (refreshErr) {
+          const refreshStatusCode = isApiError(refreshErr)
+            ? refreshErr.statusCode
+            : axios.isAxiosError(refreshErr)
+              ? (refreshErr.response?.status ?? 0)
+              : 0;
+          const shouldClearAuth =
+            refreshStatusCode === 401 ||
+            refreshStatusCode === 403 ||
+            refreshErr instanceof InvalidRefreshPayloadError;
           const normalizedRefreshError = normalizeQueueError(refreshErr, normalizedOriginalError);
           processQueue(normalizedRefreshError, null);
-          if (refreshEpoch === getSharedAuthEpoch()) {
+          if (
+            refreshEpoch === getSharedAuthEpoch() &&
+            shouldClearAuth &&
+            TokenStorage.getRefreshToken() === currentRefreshToken
+          ) {
             TokenStorage.clearAuth();
             if (!url.includes('/auth/logout')) {
               toast.error('Phiên đăng nhập của bạn đã hết hạn. Vui lòng đăng nhập lại.');

@@ -18,6 +18,36 @@ function decodeBase64UrlUtf8(segment: string): string {
   return binary;
 }
 
+const DEFAULT_PROACTIVE_REFRESH_THRESHOLD_MS = 15 * 60 * 1000;
+
+export function getTokenExpiryMs(token?: string | null): number | null {
+  if (typeof token !== 'string') return null;
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return null;
+    const decoded: unknown = JSON.parse(decodeBase64UrlUtf8(payload));
+    if (decoded && typeof decoded === 'object' && 'exp' in decoded) {
+      const exp = (decoded as { exp?: unknown }).exp;
+      if (typeof exp === 'number' && Number.isFinite(exp)) {
+        return exp * 1000;
+      }
+    }
+  } catch {
+    // Token không đúng định dạng JWT
+  }
+  return null;
+}
+
+export function isTokenExpiringSoon(
+  token?: string | null,
+  thresholdMs: number = DEFAULT_PROACTIVE_REFRESH_THRESHOLD_MS,
+): boolean {
+  if (typeof token !== 'string' || !token.trim()) return true;
+  const expMs = getTokenExpiryMs(token);
+  if (expMs === null) return true;
+  return expMs - Date.now() <= thresholdMs;
+}
+
 export function getSessionIdFromToken(token?: string | null): string | null {
   if (typeof token !== 'string') return null;
   try {

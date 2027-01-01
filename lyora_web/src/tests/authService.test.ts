@@ -243,7 +243,7 @@ describe('AuthService (Data Layer)', () => {
         },
       });
 
-    await authService.refreshSession();
+    await authService.refreshSession(true);
 
     localStorageService.setItem('lyora_search_history', ['abc']);
     localStorageService.setItem('post-composer-draft', { content: 'Bản nháp cũ' });
@@ -419,5 +419,84 @@ describe('AuthService (Data Layer)', () => {
     expect(TokenStorage.getAccessToken()).toBeNull();
     expect(TokenStorage.getRefreshToken()).toBeNull();
     expect(authService.hasActiveSession()).toBe(false);
+  });
+
+  it('should skip proactive refresh after login() when access token JWT is fresh, while allowing force=true', async () => {
+    const expSec = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
+    const freshAccessJwt = `h.${btoa(JSON.stringify({ sub: 'u-1', exp: expSec })).replace(/=+$/, '')}.s`;
+    vi.mocked(mockRepository.login).mockResolvedValueOnce({
+      success: true,
+      data: {
+        accessToken: freshAccessJwt,
+        refreshToken: 'fresh_refresh',
+        user: {
+          id: 'u-1',
+          email: 'test@lyora.com',
+          fullName: 'Test User',
+          role: 'CLIENT',
+        },
+      },
+    });
+    vi.mocked(mockRepository.refreshToken).mockResolvedValueOnce({
+      success: true,
+      data: {
+        accessToken: 'forced_access_jwt',
+        refreshToken: 'forced_refresh_jwt',
+        user: {
+          id: 'u-1',
+          email: 'test@lyora.com',
+          fullName: 'Test User',
+          role: 'CLIENT',
+        },
+      },
+    });
+
+    await authService.login({ email: 'test@lyora.com', password: 'password123' });
+
+    const skipped = await authService.refreshSession();
+    expect(mockRepository.refreshToken).not.toHaveBeenCalled();
+    expect(skipped?.accessToken).toBe(freshAccessJwt);
+
+    const forced = await authService.refreshSession(true);
+    expect(mockRepository.refreshToken).toHaveBeenCalledTimes(1);
+    expect(forced?.accessToken).toBe('forced_access_jwt');
+  });
+
+  it('should skip non-forced refresh when JWT still has more than 15 minutes remaining even past cooldown, and refresh when expiring soon', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const freshJwt = `h.${btoa(JSON.stringify({ sub: 'u-1', exp: nowSec + 3600 })).replace(/=+$/, '')}.s`;
+    const expiringJwt = `h.${btoa(JSON.stringify({ sub: 'u-1', exp: nowSec + 5 * 60 })).replace(/=+$/, '')}.s`;
+
+    TokenStorage.saveAuthSession(freshJwt, 'rt_fresh', {
+      id: 'u-1',
+      email: 'test@lyora.com',
+      fullName: 'Test User',
+      role: 'CLIENT',
+    });
+    await authService.refreshSession();
+    expect(mockRepository.refreshToken).not.toHaveBeenCalled();
+
+    TokenStorage.saveAuthSession(expiringJwt, 'rt_expiring', {
+      id: 'u-1',
+      email: 'test@lyora.com',
+      fullName: 'Test User',
+      role: 'CLIENT',
+    });
+    vi.mocked(mockRepository.refreshToken).mockResolvedValueOnce({
+      success: true,
+      data: {
+        accessToken: freshJwt,
+        refreshToken: 'rt_new',
+        user: {
+          id: 'u-1',
+          email: 'test@lyora.com',
+          fullName: 'Test User',
+          role: 'CLIENT',
+        },
+      },
+    });
+    const refreshed = await authService.refreshSession();
+    expect(mockRepository.refreshToken).toHaveBeenCalledTimes(1);
+    expect(refreshed?.refreshToken).toBe('rt_new');
   });
 });

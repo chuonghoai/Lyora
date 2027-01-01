@@ -3,8 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   isApiError,
+  isTokenExpiringSoon,
   localStorageService,
   toast,
+  TokenStorage,
   useAuthStore,
   useClickOutside,
   useDebounce,
@@ -162,23 +164,10 @@ export function useClientLayoutController() {
   const user = useAuthStore((s) => s.user);
   const queryClient = useQueryClient();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const setAuth = useAuthStore((s) => s.setAuth);
   const logoutMutation = useLogoutMutation();
   const isLoggingOutRef = useRef(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const refreshSessionMutation = useRefreshSessionMutation({
-    onSuccess: (session) => {
-      if (session) {
-        setAuth(
-          {
-            accessToken: session.accessToken,
-            refreshToken: session.refreshToken,
-          },
-          session.user,
-        );
-      }
-    },
-  });
+  const refreshSessionMutation = useRefreshSessionMutation();
 
   const [searchQuery, setSearchQuery] = useState(
     () => searchParams.get("q") ?? "",
@@ -283,8 +272,33 @@ export function useClientLayoutController() {
     if (hasAttemptedMountRefreshRef.current) {
       return;
     }
-    hasAttemptedMountRefreshRef.current = true;
-    triggerRefreshSession();
+
+    const runMountRefreshIfNeeded = () => {
+      if (hasAttemptedMountRefreshRef.current) {
+        return;
+      }
+      hasAttemptedMountRefreshRef.current = true;
+      if (isTokenExpiringSoon(TokenStorage.getAccessToken(), 15 * 60 * 1000)) {
+        triggerRefreshSession();
+      }
+    };
+
+    if (
+      typeof document !== "undefined" &&
+      (document as Document & { prerendering?: boolean }).prerendering === true
+    ) {
+      document.addEventListener("prerenderingchange", runMountRefreshIfNeeded, {
+        once: true,
+      });
+      return () => {
+        document.removeEventListener(
+          "prerenderingchange",
+          runMountRefreshIfNeeded,
+        );
+      };
+    }
+
+    runMountRefreshIfNeeded();
   }, [isAuthenticated, triggerRefreshSession]);
 
   // Socket only invalidates cache; REST remains the persistent source on initial load/reconnect.

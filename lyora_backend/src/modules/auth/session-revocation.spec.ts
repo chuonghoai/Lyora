@@ -252,6 +252,32 @@ describe('Thu hồi phiên đăng nhập (HTTP + Socket.IO thật, Redis in-memo
     expect([expired.status, expired.endReason]).toEqual(['ENDED', 'EXPIRED']);
   });
 
+  it('retry refresh token cũ trong grace window trả về RT mới và vẫn chặn ngay khi phiên bị thu hồi', async () => {
+    const { refreshToken: rt1 } = await createSession('sess-grace');
+    const service = app.get(AuthService);
+
+    const first = await service.refreshTokens({ refreshToken: rt1 });
+    expect(first.refreshToken).toBeDefined();
+
+    // Retry RT1 ngay sau khi xoay vòng -> nhận lại đúng RT2
+    const retry = await service.refreshTokens({ refreshToken: rt1 });
+    expect(retry.refreshToken).toBe(first.refreshToken);
+    expect(
+      app
+        .get(JwtService)
+        .decode<{ sessionId: string }>(retry.accessToken).sessionId,
+    ).toBe('sess-grace');
+
+    // Thu hồi phiên -> cả RT1 và RT2 đều bị từ chối 401
+    await redis.revokeSession(user.id, 'sess-grace');
+    await expect(
+      service.refreshTokens({ refreshToken: rt1 }),
+    ).rejects.toThrow();
+    await expect(
+      service.refreshTokens({ refreshToken: first.refreshToken }),
+    ).rejects.toThrow();
+  });
+
   it('đăng xuất tất cả thiết bị khác chỉ giữ lại phiên hiện tại', async () => {
     const mine = await createSession('sess-mine');
     const a = await createSession('sess-a');

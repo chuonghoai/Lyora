@@ -22,6 +22,7 @@ import {
   RedisService,
   SessionEndReason,
   StoredSessionMetadata,
+  StoredSessionRecord,
 } from '../../redis/redis.service';
 import { MailService } from '../mail/mail.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -90,6 +91,8 @@ export interface AuthTokenResponse {
     createdAt?: Date;
   };
 }
+
+const REFRESH_ROTATION_GRACE_MS = 30_000;
 
 @Injectable()
 export class AuthService {
@@ -323,14 +326,96 @@ export class AuthService {
       throw new UnauthorizedException('Phiên làm việc không hợp lệ');
     }
 
-    const storedRecord = await this.redisService.getSessionRecord(
-      payload.sub,
-      payload.sessionId,
-    );
-    if (!storedRecord || storedRecord.refreshToken !== dto.refreshToken) {
+    let storedRecord: StoredSessionRecord | null;
+    try {
+      storedRecord =
+        typeof this.redisService.getSessionRecordStrict === 'function'
+          ? await this.redisService.getSessionRecordStrict(
+              payload.sub,
+              payload.sessionId,
+            )
+          : await this.redisService.getSessionRecord(
+              payload.sub,
+              payload.sessionId,
+            );
+    } catch (err) {
+      this.logger.warn(
+        `Không thể đọc phiên ${payload.sessionId} từ Redis: ${(err as Error).message}`,
+      );
+      throw new ServiceUnavailableException(
+        'Hệ thống xác thực đang tạm bận, vui lòng thử lại sau.',
+      );
+    }
+    if (!storedRecord) {
       throw new UnauthorizedException(
         'Phiên đăng nhập đã bị thu hồi hoặc hết hạn',
       );
+    }
+
+    const isExactMatch = storedRecord.refreshToken === dto.refreshToken;
+    if (!isExactMatch) {
+      const rotatedAtMs = storedRecord.previousRotatedAt
+        ? Date.parse(storedRecord.previousRotatedAt)
+        : NaN;
+      const elapsedSinceRotation = Date.now() - rotatedAtMs;
+      const withinGraceWindow =
+        typeof storedRecord.previousRefreshToken === 'string' &&
+        storedRecord.previousRefreshToken === dto.refreshToken &&
+        Number.isFinite(rotatedAtMs) &&
+        elapsedSinceRotation >= 0 &&
+        elapsedSinceRotation <= REFRESH_ROTATION_GRACE_MS;
+
+      if (!withinGraceWindow) {
+        throw new UnauthorizedException(
+          'Phiên đăng nhập đã bị thu hồi hoặc hết hạn',
+        );
+      }
+
+      if (await this.redisService.isSessionRevoked(payload.sessionId)) {
+        throw new UnauthorizedException(
+          'Phiên đăng nhập đã bị thu hồi hoặc hết hạn',
+        );
+      }
+
+      const user = await this.usersService.findById(payload.sub);
+      if (!user.isActive) {
+        await this.redisService.revokeSession(payload.sub, payload.sessionId);
+        throw new ForbiddenException({
+          message: 'Tài khoản của bạn đã bị khóa.',
+          error: 'Forbidden',
+          code: 'ACCOUNT_LOCKED',
+          details: {
+            lockReason:
+              user.lockReason?.trim() ||
+              'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.',
+            lockedAt: user.lockedAt ? user.lockedAt.toISOString() : null,
+          },
+        });
+      }
+
+      const accessSecret = this.configService.get<string>('jwt.accessSecret');
+      const accessPayload: JwtPayload = {
+        sub: user.id,
+        email: user.email,
+        role: user.role,
+        sessionId: payload.sessionId,
+      };
+      const accessToken = await this.jwtService.signAsync(accessPayload, {
+        secret: accessSecret,
+        expiresIn: REDIS_TTL.DEFAULT_ACCESS_TOKEN_SECONDS,
+      });
+
+      if (await this.redisService.isSessionRevoked(payload.sessionId)) {
+        throw new UnauthorizedException(
+          'Phiên đăng nhập đã bị thu hồi hoặc hết hạn',
+        );
+      }
+
+      return {
+        accessToken,
+        refreshToken: storedRecord.refreshToken,
+        user: this.buildAuthUserResponse(user),
+      };
     }
 
     const user = await this.usersService.findById(payload.sub);
@@ -360,6 +445,8 @@ export class AuthService {
         ip: sessionMeta?.ip ?? storedRecord.ip,
         createdAt: isLegacyCreatedAt ? nowIso : storedRecord.createdAt,
         lastActiveAt: nowIso,
+        previousRefreshToken: storedRecord.refreshToken,
+        previousRotatedAt: nowIso,
       },
       payload.sessionId,
     );
@@ -618,26 +705,30 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        role: user.role,
-        phoneNumber: user.phoneNumber ?? null,
-        bio: user.bio ?? null,
-        location: user.location ?? null,
-        avatarUrl: user.avatarUrl ?? null,
-        coverUrl: user.coverUrl ?? null,
-        avatarViolation: buildAvatarViolation(user),
-        coverViolation: buildCoverViolation(user),
-        hometown: user.hometown ?? null,
-        workplace: user.workplace ?? null,
-        education: user.education ?? null,
-        website: user.website ?? null,
-        isActive: user.isActive,
-        isOnline: true,
-        createdAt: user.createdAt,
-      },
+      user: this.buildAuthUserResponse(user),
+    };
+  }
+
+  private buildAuthUserResponse(user: User): AuthTokenResponse['user'] {
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      phoneNumber: user.phoneNumber ?? null,
+      bio: user.bio ?? null,
+      location: user.location ?? null,
+      avatarUrl: user.avatarUrl ?? null,
+      coverUrl: user.coverUrl ?? null,
+      avatarViolation: buildAvatarViolation(user),
+      coverViolation: buildCoverViolation(user),
+      hometown: user.hometown ?? null,
+      workplace: user.workplace ?? null,
+      education: user.education ?? null,
+      website: user.website ?? null,
+      isActive: user.isActive,
+      isOnline: true,
+      createdAt: user.createdAt,
     };
   }
 }

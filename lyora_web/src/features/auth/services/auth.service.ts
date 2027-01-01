@@ -5,7 +5,9 @@ import {
   executeSharedTokenRefresh,
   getSessionIdFromToken,
   getSharedAuthEpoch,
+  getTokenExpiryMs,
   isApiError,
+  isTokenExpiringSoon,
   logger,
   TokenStorage,
 } from '@/core';
@@ -45,6 +47,7 @@ export interface IAuthService {
 }
 
 const REFRESH_COOLDOWN_MS = 5000;
+const PROACTIVE_REFRESH_THRESHOLD_MS = 15 * 60 * 1000;
 
 export class AuthService implements IAuthService {
   private repository: IAuthRepository;
@@ -81,6 +84,7 @@ export class AuthService implements IAuthService {
     const { accessToken, refreshToken, user } = this.extractAuthPayload(response);
 
     this.sessionEpoch += 1;
+    this.lastRefreshAt = Date.now();
     TokenStorage.saveAuthSession(accessToken, refreshToken, user, {
       rememberMe: options?.rememberMe ?? true,
     });
@@ -100,6 +104,7 @@ export class AuthService implements IAuthService {
     const { accessToken, refreshToken, user } = this.extractAuthPayload(response);
 
     this.sessionEpoch += 1;
+    this.lastRefreshAt = Date.now();
     TokenStorage.saveAuthSession(accessToken, refreshToken, user, {
       rememberMe: options?.rememberMe ?? true,
     });
@@ -169,9 +174,18 @@ export class AuthService implements IAuthService {
       return null;
     }
 
-    const now = Date.now();
-    if (!force && now - this.lastRefreshAt < REFRESH_COOLDOWN_MS) {
-      return this.getCurrentSession();
+    if (!force) {
+      const now = Date.now();
+      if (now - this.lastRefreshAt < REFRESH_COOLDOWN_MS) {
+        return this.getCurrentSession();
+      }
+      const currentAccessToken = TokenStorage.getAccessToken();
+      if (
+        getTokenExpiryMs(currentAccessToken) !== null &&
+        !isTokenExpiringSoon(currentAccessToken, PROACTIVE_REFRESH_THRESHOLD_MS)
+      ) {
+        return this.getCurrentSession();
+      }
     }
 
     if (this.refreshInFlight) {

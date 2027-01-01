@@ -30,6 +30,8 @@ export interface StoredSessionMetadata {
   ip?: string | null;
   createdAt?: string;
   lastActiveAt?: string;
+  previousRefreshToken?: string | null;
+  previousRotatedAt?: string | null;
 }
 
 export interface StoredSessionRecord {
@@ -38,6 +40,8 @@ export interface StoredSessionRecord {
   ip: string | null;
   createdAt: string;
   lastActiveAt: string;
+  previousRefreshToken?: string | null;
+  previousRotatedAt?: string | null;
 }
 
 export interface ActiveSessionEntry extends StoredSessionRecord {
@@ -294,6 +298,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
           ip?: unknown;
           createdAt?: unknown;
           lastActiveAt?: unknown;
+          previousRefreshToken?: unknown;
+          previousRotatedAt?: unknown;
         };
         const fallbackIso = new Date().toISOString();
         return {
@@ -309,6 +315,14 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
             typeof record.lastActiveAt === 'string'
               ? record.lastActiveAt
               : fallbackIso,
+          previousRefreshToken:
+            typeof record.previousRefreshToken === 'string'
+              ? record.previousRefreshToken
+              : null,
+          previousRotatedAt:
+            typeof record.previousRotatedAt === 'string'
+              ? record.previousRotatedAt
+              : null,
         };
       }
     } catch {
@@ -414,6 +428,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       ip: metadata?.ip ?? null,
       createdAt: metadata?.createdAt ?? nowIso,
       lastActiveAt: metadata?.lastActiveAt ?? nowIso,
+      previousRefreshToken: metadata?.previousRefreshToken ?? null,
+      previousRotatedAt: metadata?.previousRotatedAt ?? null,
     };
 
     await this.set(
@@ -450,6 +466,27 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   ): Promise<StoredSessionRecord | null> {
     const raw = await this.get(REDIS_KEYS.userSession(userId, sessionId));
     return raw !== null ? this.parseSessionRecord(raw) : null;
+  }
+
+  /**
+   * Đọc phiên trực tiếp từ Redis khi đã cấu hình, không fallback sang memoryStore rỗng
+   * để tránh nhầm lỗi kết nối/timeout Redis thành phiên bị thu hồi (401).
+   */
+  async getSessionRecordStrict(
+    userId: string,
+    sessionId: string,
+  ): Promise<StoredSessionRecord | null> {
+    if (!this.client) {
+      return this.getSessionRecord(userId, sessionId);
+    }
+    const key = REDIS_KEYS.userSession(userId, sessionId);
+    const res = await this.execClient('GET', (client) => client.get(key));
+    if (!res.ok) {
+      throw Object.assign(new Error('Redis session store unavailable'), {
+        code: 'REDIS_UNAVAILABLE',
+      });
+    }
+    return res.value !== null ? this.parseSessionRecord(res.value) : null;
   }
 
   async getSession(userId: string, sessionId: string): Promise<string | null> {

@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -40,12 +42,14 @@ describe('AuthService Security & OTP Guards', () => {
       | 'revokeOtherUserSessions'
       | 'revokeSession'
       | 'getSessionRecord'
+      | 'getSessionRecordStrict'
       | 'listUserSessions'
       | 'listEndedSessions'
       | 'isSessionRevoked'
       | 'saveSession'
     >
   >;
+  let jwtService: jest.Mocked<Pick<JwtService, 'signAsync' | 'verifyAsync'>>;
 
   const realtimeGateway = {
     terminateSessions: jest.fn(),
@@ -63,9 +67,10 @@ describe('AuthService Security & OTP Guards', () => {
       setOnlineStatus: jest.fn().mockResolvedValue(undefined),
     };
 
-    const jwtService = {
+    jwtService = {
       signAsync: jest.fn().mockResolvedValue('signed-jwt'),
-    } as unknown as JwtService;
+      verifyAsync: jest.fn(),
+    };
 
     const configService = {
       get: jest.fn().mockReturnValue('test-secret'),
@@ -82,6 +87,7 @@ describe('AuthService Security & OTP Guards', () => {
       revokeOtherUserSessions: jest.fn().mockResolvedValue([]),
       revokeSession: jest.fn().mockResolvedValue(undefined),
       getSessionRecord: jest.fn().mockResolvedValue(null),
+      getSessionRecordStrict: jest.fn().mockResolvedValue(null),
       listUserSessions: jest.fn().mockResolvedValue([]),
       listEndedSessions: jest.fn().mockResolvedValue([]),
       isSessionRevoked: jest.fn().mockResolvedValue(false),
@@ -94,7 +100,7 @@ describe('AuthService Security & OTP Guards', () => {
 
     authService = new AuthService(
       usersService as unknown as UsersService,
-      jwtService,
+      jwtService as unknown as JwtService,
       configService,
       redisService as unknown as RedisService,
       mailService,
@@ -405,5 +411,114 @@ describe('AuthService Security & OTP Guards', () => {
     expect(realtimeGateway.terminateSessions).toHaveBeenCalledWith([
       'sess-older',
     ]);
+  });
+
+  describe('refreshTokens rotation grace window & Redis outage safety', () => {
+    const activeUser = {
+      id: 'user-1',
+      email: 'user@lyora.com',
+      fullName: 'Active User',
+      role: UserRole.CLIENT,
+      isActive: true,
+      isOnline: true,
+      passwordHash: 'hash',
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+    };
+
+    beforeEach(() => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-1',
+        email: 'user@lyora.com',
+        role: UserRole.CLIENT,
+        sessionId: 'sess-grace',
+      });
+      usersService.findById.mockResolvedValue(activeUser as never);
+    });
+
+    it('returns active RT2 without re-rotating when RT1 is retried within 30s grace window', async () => {
+      redisService.getSessionRecordStrict.mockResolvedValueOnce({
+        refreshToken: 'RT2',
+        previousRefreshToken: 'RT1',
+        previousRotatedAt: new Date(Date.now() - 5_000).toISOString(),
+        userAgent: null,
+        ip: null,
+        createdAt: new Date().toISOString(),
+        lastActiveAt: new Date().toISOString(),
+      });
+
+      const res = await authService.refreshTokens({ refreshToken: 'RT1' });
+      expect(res.refreshToken).toBe('RT2');
+      expect(res.accessToken).toBe('signed-jwt');
+      expect(redisService.saveSession).not.toHaveBeenCalled();
+    });
+
+    it('rejects RT1 retry with 401 after 30s grace window expires', async () => {
+      redisService.getSessionRecordStrict.mockResolvedValueOnce({
+        refreshToken: 'RT2',
+        previousRefreshToken: 'RT1',
+        previousRotatedAt: new Date(Date.now() - 35_000).toISOString(),
+        userAgent: null,
+        ip: null,
+        createdAt: new Date().toISOString(),
+        lastActiveAt: new Date().toISOString(),
+      });
+
+      await expect(
+        authService.refreshTokens({ refreshToken: 'RT1' }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('rejects RT1 retry within grace window if session is revoked', async () => {
+      redisService.getSessionRecordStrict.mockResolvedValueOnce({
+        refreshToken: 'RT2',
+        previousRefreshToken: 'RT1',
+        previousRotatedAt: new Date(Date.now() - 2_000).toISOString(),
+        userAgent: null,
+        ip: null,
+        createdAt: new Date().toISOString(),
+        lastActiveAt: new Date().toISOString(),
+      });
+      redisService.isSessionRevoked.mockResolvedValueOnce(true);
+
+      await expect(
+        authService.refreshTokens({ refreshToken: 'RT1' }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('rejects RT1 retry within grace window with 403 ACCOUNT_LOCKED when user is locked', async () => {
+      redisService.getSessionRecordStrict.mockResolvedValueOnce({
+        refreshToken: 'RT2',
+        previousRefreshToken: 'RT1',
+        previousRotatedAt: new Date(Date.now() - 2_000).toISOString(),
+        userAgent: null,
+        ip: null,
+        createdAt: new Date().toISOString(),
+        lastActiveAt: new Date().toISOString(),
+      });
+      usersService.findById.mockResolvedValueOnce({
+        ...activeUser,
+        isActive: false,
+        lockReason: 'Vi phạm',
+      } as never);
+
+      await expect(
+        authService.refreshTokens({ refreshToken: 'RT1' }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(redisService.revokeSession).toHaveBeenCalledWith(
+        'user-1',
+        'sess-grace',
+      );
+    });
+
+    it('throws 503 ServiceUnavailableException (not 401) when Redis lookup fails', async () => {
+      redisService.getSessionRecordStrict.mockRejectedValueOnce(
+        new Error('Redis session store unavailable'),
+      );
+
+      await expect(
+        authService.refreshTokens({ refreshToken: 'RT1' }),
+      ).rejects.toThrow(ServiceUnavailableException);
+    });
   });
 });

@@ -3,6 +3,7 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import {
   CORE_CONSTANTS,
   createApiClient,
+  executeSharedTokenRefresh,
   isApiError,
   isPublicEndpoint,
   resolveApiBaseUrl,
@@ -146,5 +147,202 @@ describe('ApiClient & Response Types', () => {
     expect(toastErrorSpy).not.toHaveBeenCalled();
     expect(TokenStorage.getAccessToken()).toBe('newer_access_token');
     expect(TokenStorage.getRefreshToken()).toBe('newer_refresh_token');
+  });
+
+  it('should deduplicate 6 concurrent 401 requests behind a single refresh without runaway logout', async () => {
+    const client = createApiClient('http://localhost:3000');
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    TokenStorage.saveAuthSession('expired_at', 'valid_rt', {
+      id: 'u-1',
+      email: 'u1@lyora.com',
+      fullName: 'User One',
+      role: 'CLIENT',
+    });
+
+    const refreshPostSpy = vi.spyOn(axios, 'post').mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return {
+        data: {
+          success: true,
+          data: {
+            accessToken: 'fresh_at',
+            refreshToken: 'fresh_rt',
+          },
+        },
+      };
+    });
+
+    client.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      const authHeader =
+        (typeof config.headers?.get === 'function'
+          ? (config.headers.get('Authorization') as string | undefined)
+          : undefined) ?? (config.headers?.Authorization as string | undefined);
+      if (authHeader === 'Bearer fresh_at') {
+        return {
+          data: { success: true, data: { ok: true } },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+        };
+      }
+      throw new AxiosError(
+        'Unauthorized',
+        'ERR_BAD_REQUEST',
+        config,
+        {},
+        {
+          data: { message: 'Token expired' },
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config,
+        },
+      );
+    };
+
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => client.get(`/items/${i}`)),
+    );
+
+    expect(results).toHaveLength(6);
+    expect(refreshPostSpy).toHaveBeenCalledTimes(1);
+    expect(toastErrorSpy).not.toHaveBeenCalled();
+    expect(TokenStorage.getAccessToken()).toBe('fresh_at');
+    expect(TokenStorage.getRefreshToken()).toBe('fresh_rt');
+  });
+
+  it('should preserve auth session when /auth/refresh fails with 503 or network error', async () => {
+    const client = createApiClient('http://localhost:3000');
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    TokenStorage.saveAuthSession('expired_at', 'valid_rt', {
+      id: 'u-1',
+      email: 'u1@lyora.com',
+      fullName: 'User One',
+      role: 'CLIENT',
+    });
+
+    vi.spyOn(axios, 'post').mockRejectedValueOnce(
+      new AxiosError(
+        'Service Unavailable',
+        'ERR_BAD_RESPONSE',
+        {} as InternalAxiosRequestConfig,
+        {},
+        {
+          data: { message: 'Hệ thống xác thực đang tạm bận' },
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+        },
+      ),
+    );
+
+    client.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      throw new AxiosError(
+        'Unauthorized',
+        'ERR_BAD_REQUEST',
+        config,
+        {},
+        {
+          data: { message: 'Expired' },
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config,
+        },
+      );
+    };
+
+    await expect(client.get('/protected-503')).rejects.toMatchObject({ statusCode: 503 });
+    expect(TokenStorage.getAccessToken()).toBe('expired_at');
+    expect(TokenStorage.getRefreshToken()).toBe('valid_rt');
+    expect(toastErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it('should clear auth session when /auth/refresh returns 401 for the active refresh token', async () => {
+    const client = createApiClient('http://localhost:3000');
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    TokenStorage.saveAuthSession('expired_at', 'revoked_rt', {
+      id: 'u-1',
+      email: 'u1@lyora.com',
+      fullName: 'User One',
+      role: 'CLIENT',
+    });
+
+    vi.spyOn(axios, 'post').mockRejectedValueOnce(
+      new AxiosError(
+        'Unauthorized',
+        'ERR_BAD_REQUEST',
+        {} as InternalAxiosRequestConfig,
+        {},
+        {
+          data: { message: 'Session revoked' },
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+        },
+      ),
+    );
+
+    client.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      throw new AxiosError(
+        'Unauthorized',
+        'ERR_BAD_REQUEST',
+        config,
+        {},
+        {
+          data: { message: 'Expired' },
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config,
+        },
+      );
+    };
+
+    await expect(client.get('/protected-401')).rejects.toMatchObject({ statusCode: 401 });
+    expect(TokenStorage.getAccessToken()).toBeNull();
+    expect(TokenStorage.getRefreshToken()).toBeNull();
+    expect(toastErrorSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('should converge via cross-tab Web Lock when another tab rotated refreshToken before lock callback ran', async () => {
+    const originalLocksDescriptor = Object.getOwnPropertyDescriptor(navigator, 'locks');
+    try {
+      Object.defineProperty(navigator, 'locks', {
+        configurable: true,
+        value: {
+          request: async <T,>(_name: string, fn: () => Promise<T>): Promise<T> => {
+            // Giả lập tab khác đã xoay vòng token trong lúc tab này chờ lock
+            TokenStorage.updateTokens('other_tab_at', 'other_tab_rt');
+            return fn();
+          },
+        },
+      });
+
+      TokenStorage.saveAuthSession('stale_at', 'stale_rt', {
+        id: 'u-1',
+        email: 'u1@lyora.com',
+        fullName: 'User One',
+        role: 'CLIENT',
+      });
+
+      const executor = vi.fn();
+      const result = await executeSharedTokenRefresh(executor);
+
+      expect(executor).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        accessToken: 'other_tab_at',
+        refreshToken: 'other_tab_rt',
+      });
+    } finally {
+      if (originalLocksDescriptor) {
+        Object.defineProperty(navigator, 'locks', originalLocksDescriptor);
+      } else {
+        delete (navigator as unknown as { locks?: unknown }).locks;
+      }
+    }
   });
 });
