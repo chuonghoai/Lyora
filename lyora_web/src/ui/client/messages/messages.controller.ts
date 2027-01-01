@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore, useDebounce, webSocketService } from '@/core';
@@ -36,6 +36,7 @@ import {
   EMPTY_MESSAGE_UNREAD_SUMMARY,
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
+  removeConversationFromCaches,
   syncConversationCachesOnMessage,
   updateOptimisticMessageStatus,
   useConversationSummariesQuery,
@@ -46,6 +47,7 @@ import {
   useSendMessageRealtimeMutation,
   type ChatMessage,
   type ConversationMessageSummary,
+  type ConversationRemovedEvent,
   type MessageConversationScope,
 } from '@/features/messages';
 import {
@@ -509,6 +511,8 @@ export function useMessagesController() {
 
   const [isAllGroupMembersModalOpen, setIsAllGroupMembersModalOpen] = useState(false);
   const [isGroupSettingsModalOpen, setIsGroupSettingsModalOpen] = useState(false);
+  const selectedConversationIdRef = useRef<string | null>(selectedConversationId);
+  selectedConversationIdRef.current = selectedConversationId;
 
   // Lắng nghe realtime các sự kiện nhóm mới (Mục 12, 15-Chat TH2, 16)
   useEffect(() => {
@@ -540,6 +544,7 @@ export function useMessagesController() {
           void queryClient.invalidateQueries({ queryKey: conversationKeys.joinRequests(convId) });
           void queryClient.invalidateQueries({ queryKey: conversationKeys.detail(convId) });
         }
+        void queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
       },
     );
     const unsubBlockedInvite = webSocketService.subscribe('conversation.blocked_invite', () => {
@@ -547,14 +552,48 @@ export function useMessagesController() {
         queryKey: conversationKeys.pendingBlockedInvitations(),
       });
     });
+    const unsubConversationRemoved = webSocketService.subscribe<{
+      payload?: ConversationRemovedEvent;
+    }>('conversation.removed', (event) => {
+      const payload = event?.payload;
+      if (!payload || payload.scope !== 'SOCIAL' || !payload.conversationId) {
+        return;
+      }
+
+      const isViewingRemoved =
+        selectedConversationIdRef.current === payload.conversationId;
+
+      removeConversationFromCaches(
+        queryClient,
+        'SOCIAL',
+        payload.conversationId,
+        { deferActiveDetailRemoval: isViewingRemoved },
+      );
+
+      if (isViewingRemoved) {
+        setSelectedConversationId(null);
+        setActiveView('list');
+        setIsInfoPanelOpen(false);
+        setIsRenameGroupModalOpen(false);
+        setIsAddGroupMembersModalOpen(false);
+        setIsTransferOwnershipModalOpen(false);
+        setIsOwnerLeaveGroupModalOpen(false);
+        setIsAllGroupMembersModalOpen(false);
+        setIsGroupSettingsModalOpen(false);
+        setConfirmModalState({ isOpen: false, type: null });
+        setActiveSummaryModal(null);
+        navigate(ROUTES.CLIENT.MESSAGES, { replace: true });
+      }
+    });
 
     return () => {
       unsubAiReq();
       unsubAiUpdated();
       unsubJoinReq();
       unsubBlockedInvite();
+      unsubConversationRemoved();
     };
-  }, [queryClient]);
+  }, [queryClient, navigate]);
 
   const isForwardModalOpen = Boolean(chat.forwardingMessage);
 

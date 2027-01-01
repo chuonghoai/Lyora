@@ -282,3 +282,11 @@ export interface ConversationUpdatedEvent {
   updatedAt?: string;
   lastMessage?: LastMessageSummary | null;
 }
+
+export interface ConversationRemovedEvent {
+  scope: MessageConversationScope;
+  conversationId: string;
+  conversationTitle?: string;
+  reason?: 'KICKED' | 'BANNED' | 'DISSOLVED';
+  actorId?: string;
+}

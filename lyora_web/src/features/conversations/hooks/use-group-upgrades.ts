@@ -206,6 +206,7 @@ export function useRejectJoinRequestMutation() {
       void queryClient.invalidateQueries({
         queryKey: conversationKeys.detail(vars.conversationId),
       });
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
     },
   });
 }

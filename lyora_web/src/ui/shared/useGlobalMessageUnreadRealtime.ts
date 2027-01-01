@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useAuthStore, webSocketService } from '@/core';
+import { toast, useAuthStore, webSocketService } from '@/core';
 import { conversationKeys } from '@/features/conversations/hooks/conversation.keys';
 import {
   appendMessageToInfiniteCache,
@@ -10,10 +10,12 @@ import {
   hasPendingMessageReaction,
   messageKeys,
   messageService,
+  removeConversationFromCaches,
   syncConversationCachesOnMessage,
   updateMessageReactionsInCache,
   useMessageUnreadSummaryQuery,
   type ChatMessage,
+  type ConversationRemovedEvent,
   type MessageConversationScope,
   type MessageReactionUpdatedEvent,
   type MessageReadEvent,
@@ -143,6 +145,44 @@ export function useGlobalMessageUnreadRealtime() {
       );
     });
 
+    const unsubscribeConversationRemoved = webSocketService.subscribe<{
+      payload?: ConversationRemovedEvent;
+    }>('conversation.removed', (event) => {
+      const payload = event?.payload;
+      if (!payload || !payload.conversationId || !payload.scope) return;
+
+      const activeChat = resolveActiveOpenChatFromLocation();
+      const isViewingRemoved = Boolean(
+        activeChat &&
+          activeChat.scope === payload.scope &&
+          activeChat.conversationId === payload.conversationId,
+      );
+
+      removeConversationFromCaches(
+        queryClient,
+        payload.scope,
+        payload.conversationId,
+        { deferActiveDetailRemoval: isViewingRemoved },
+      );
+
+      if (payload.scope === 'SOCIAL') {
+        const title = payload.conversationTitle?.trim();
+        if (payload.reason === 'BANNED') {
+          toast.info(
+            title
+              ? `Bạn đã bị mời ra khỏi nhóm "${title}" và bị cấm tham gia lại`
+              : 'Bạn đã bị mời ra khỏi nhóm trò chuyện và bị cấm tham gia lại',
+          );
+        } else if (payload.reason === 'KICKED') {
+          toast.info(
+            title
+              ? `Bạn đã bị mời ra khỏi nhóm "${title}"`
+              : 'Bạn đã bị mời ra khỏi nhóm trò chuyện',
+          );
+        }
+      }
+    });
+
     let previousStatus = webSocketService.getStatus();
     const unsubscribeStatus = webSocketService.onStatusChange((nextStatus) => {
       if (nextStatus === 'CONNECTED' && previousStatus !== 'CONNECTED') {
@@ -157,6 +197,7 @@ export function useGlobalMessageUnreadRealtime() {
       unsubscribeCreated();
       unsubscribeRead();
       unsubscribeReaction();
+      unsubscribeConversationRemoved();
       unsubscribeStatus();
     };
   }, [currentUserId, isAuthenticated, queryClient]);

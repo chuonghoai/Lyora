@@ -482,6 +482,47 @@ export class ConversationsService {
 
     const lastMessageMap = await this.loadLastMessagesMap(convIds);
 
+    const groupConvIds = rawConversations
+      .filter((c) => c.type === ConversationType.GROUP)
+      .map((c) => c.id);
+
+    const pendingJoinRequestCountMap = new Map<string, number>();
+    if (groupConvIds.length > 0 && this.joinRequestRepository) {
+      const ownedGroupMemberships = await this.memberRepository.find({
+        where: {
+          conversationId: In(groupConvIds),
+          userId: currentUserId,
+          role: ConversationMemberRole.OWNER,
+          deletedAt: IsNull(),
+        },
+        select: ['conversationId'],
+      });
+      const ownedGroupConvIds = ownedGroupMemberships.map(
+        (m) => m.conversationId,
+      );
+
+      if (ownedGroupConvIds.length > 0) {
+        const pendingRows = await this.joinRequestRepository
+          .createQueryBuilder('jr')
+          .select('jr.conversationId', 'conversationId')
+          .addSelect('COUNT(jr.id)', 'count')
+          .where('jr.conversationId IN (:...ownedGroupConvIds)', {
+            ownedGroupConvIds,
+          })
+          .andWhere('jr.status = :status', { status: 'PENDING_APPROVAL' })
+          .andWhere('jr.deletedAt IS NULL')
+          .groupBy('jr.conversationId')
+          .getRawMany<{ conversationId: string; count: string }>();
+
+        for (const row of pendingRows) {
+          pendingJoinRequestCountMap.set(
+            row.conversationId,
+            parseInt(row.count, 10) || 0,
+          );
+        }
+      }
+    }
+
     const directPartnerIds = [
       ...new Set(
         [...directMemberMap.values()]
@@ -560,6 +601,7 @@ export class ConversationsService {
         aiSummaryRequestedById: null,
         aiSummaryRequestedAt: null,
         requireJoinApproval: Boolean(c.requireJoinApproval),
+        pendingJoinRequestsCount: pendingJoinRequestCountMap.get(c.id) ?? 0,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
       };
@@ -1749,7 +1791,11 @@ export class ConversationsService {
     if (targetUserId === currentUserId) {
       throw new BadRequestException('Không thể tự cấm chính mình khỏi nhóm');
     }
-    await this.assertGroupMembership(currentUserId, conversationId, true);
+    const { conversation } = await this.assertGroupMembership(
+      currentUserId,
+      conversationId,
+      true,
+    );
 
     const [ownerUser, targetUser, existingMembers] = await Promise.all([
       this.userRepository.findOne({
@@ -1811,6 +1857,14 @@ export class ConversationsService {
       `${ownerUser?.fullName ?? 'Trưởng nhóm'} đã mời ${targetUser?.fullName ?? 'thành viên'} ra khỏi nhóm và cấm vĩnh viễn`,
       recipientIds,
     );
+
+    this.realtimeGateway?.emitToUsers([targetUserId], 'conversation.removed', {
+      scope: MessageConversationScope.SOCIAL,
+      conversationId,
+      conversationTitle: conversation.title || 'Nhóm trò chuyện',
+      reason: 'BANNED',
+      actorId: currentUserId,
+    });
 
     return this.findById(currentUserId, conversationId);
   }
@@ -1900,6 +1954,11 @@ export class ConversationsService {
         req.reviewedById = currentUserId;
         req.reviewedAt = new Date();
         await this.joinRequestRepository.save(req);
+        this.realtimeGateway?.emitToUsers(
+          [currentUserId],
+          'conversation.join_request.updated',
+          { conversationId, requestId: req.id },
+        );
         throw new BadRequestException(
           'Người dùng này đã bị cấm vĩnh viễn khỏi nhóm',
         );
@@ -1916,6 +1975,11 @@ export class ConversationsService {
       req.reviewedById = currentUserId;
       req.reviewedAt = new Date();
       await this.joinRequestRepository.save(req);
+      this.realtimeGateway?.emitToUsers(
+        [currentUserId],
+        'conversation.join_request.updated',
+        { conversationId, requestId: req.id },
+      );
       return { status: 'APPROVED' };
     }
 
@@ -1929,6 +1993,11 @@ export class ConversationsService {
       req.reviewedById = currentUserId;
       req.reviewedAt = new Date();
       await this.joinRequestRepository.save(req);
+      this.realtimeGateway?.emitToUsers(
+        [currentUserId],
+        'conversation.join_request.updated',
+        { conversationId, requestId: req.id },
+      );
 
       const conflictUsers = await this.userRepository.find({
         where: { id: In(conflictMemberIds) },
@@ -1965,6 +2034,11 @@ export class ConversationsService {
     req.reviewedById = currentUserId;
     req.reviewedAt = new Date();
     await this.joinRequestRepository.save(req);
+    this.realtimeGateway?.emitToUsers(
+      [currentUserId],
+      'conversation.join_request.updated',
+      { conversationId, requestId: req.id },
+    );
 
     const inviterUser =
       req.invitedBy ??
@@ -2005,6 +2079,11 @@ export class ConversationsService {
     req.reviewedById = currentUserId;
     req.reviewedAt = new Date();
     await this.joinRequestRepository.save(req);
+    this.realtimeGateway?.emitToUsers(
+      [currentUserId],
+      'conversation.join_request.updated',
+      { conversationId, requestId: req.id },
+    );
     return { success: true };
   }
 
@@ -2138,13 +2217,16 @@ export class ConversationsService {
       );
     }
 
+    let conversationTitle = 'Nhóm trò chuyện';
+
     await this.dataSource.transaction(async (manager) => {
-      await this.assertGroupMembership(
+      const { conversation } = await this.assertGroupMembership(
         currentUserId,
         conversationId,
         true,
         manager,
       );
+      conversationTitle = conversation.title || 'Nhóm trò chuyện';
 
       const targetMember = await manager.findOne(ConversationMember, {
         where: {
@@ -2164,6 +2246,14 @@ export class ConversationsService {
       await manager.update(Conversation, conversationId, {
         updatedAt: new Date(),
       });
+    });
+
+    this.realtimeGateway?.emitToUsers([targetUserId], 'conversation.removed', {
+      scope: MessageConversationScope.SOCIAL,
+      conversationId,
+      conversationTitle,
+      reason: 'KICKED',
+      actorId: currentUserId,
     });
 
     return this.findById(currentUserId, conversationId);
@@ -2212,6 +2302,12 @@ export class ConversationsService {
       });
     });
 
+    this.realtimeGateway?.emitToUsers(
+      [currentUserId, dto.newOwnerId],
+      'conversation.join_request.updated',
+      { conversationId },
+    );
+
     return this.findById(currentUserId, conversationId);
   }
 
@@ -2225,7 +2321,8 @@ export class ConversationsService {
     conversationId: string,
     dto: LeaveGroupDto,
   ): Promise<{ success: boolean; message: string }> {
-    return this.dataSource.transaction(async (manager) => {
+    let transferredToUserId: string | null = null;
+    const result = await this.dataSource.transaction(async (manager) => {
       const { callerMember } = await this.assertGroupMembership(
         currentUserId,
         conversationId,
@@ -2259,6 +2356,7 @@ export class ConversationsService {
           }
 
           successor.role = ConversationMemberRole.OWNER;
+          transferredToUserId = successor.userId;
           await manager.save(successor);
         } else {
           // Thành viên duy nhất rời nhóm -> Tự động giải tán nhóm
@@ -2282,6 +2380,16 @@ export class ConversationsService {
         message: 'Bạn đã rời khỏi nhóm thành công',
       };
     });
+
+    if (transferredToUserId) {
+      this.realtimeGateway?.emitToUsers(
+        [transferredToUserId],
+        'conversation.join_request.updated',
+        { conversationId },
+      );
+    }
+
+    return result;
   }
 
   /**

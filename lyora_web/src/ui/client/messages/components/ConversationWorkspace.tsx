@@ -72,6 +72,15 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
   }
 
   const isGroup = conversation.type === 'GROUP';
+  const isCallerGroupOwner = Boolean(
+    isGroup &&
+      conversation.members?.some(
+        (m) => m.userId === controller.currentUser?.id && m.role === 'OWNER',
+      ),
+  );
+  const pendingJoinRequestsCount = isCallerGroupOwner
+    ? Math.max(0, conversation.pendingJoinRequestsCount ?? 0)
+    : 0;
   const initial = (conversation.title || 'L').charAt(0).toUpperCase();
   const directPartner = !isGroup
     ? conversation.members?.find((m) => m.userId !== controller.currentUser?.id)
@@ -196,7 +205,16 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
               aria-label={
                 isInfoPanelOpen
                   ? 'Đóng bảng thông tin'
-                  : 'Xem thông tin hội thoại'
+                  : pendingJoinRequestsCount > 0
+                    ? `Xem thông tin hội thoại (${pendingJoinRequestsCount} yêu cầu vào nhóm chờ phê duyệt)`
+                    : 'Xem thông tin hội thoại'
+              }
+              title={
+                pendingJoinRequestsCount > 0
+                  ? `${pendingJoinRequestsCount} yêu cầu vào nhóm chờ phê duyệt`
+                  : isInfoPanelOpen
+                    ? 'Đóng bảng thông tin'
+                    : 'Xem thông tin hội thoại'
               }
               className={`group min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                 isInfoPanelOpen
@@ -204,7 +222,15 @@ export const ConversationWorkspace: React.FC<ConversationWorkspaceProps> = ({
                   : 'text-foreground hover:text-primary'
               }`}
             >
-              <InfoIcon className="h-6 w-6" />
+              <span className="relative inline-flex">
+                <InfoIcon className="h-6 w-6" />
+                {pendingJoinRequestsCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-card"
+                  />
+                )}
+              </span>
             </button>
           </div>
         )}

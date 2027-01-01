@@ -34,6 +34,9 @@ export const GroupConversationInfoPanel: React.FC<
     (m) => m.userId === currentUserId,
   );
   const isCallerOwner = callerMembership?.role === 'OWNER';
+  const pendingJoinRequestsCount = isCallerOwner
+    ? Math.max(0, conversation.pendingJoinRequestsCount ?? 0)
+    : 0;
 
   return (
     <aside
@@ -127,7 +130,12 @@ export const GroupConversationInfoPanel: React.FC<
               <QuickActionItem
                 icon={<SettingsIcon className="h-4.5 w-4.5" />}
                 label="Cài đặt"
-                title="Cài đặt nhóm trò chuyện"
+                title={
+                  pendingJoinRequestsCount > 0
+                    ? `Cài đặt nhóm trò chuyện (${pendingJoinRequestsCount} yêu cầu vào nhóm chờ phê duyệt)`
+                    : 'Cài đặt nhóm trò chuyện'
+                }
+                badgeCount={pendingJoinRequestsCount}
                 onClick={controller.handleOpenGroupSettingsModal}
               />
             )}

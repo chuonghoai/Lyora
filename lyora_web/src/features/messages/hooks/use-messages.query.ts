@@ -830,6 +830,71 @@ export function syncConversationMetaCaches(
   updateSupportList(supportKeys.clientConversationLists());
 }
 
+export function removeConversationFromCaches(
+  queryClient: QueryClient,
+  scope: MessageConversationScope,
+  conversationId: string,
+  options?: { deferActiveDetailRemoval?: boolean },
+): void {
+  if (!conversationId) return;
+
+  if (scope === 'SOCIAL') {
+    const entries = queryClient.getQueriesData<ConversationSummary[]>({
+      queryKey: conversationKeys.lists(),
+    });
+    for (const [queryKey, oldList] of entries) {
+      if (!Array.isArray(oldList)) continue;
+      if (!oldList.some((item) => item.id === conversationId)) continue;
+      queryClient.setQueryData<ConversationSummary[]>(
+        queryKey,
+        oldList.filter((item) => item.id !== conversationId),
+      );
+    }
+
+    void queryClient.cancelQueries({
+      queryKey: conversationKeys.detail(conversationId),
+    });
+    void queryClient.cancelQueries({
+      queryKey: messageKeys.list(scope, conversationId),
+    });
+
+    const cleanupDetailAndMessages = () => {
+      queryClient.removeQueries({
+        queryKey: conversationKeys.detail(conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: [...conversationKeys.all, 'members', conversationId],
+      });
+      queryClient.removeQueries({
+        queryKey: conversationKeys.bans(conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: conversationKeys.joinRequests(conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: messageKeys.list(scope, conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: messageKeys.mediaByConversation(scope, conversationId),
+      });
+      queryClient.removeQueries({
+        queryKey: [...messageKeys.summariesRoot(), conversationId],
+      });
+    };
+
+    if (options?.deferActiveDetailRemoval) {
+      setTimeout(cleanupDetailAndMessages, 0);
+    } else {
+      cleanupDetailAndMessages();
+    }
+
+    applyConversationReadCache(queryClient, scope, conversationId, 'GROUP');
+    void queryClient.invalidateQueries({
+      queryKey: messageKeys.unreadSummary(),
+    });
+  }
+}
+
 export function useMessageUnreadSummaryQuery(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: messageKeys.unreadSummary(),

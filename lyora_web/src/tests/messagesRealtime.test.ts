@@ -20,6 +20,7 @@ import {
   messageKeys,
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
+  removeConversationFromCaches,
   removeOptimisticMessageFromCache,
   sendTextMessageSchema,
   updateMessageReactionsInCache,
@@ -942,6 +943,88 @@ describe('Realtime Messaging Layer & Contracts', () => {
       expect(listCache?.pages[0].items[0].reactions?.totalCount).toBe(1);
       expect(listCache?.pages[0].items[0].reactions?.topTypes).toEqual(['LOVE']);
       expect(detailCache?.totalCount).toBe(1);
+    });
+  });
+
+  describe('removeConversationFromCaches', () => {
+    it('xóa hội thoại khỏi mọi cache list, detail, messages và giảm đúng unread badge nhóm', () => {
+      const queryClient = new QueryClient();
+      const removedGroupId = 'conv-group-removed';
+      const keepDirectId = 'conv-direct-keep';
+      const makeSummary = (
+        id: string,
+        type: 'GROUP' | 'DIRECT',
+        title: string,
+      ): ConversationSummary => ({
+        id,
+        type,
+        title,
+        avatarUrl: null,
+        memberCount: type === 'GROUP' ? 3 : 2,
+        lastMessage: null,
+        updatedAt: '2026-12-20T10:00:00.000Z',
+        createdAt: '2026-12-20T09:00:00.000Z',
+      });
+
+      const removedGroup = makeSummary(removedGroupId, 'GROUP', 'Nhóm Bị Mời Ra');
+      const keepDirect = makeSummary(keepDirectId, 'DIRECT', 'Bạn Bè');
+
+      queryClient.setQueryData(conversationKeys.list({ type: undefined }), [
+        removedGroup,
+        keepDirect,
+      ]);
+      queryClient.setQueryData(conversationKeys.list({ type: 'GROUP' }), [
+        removedGroup,
+      ]);
+      queryClient.setQueryData(conversationKeys.detail(removedGroupId), {
+        id: removedGroupId,
+        type: 'GROUP',
+        title: 'Nhóm Bị Mời Ra',
+        members: [],
+      });
+      queryClient.setQueryData(messageKeys.list('SOCIAL', removedGroupId), {
+        pages: [{ items: [], hasMore: false, nextBeforeId: null }],
+        pageParams: [undefined],
+      });
+      queryClient.setQueryData<MessageUnreadSummary>(messageKeys.unreadSummary(), {
+        total: 3,
+        socialTotal: 3,
+        direct: 1,
+        group: 2,
+        supportClient: 0,
+        supportAdmin: 0,
+        byConversation: {
+          [`SOCIAL:${removedGroupId}`]: 2,
+          [`SOCIAL:${keepDirectId}`]: 1,
+        },
+      });
+
+      removeConversationFromCaches(queryClient, 'SOCIAL', removedGroupId);
+
+      const allList = queryClient.getQueryData<ConversationSummary[]>(
+        conversationKeys.list({ type: undefined }),
+      );
+      const groupList = queryClient.getQueryData<ConversationSummary[]>(
+        conversationKeys.list({ type: 'GROUP' }),
+      );
+      expect(allList?.map((item) => item.id)).toEqual([keepDirectId]);
+      expect(groupList).toEqual([]);
+      expect(
+        queryClient.getQueryData(conversationKeys.detail(removedGroupId)),
+      ).toBeUndefined();
+      expect(
+        queryClient.getQueryData(messageKeys.list('SOCIAL', removedGroupId)),
+      ).toBeUndefined();
+
+      const unread = queryClient.getQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+      );
+      expect(unread?.group).toBe(0);
+      expect(unread?.direct).toBe(1);
+      expect(unread?.socialTotal).toBe(1);
+      expect(unread?.total).toBe(1);
+      expect(unread?.byConversation[`SOCIAL:${removedGroupId}`]).toBeUndefined();
+      expect(unread?.byConversation[`SOCIAL:${keepDirectId}`]).toBe(1);
     });
   });
 });
