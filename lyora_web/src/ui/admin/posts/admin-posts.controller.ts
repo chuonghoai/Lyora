@@ -919,6 +919,8 @@ export function useAdminPostsController() {
   };
 
   const handleRequestRestoreAppeal = (appeal: AdminPostAppealItem) => {
+    // Close native Top Layer <dialog> before opening ConfirmModal so it isn't trapped inert behind it.
+    setAppealHistoryTarget(null);
     setRestoreAppealTarget(appeal);
   };
 
@@ -1443,7 +1445,11 @@ export function useAdminPostsController() {
 
     const accepted = validFiles.slice(0, remainingSlots);
     const nextItems: PostMediaItem[] = accepted.map((file) => {
-      const localId = `admin-media-${crypto.randomUUID()}`;
+      const safeId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const localId = `admin-media-${safeId}`;
       composerFilesRef.current.set(localId, file);
       return {
         id: localId,

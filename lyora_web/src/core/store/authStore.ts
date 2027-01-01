@@ -1,5 +1,9 @@
 import { create } from 'zustand';
-import { clearClientSessionArtifacts, TokenStorage } from '@/core/storage';
+import {
+  clearClientSessionArtifacts,
+  isValidUserProfile,
+  TokenStorage,
+} from '@/core/storage';
 import type { UserProfile } from '../types';
 
 interface AuthState {
@@ -18,6 +22,31 @@ interface AuthState {
   initAuth: () => void;
 }
 
+function readAuthSnapshot(cleanupCorrupt: boolean = false) {
+  const token = TokenStorage.getAccessToken();
+  const refreshToken = TokenStorage.getRefreshToken();
+  const user = TokenStorage.getUser();
+  const hasValidSession = Boolean(token && isValidUserProfile(user));
+
+  if (cleanupCorrupt && token && !isValidUserProfile(user)) {
+    clearClientSessionArtifacts();
+    TokenStorage.clearAuth();
+    return {
+      token: null,
+      refreshToken: null,
+      user: null,
+      isAuthenticated: false,
+    };
+  }
+
+  return {
+    token: hasValidSession ? token : null,
+    refreshToken: hasValidSession ? refreshToken : null,
+    user: hasValidSession ? user : null,
+    isAuthenticated: hasValidSession,
+  };
+}
+
 export const useAuthStore = create<AuthState>((set) => {
   // Listen to auth storage changes (in-tab & cross-tab; TokenStorage guards window access)
   TokenStorage.onAuthChange((event) => {
@@ -31,31 +60,33 @@ export const useAuthStore = create<AuthState>((set) => {
         isLoading: false,
       });
     } else if (event === 'login' || event === 'token_updated') {
-      const token = TokenStorage.getAccessToken();
-      const refreshToken = TokenStorage.getRefreshToken();
-      const user = TokenStorage.getUser();
-      set({
-        token,
-        refreshToken,
-        user,
-        isAuthenticated: Boolean(token),
-      });
+      const snapshot = readAuthSnapshot(false);
+      set(snapshot);
     }
   });
 
-  // Initial read from TokenStorage
-  const initialToken = typeof window !== 'undefined' ? TokenStorage.getAccessToken() : null;
-  const initialRefreshToken = typeof window !== 'undefined' ? TokenStorage.getRefreshToken() : null;
-  const initialUser = typeof window !== 'undefined' ? TokenStorage.getUser() : null;
+  const initial = readAuthSnapshot(true);
 
   return {
-    token: initialToken,
-    refreshToken: initialRefreshToken,
-    user: initialUser,
-    isAuthenticated: Boolean(initialToken),
+    token: initial.token,
+    refreshToken: initial.refreshToken,
+    user: initial.user,
+    isAuthenticated: initial.isAuthenticated,
     isLoading: false,
 
     setAuth: (tokens, user, options) => {
+      if (!isValidUserProfile(user)) {
+        clearClientSessionArtifacts();
+        TokenStorage.clearAuth();
+        set({
+          token: null,
+          refreshToken: null,
+          user: null,
+          isAuthenticated: false,
+          isLoading: false,
+        });
+        return;
+      }
       TokenStorage.saveAuthSession(tokens.accessToken, tokens.refreshToken, user, options);
       set({
         token: tokens.accessToken,
@@ -67,6 +98,7 @@ export const useAuthStore = create<AuthState>((set) => {
     },
 
     updateUser: (user) => {
+      if (!isValidUserProfile(user)) return;
       TokenStorage.setUser(user);
       set({ user });
     },
@@ -84,15 +116,8 @@ export const useAuthStore = create<AuthState>((set) => {
     },
 
     initAuth: () => {
-      const token = TokenStorage.getAccessToken();
-      const refreshToken = TokenStorage.getRefreshToken();
-      const user = TokenStorage.getUser();
-      set({
-        token,
-        refreshToken,
-        user,
-        isAuthenticated: Boolean(token),
-      });
+      const snapshot = readAuthSnapshot(true);
+      set(snapshot);
     },
   };
 });

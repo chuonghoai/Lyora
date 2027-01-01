@@ -3,7 +3,8 @@ import axios, {
   type AxiosInstance,
   type InternalAxiosRequestConfig,
 } from 'axios';
-import type { ApiError, ApiResponse } from '../types/api.types';
+import type { ApiError, ApiResponse, UserProfile } from '../types/api.types';
+import { isApiError } from '../types/api.types';
 import { CORE_CONSTANTS } from '../constants';
 import { TokenStorage } from '../storage';
 import { toast } from '../toast';
@@ -14,8 +15,14 @@ interface ExtendedAxiosRequestConfig extends InternalAxiosRequestConfig {
 }
 
 interface QueuedPromise {
-  resolve: (value?: unknown) => void;
-  reject: (reason?: unknown) => void;
+  resolve: (value: string) => void;
+  reject: (reason: ApiError) => void;
+}
+
+export interface SharedRefreshResult {
+  accessToken: string;
+  refreshToken: string;
+  user?: UserProfile;
 }
 
 /**
@@ -56,7 +63,107 @@ export function isPublicEndpoint(url?: string): boolean {
   return PUBLIC_ENDPOINTS.includes(path);
 }
 
+// Single shared refresh mutex across both apiClient 401 interceptor and AuthService.refreshSession
+let sharedRefreshInFlight: Promise<SharedRefreshResult | null> | null = null;
+let sharedAuthEpoch = 0;
+let isSharedListenerAttached = false;
+const sharedEpochListeners = new Set<(event: 'login' | 'logout') => void>();
+
+function ensureSharedAuthListener(): void {
+  if (isSharedListenerAttached) return;
+  isSharedListenerAttached = true;
+  TokenStorage.onAuthChange((event) => {
+    if (event === 'logout' || event === 'login') {
+      sharedAuthEpoch += 1;
+      sharedRefreshInFlight = null;
+      sharedEpochListeners.forEach((listener) => listener(event));
+    }
+  });
+}
+
+export function getSharedAuthEpoch(): number {
+  ensureSharedAuthListener();
+  return sharedAuthEpoch;
+}
+
+export function executeSharedTokenRefresh(
+  executor: (refreshToken: string, epoch: number) => Promise<SharedRefreshResult | null>,
+): Promise<SharedRefreshResult | null> {
+  ensureSharedAuthListener();
+  if (sharedRefreshInFlight) {
+    return sharedRefreshInFlight;
+  }
+
+  const currentRefreshToken = TokenStorage.getRefreshToken();
+  if (!currentRefreshToken) {
+    return Promise.resolve(null);
+  }
+
+  const epoch = sharedAuthEpoch;
+  const refreshRef: { promise: Promise<SharedRefreshResult | null> | null } = {
+    promise: null,
+  };
+  const refreshPromise = (async () => {
+    try {
+      const result = await executor(currentRefreshToken, epoch);
+      if (epoch !== sharedAuthEpoch) {
+        return null;
+      }
+      if (!result) {
+        return null;
+      }
+      if (typeof result.accessToken !== 'string' || !result.accessToken.trim()) {
+        throw new Error('Phản hồi làm mới phiên từ máy chủ không hợp lệ.');
+      }
+      const nextRefresh =
+        typeof result.refreshToken === 'string' && result.refreshToken.trim()
+          ? result.refreshToken
+          : currentRefreshToken;
+      TokenStorage.updateTokens(result.accessToken, nextRefresh, result.user);
+      return {
+        accessToken: result.accessToken,
+        refreshToken: nextRefresh,
+        ...(result.user ? { user: result.user } : {}),
+      };
+    } finally {
+      if (sharedRefreshInFlight === refreshRef.promise) {
+        sharedRefreshInFlight = null;
+      }
+    }
+  })();
+
+  refreshRef.promise = refreshPromise;
+  sharedRefreshInFlight = refreshPromise;
+  return refreshPromise;
+}
+
+function normalizeQueueError(err: unknown, fallback: ApiError): ApiError {
+  if (isApiError(err)) {
+    return err;
+  }
+  if (axios.isAxiosError(err)) {
+    return buildApiError(
+      err as AxiosError<{
+        message?: string | string[];
+        error?: string;
+        code?: string;
+        details?: Record<string, unknown>;
+        timestamp?: string;
+      }>,
+    );
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return {
+      ...fallback,
+      message: err.message,
+    };
+  }
+  return fallback;
+}
+
 export function createApiClient(customBaseURL?: string): AxiosInstance {
+  ensureSharedAuthListener();
+
   const baseURL = resolveApiBaseUrl(
     customBaseURL || import.meta.env.VITE_API_BASE_URL,
   );
@@ -76,26 +183,40 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
   let failedQueue: QueuedPromise[] = [];
   let refreshCount = 0;
   let lastRefreshTime = Date.now();
-  let authEpoch = 0;
 
-  const processQueue = (error: unknown, token: string | null = null) => {
-    failedQueue.forEach((prom) => {
-      if (error) {
-        prom.reject(error);
+  const processQueue = (error: ApiError | null, token: string | null = null) => {
+    const queued = failedQueue;
+    failedQueue = [];
+    queued.forEach((prom) => {
+      if (error || !token) {
+        prom.reject(
+          error ?? {
+            statusCode: 401,
+            message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+            error: 'Unauthorized',
+            timestamp: new Date().toISOString(),
+            isNetworkError: false,
+          },
+        );
       } else {
         prom.resolve(token);
       }
     });
-    failedQueue = [];
   };
 
-  TokenStorage.onAuthChange((event) => {
-    if (event === 'logout' || event === 'login') {
-      authEpoch += 1;
-      refreshCount = 0;
-    }
+  sharedEpochListeners.add((event) => {
+    refreshCount = 0;
     if (event === 'logout' && failedQueue.length > 0) {
-      processQueue(new Error('Phiên đăng nhập đã kết thúc.'), null);
+      processQueue(
+        {
+          statusCode: 401,
+          message: 'Phiên đăng nhập đã kết thúc.',
+          error: 'Unauthorized',
+          timestamp: new Date().toISOString(),
+          isNetworkError: false,
+        },
+        null,
+      );
     }
   });
 
@@ -125,12 +246,21 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
     (response) => {
       return response.data;
     },
-    async (error: AxiosError<{ message?: string | string[]; error?: string; code?: string; details?: Record<string, unknown>; timestamp?: string }>) => {
+    async (
+      error: AxiosError<{
+        message?: string | string[];
+        error?: string;
+        code?: string;
+        details?: Record<string, unknown>;
+        timestamp?: string;
+      }>,
+    ) => {
       const originalRequest = error.config as ExtendedAxiosRequestConfig | undefined;
       const status = error.response?.status;
       const url = originalRequest?.url || '';
+      const normalizedOriginalError = buildApiError(error);
 
-      // Handle 401 Unauthorized with token refresh mutex
+      // Handle 401 Unauthorized with shared token refresh mutex
       if (
         status === 401 &&
         originalRequest &&
@@ -141,7 +271,7 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
       ) {
         // Khách chưa đăng nhập (không có token nào): không thử refresh hay kích hoạt logout/toast
         if (!TokenStorage.getAccessToken() && !TokenStorage.getRefreshToken()) {
-          return Promise.reject(buildApiError(error));
+          return Promise.reject(normalizedOriginalError);
         }
 
         const now = Date.now();
@@ -156,11 +286,12 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
           logger.error('ApiClient', 'Detected runaway token refresh loop. Clearing auth session.');
           TokenStorage.clearAuth();
           toast.error('Phiên đăng nhập của bạn đã hết hạn. Vui lòng đăng nhập lại.');
-          return Promise.reject(buildApiError(error));
+          return Promise.reject(normalizedOriginalError);
         }
 
         if (isRefreshing) {
-          return new Promise((resolve, reject) => {
+          originalRequest._retry = true;
+          return new Promise<string>((resolve, reject) => {
             failedQueue.push({ resolve, reject });
           })
             .then((newToken) => {
@@ -169,7 +300,7 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
               }
               return client(originalRequest);
             })
-            .catch((err) => Promise.reject(err));
+            .catch((err) => Promise.reject(normalizeQueueError(err, normalizedOriginalError)));
         }
 
         originalRequest._retry = true;
@@ -179,56 +310,77 @@ export function createApiClient(customBaseURL?: string): AxiosInstance {
         if (!currentRefreshToken) {
           isRefreshing = false;
           TokenStorage.clearAuth();
-          return Promise.reject(buildApiError(error));
+          return Promise.reject(normalizedOriginalError);
         }
 
-        const refreshEpoch = authEpoch;
+        const refreshEpoch = getSharedAuthEpoch();
         try {
-          const refreshResponse = await axios.post<ApiResponse<{ accessToken: string; refreshToken: string }>>(
-            `${baseURL}${CORE_CONSTANTS.API_ENDPOINTS.AUTH_REFRESH}`,
-            { refreshToken: currentRefreshToken },
-            { headers: { 'Content-Type': 'application/json' }, withCredentials: true },
-          );
+          const refreshed = await executeSharedTokenRefresh(async (rt, epoch) => {
+            const refreshResponse = await axios.post<
+              ApiResponse<{ accessToken: string; refreshToken: string; user?: UserProfile }>
+            >(
+              `${baseURL}${CORE_CONSTANTS.API_ENDPOINTS.AUTH_REFRESH}`,
+              { refreshToken: rt },
+              { headers: { 'Content-Type': 'application/json' }, withCredentials: true },
+            );
 
-          if (refreshEpoch !== authEpoch) {
-            processQueue(new Error('Phiên đăng nhập đã thay đổi.'), null);
-            return Promise.reject(buildApiError(error));
+            if (epoch !== getSharedAuthEpoch()) {
+              return null;
+            }
+
+            const payload = refreshResponse.data?.data;
+            if (!payload || typeof payload.accessToken !== 'string' || !payload.accessToken.trim()) {
+              throw new Error('Phản hồi làm mới phiên từ máy chủ không hợp lệ.');
+            }
+
+            return {
+              accessToken: payload.accessToken,
+              refreshToken:
+                typeof payload.refreshToken === 'string' && payload.refreshToken.trim()
+                  ? payload.refreshToken
+                  : rt,
+              ...(payload.user ? { user: payload.user } : {}),
+            };
+          });
+
+          if (refreshEpoch !== getSharedAuthEpoch() || !refreshed) {
+            const changedError: ApiError = {
+              ...normalizedOriginalError,
+              message: 'Phiên đăng nhập đã thay đổi.',
+            };
+            processQueue(changedError, null);
+            return Promise.reject(changedError);
           }
 
-          const { accessToken, refreshToken: newRefreshToken } = refreshResponse.data.data;
-          TokenStorage.setAccessToken(accessToken);
-          if (newRefreshToken) {
-            TokenStorage.setRefreshToken(newRefreshToken);
-          }
-
-          processQueue(null, accessToken);
+          processQueue(null, refreshed.accessToken);
 
           if (originalRequest.headers) {
-            originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+            originalRequest.headers.Authorization = `Bearer ${refreshed.accessToken}`;
           }
           return client(originalRequest);
         } catch (refreshErr) {
-          processQueue(refreshErr, null);
-          if (refreshEpoch === authEpoch) {
+          const normalizedRefreshError = normalizeQueueError(refreshErr, normalizedOriginalError);
+          processQueue(normalizedRefreshError, null);
+          if (refreshEpoch === getSharedAuthEpoch()) {
             TokenStorage.clearAuth();
             if (!url.includes('/auth/logout')) {
               toast.error('Phiên đăng nhập của bạn đã hết hạn. Vui lòng đăng nhập lại.');
             }
           }
-          return Promise.reject(buildApiError(error));
+          return Promise.reject(normalizedRefreshError);
         } finally {
           isRefreshing = false;
         }
       }
 
-      return Promise.reject(buildApiError(error));
+      return Promise.reject(normalizedOriginalError);
     },
   );
 
   return client;
 }
 
-function buildApiError(
+export function buildApiError(
   error: AxiosError<{
     message?: string | string[];
     error?: string;
@@ -243,8 +395,13 @@ function buildApiError(
 
   if (data?.message) {
     if (Array.isArray(data.message) && data.message.length > 0) {
-      message = data.message[0];
-    } else if (typeof data.message === 'string') {
+      const firstStringMessage = data.message.find(
+        (item): item is string => typeof item === 'string' && item.trim().length > 0,
+      );
+      if (firstStringMessage) {
+        message = firstStringMessage;
+      }
+    } else if (typeof data.message === 'string' && data.message.trim().length > 0) {
       message = data.message;
     }
   } else if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
@@ -276,4 +433,3 @@ function buildApiError(
 }
 
 export const apiClient = createApiClient();
-

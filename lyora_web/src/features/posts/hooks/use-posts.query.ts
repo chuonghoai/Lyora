@@ -64,14 +64,6 @@ export function useInfinitePostsQuery(
   });
 }
 
-export function useFriendsQuery() {
-  return useQuery({
-    queryKey: postKeys.friends(),
-    queryFn: () => postService.getFriends(),
-    staleTime: 10 * 60 * 1000,
-  });
-}
-
 export function usePostReactionsQuery(
   postId: string | null,
   params: PostReactionsQueryParams = {},
@@ -243,7 +235,9 @@ export function prependPostToCachedPages(
     }
     if (
       filters?.mediaType &&
-      !createdPost.media.some((item) => item.type === filters.mediaType)
+      !(Array.isArray(createdPost.media) ? createdPost.media : []).some(
+        (item) => item.type === filters.mediaType,
+      )
     ) {
       continue;
     }
@@ -708,7 +702,10 @@ export function useCreateCommentMutation() {
                   ? {
                       ...post,
                       commentCount: post.commentCount + 1,
-                      comments: [...post.comments, createdComment],
+                      comments: [
+                        ...(Array.isArray(post.comments) ? post.comments : []),
+                        createdComment,
+                      ],
                     }
                   : post,
               ),
@@ -721,7 +718,10 @@ export function useCreateCommentMutation() {
           ? {
               ...oldPost,
               commentCount: oldPost.commentCount + 1,
-              comments: [...oldPost.comments, createdComment],
+              comments: [
+                ...(Array.isArray(oldPost.comments) ? oldPost.comments : []),
+                createdComment,
+              ],
             }
           : oldPost,
       );
@@ -762,8 +762,8 @@ export function useDeleteCommentMutation() {
     mutationFn: ({ postId, commentId }) =>
       postService.deleteComment(postId, commentId),
     onSuccess: (result, { postId, commentId }) => {
-      const filterComments = (comments: PostComment[]) =>
-        comments.filter(
+      const filterComments = (comments?: PostComment[]) =>
+        (Array.isArray(comments) ? comments : []).filter(
           (item) => item.id !== commentId && item.parentId !== commentId,
         );
 

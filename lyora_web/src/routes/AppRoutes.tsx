@@ -1,8 +1,15 @@
 import React, { Suspense, lazy } from 'react';
-import { createBrowserRouter, Navigate, RouterProvider, useParams } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  isRouteErrorResponse,
+  Navigate,
+  RouterProvider,
+  useParams,
+  useRouteError,
+} from 'react-router-dom';
 import { ClientLayout } from '@/ui/client/ClientLayout';
 import { AdminLayout } from '@/ui/admin/AdminLayout';
-import { RoleRoute, GuestRoute, LoadingSpinner, useAuthStore } from '@/core';
+import { Button, RoleRoute, GuestRoute, LoadingSpinner, useAuthStore } from '@/core';
 import { getClientPostDetailPath, getClientProfilePath, ROUTES } from './paths';
 
 const ClientHomeView = lazy(
@@ -116,9 +123,73 @@ const LegacyPostDetailRedirect: React.FC = () => {
   return <Navigate to={target} replace />;
 };
 
+const RouteErrorFallback: React.FC = () => {
+  const error = useRouteError();
+  const message = isRouteErrorResponse(error)
+    ? `${error.status} ${error.statusText}`.trim()
+    : error instanceof Error
+      ? error.message
+      : 'Lỗi hiển thị không xác định.';
+  const isChunkError =
+    /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError/i.test(
+      message,
+    );
+
+  return (
+    <div className="min-h-dvh bg-background flex items-center justify-center p-6">
+      <div className="max-w-md w-full bg-card rounded-2xl p-8 border border-border shadow-sm text-center space-y-4">
+        <div className="w-12 h-12 rounded-full bg-error/10 text-error flex items-center justify-center mx-auto">
+          <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+            />
+          </svg>
+        </div>
+        <h2 className="text-xl font-bold text-foreground">
+          Đã xảy ra lỗi không mong muốn
+        </h2>
+        <p className="text-sm text-muted">
+          {isChunkError
+            ? 'Ứng dụng vừa được cập nhật phiên bản mới hoặc kết nối bị gián đoạn. Vui lòng tải lại trang để tiếp tục.'
+            : 'Hệ thống ghi nhận sự cố gián đoạn trong giao diện hiển thị. Vui lòng tải lại trang hoặc quay về trang chủ.'}
+        </p>
+        {import.meta.env.DEV && message && (
+          <pre className="text-xs bg-background border border-border text-foreground p-3 rounded-lg overflow-x-auto text-left max-h-32">
+            {message}
+          </pre>
+        )}
+        <div className="pt-2 flex flex-col sm:flex-row gap-2">
+          <Button
+            variant="primary"
+            onClick={() => window.location.reload()}
+            className="w-full"
+          >
+            Tải lại trang
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              window.location.href = ROUTES.CLIENT.ROOT;
+            }}
+            className="w-full"
+          >
+            Về trang chủ
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const router = createBrowserRouter([
   {
-    path: ROUTES.AUTH.LOGIN,
+    errorElement: <RouteErrorFallback />,
+    children: [
+      {
+        path: ROUTES.AUTH.LOGIN,
     element: <GuestRoute />,
     children: [
       {
@@ -203,6 +274,10 @@ export const router = createBrowserRouter([
             element: <Suspense fallback={<PageLoader />}><SearchResultsView /></Suspense>,
           },
           {
+            path: 'hashtag',
+            element: <Navigate to={ROUTES.CLIENT.SEARCH} replace />,
+          },
+          {
             path: 'hashtag/:tag',
             element: (
               <Suspense fallback={<PageLoader />}>
@@ -211,12 +286,20 @@ export const router = createBrowserRouter([
             ),
           },
           {
+            path: 'post',
+            element: <Navigate to={ROUTES.CLIENT.ROOT} replace />,
+          },
+          {
             path: 'post/:postId',
             element: (
               <Suspense fallback={<PageLoader />}>
                 <ClientPostDetailView />
               </Suspense>
             ),
+          },
+          {
+            path: 'posts',
+            element: <Navigate to={ROUTES.CLIENT.ROOT} replace />,
           },
           {
             path: 'posts/:postId',
@@ -418,9 +501,11 @@ export const router = createBrowserRouter([
       },
     ],
   },
-  {
-    path: '*',
-    element: <Navigate to={ROUTES.CLIENT.ROOT} replace />,
+      {
+        path: '*',
+        element: <Navigate to={ROUTES.CLIENT.ROOT} replace />,
+      },
+    ],
   },
 ]);
 

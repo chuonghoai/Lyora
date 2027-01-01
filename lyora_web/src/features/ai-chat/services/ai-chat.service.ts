@@ -30,6 +30,9 @@ export const INITIAL_AI_STREAM_STATE: AiStreamUiState = {
 };
 
 export function formatAiLastMessagePreview(message: AiChatMessage): string {
+  const attachments = Array.isArray(message.attachments)
+    ? message.attachments
+    : [];
   const trimmed = message.content?.trim() ?? '';
   if (message.type === 'TEXT') {
     return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
@@ -38,8 +41,8 @@ export function formatAiLastMessagePreview(message: AiChatMessage): string {
     if (trimmed) {
       return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
     }
-    return message.attachments.length > 1
-      ? `Đã gửi ${message.attachments.length} hình ảnh`
+    return attachments.length > 1
+      ? `Đã gửi ${attachments.length} hình ảnh`
       : 'Đã gửi một hình ảnh';
   }
   if (message.type === 'AUDIO') {

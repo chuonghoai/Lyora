@@ -20,7 +20,7 @@ import { SocialAutocompleteTextarea } from '@/ui/shared/SocialAutocompleteTextar
 import { SocialRichText } from '@/ui/shared/SocialRichText';
 import { PostAiModerationAlert } from './PostAiModerationAlert';
 import { PostAiSuggestionPanel } from './PostAiSuggestionPanel';
-import { PostAudioPlayer, PostAvatarChip, PostMediaGallery } from './PostCard';
+import { PostAudioPlayer, PostAvatarChip, PostMediaGallery } from './PostCardPrimitives';
 import {
   MAX_AUDIO_RECORDING_SECONDS,
   type FriendContactItem,

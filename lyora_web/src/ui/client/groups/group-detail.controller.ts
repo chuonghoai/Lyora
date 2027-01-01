@@ -148,10 +148,21 @@ export function useGroupDetailController() {
       search: debouncedMemberSearch,
     },
     {
+      enabled: Boolean(group && canBrowseContent && activeTab === 'members'),
+    },
+  );
+
+  const unfilteredMembersQuery = useGroupMembersQuery(
+    groupId,
+    {
+      page: 1,
+      limit: 50,
+    },
+    {
       enabled: Boolean(
         group &&
           canBrowseContent &&
-          (activeTab === 'members' || isInviteModalOpen || isTransferOwnerModalOpen),
+          (isInviteModalOpen || isTransferOwnerModalOpen),
       ),
     },
   );
@@ -199,18 +210,18 @@ export function useGroupDetailController() {
 
   const existingMemberIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const m of membersQuery.data?.items ?? []) {
+    for (const m of unfilteredMembersQuery.data?.items ?? []) {
       ids.add(m.userId);
     }
     return ids;
-  }, [membersQuery.data]);
+  }, [unfilteredMembersQuery.data]);
 
   const transferOwnerCandidates = useMemo(
     () =>
-      (membersQuery.data?.items ?? []).filter(
+      (unfilteredMembersQuery.data?.items ?? []).filter(
         (m) => m.userId !== currentUser?.id && m.role !== 'OWNER',
       ),
-    [membersQuery.data, currentUser?.id],
+    [unfilteredMembersQuery.data, currentUser?.id],
   );
 
   const handleSelectTab = (tab: GroupDetailTab) => {
@@ -610,11 +621,16 @@ export function useGroupDetailController() {
     joinRequests: joinRequestsQuery.data?.items ?? [],
     requestsMeta: joinRequestsQuery.data?.meta,
     isLoadingRequests: joinRequestsQuery.isLoading,
+    isRequestsError: joinRequestsQuery.isError,
 
     pendingPostsPage,
     pendingPosts: pendingPostsQuery.data?.items ?? [],
     pendingPostsMeta: pendingPostsQuery.data?.meta,
     isLoadingPendingPosts: pendingPostsQuery.isLoading,
+    isPendingPostsError: pendingPostsQuery.isError,
+
+    isLoadingTransferCandidates: unfilteredMembersQuery.isLoading,
+    isTransferCandidatesError: unfilteredMembersQuery.isError,
 
     myPostsPage,
     myPosts: myPostsQuery.data?.posts ?? [],
@@ -664,8 +680,11 @@ export function useGroupDetailController() {
     },
     handleChangeMembersPage: setMembersPage,
     handleRetryMembers: () => void membersQuery.refetch(),
+    handleRetryTransferCandidates: () => void unfilteredMembersQuery.refetch(),
     handleChangeRequestsPage: setRequestsPage,
+    handleRetryRequests: () => void joinRequestsQuery.refetch(),
     handleChangePendingPostsPage: setPendingPostsPage,
+    handleRetryPendingPosts: () => void pendingPostsQuery.refetch(),
     handleChangeMyPostsPage: setMyPostsPage,
     handleRetryMyPosts: () => void myPostsQuery.refetch(),
     handleJoinGroup,

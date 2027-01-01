@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AppImage, Button, ConfirmModal, LoadingSpinner, toast, isApiError } from '@/core';
+import { AppImage, Button, ConfirmModal, ErrorState, LoadingSpinner, toast, isApiError } from '@/core';
 import {
   useApproveJoinRequestMutation,
   useBanGroupMemberMutation,
@@ -220,6 +220,12 @@ export const GroupChatSettingsModal: React.FC<GroupChatSettingsModalProps> = ({
                       <div className="flex items-center justify-center py-6">
                         <LoadingSpinner size="sm" />
                       </div>
+                    ) : joinRequestsQuery.isError ? (
+                      <ErrorState
+                        title="Không thể tải yêu cầu tham gia"
+                        description="Đã xảy ra lỗi khi tải danh sách yêu cầu chờ phê duyệt."
+                        onRetry={() => void joinRequestsQuery.refetch()}
+                      />
                     ) : !joinRequestsQuery.data?.length ? (
                       <p className="rounded-xl border border-dashed border-border bg-background/40 p-4 text-center text-xs text-muted">
                         Chưa có yêu cầu tham gia nào đang chờ phê duyệt.
@@ -342,6 +348,12 @@ export const GroupChatSettingsModal: React.FC<GroupChatSettingsModalProps> = ({
                     <div className="flex items-center justify-center py-6">
                       <LoadingSpinner size="sm" />
                     </div>
+                  ) : bansQuery.isError ? (
+                    <ErrorState
+                      title="Không thể tải danh sách cấm"
+                      description="Đã xảy ra lỗi khi tải danh sách thành viên bị cấm."
+                      onRetry={() => void bansQuery.refetch()}
+                    />
                   ) : !bansQuery.data?.length ? (
                     <p className="rounded-xl border border-dashed border-border bg-background/40 p-4 text-center text-xs text-muted">
                       Chưa có ai trong danh sách cấm vĩnh viễn.

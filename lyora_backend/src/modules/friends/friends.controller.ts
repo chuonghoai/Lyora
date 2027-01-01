@@ -74,8 +74,17 @@ export class FriendsController {
   async getSuggestions(
     @CurrentUser() currentUser: AuthenticatedUser,
     @Query() query: FriendSuggestionsQueryDto,
-  ): Promise<FriendSuggestionsPageDto> {
-    return this.friendsService.getSuggestionsPage(currentUser.id, query);
+  ): Promise<ApiResponseDto<FriendSuggestionsPageDto>> {
+    const result = await this.friendsService.getSuggestionsPage(
+      currentUser.id,
+      query,
+    );
+    return new ApiResponseDto(
+      true,
+      'Lấy gợi ý kết bạn thành công',
+      result,
+      result.meta,
+    );
   }
 
   @Put('suggestions/location')

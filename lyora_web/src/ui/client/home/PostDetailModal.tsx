@@ -72,9 +72,12 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ controller }) 
     );
   }
 
-  const isOwnPost =
-    controller.currentUser?.id === post.author.id ||
-    controller.currentUser?.email === post.author.email;
+  const isOwnPost = Boolean(
+    controller.currentUser &&
+      (controller.currentUser.id === post.author.id ||
+        (controller.currentUser.email &&
+          controller.currentUser.email === post.author.email)),
+  );
 
   return createPortal(
     <div

@@ -63,14 +63,14 @@ function recomputeMessageReactionSummary(
   const breakdown = createEmptyMessageReactionBreakdown();
   let totalCount = 0;
 
-  const normalizedReactors = reactors
+  const normalizedReactors = (Array.isArray(reactors) ? reactors : [])
     .map((reactor) => {
       const nextBreakdown: Partial<Record<MessageReactionType, number>> = {};
       let reactorTotal = 0;
       for (const type of MESSAGE_REACTION_TYPES) {
         const count = Math.min(
           MAX_MESSAGE_REACTION_COUNT_PER_TYPE,
-          Math.max(0, Math.floor(reactor.breakdown[type] ?? 0)),
+          Math.max(0, Math.floor(reactor?.breakdown?.[type] ?? 0)),
         );
         if (count > 0) {
           nextBreakdown[type] = count;
@@ -93,7 +93,9 @@ function recomputeMessageReactionSummary(
       };
     })
     .filter((item): item is MessageReactorSummary => item !== null)
-    .sort((a, b) => b.lastReactedAt.localeCompare(a.lastReactedAt));
+    .sort((a, b) =>
+      (b.lastReactedAt ?? '').localeCompare(a.lastReactedAt ?? ''),
+    );
 
   const topTypes = MESSAGE_REACTION_TYPES.filter((t) => breakdown[t] > 0)
     .sort((a, b) => breakdown[b] - breakdown[a])
@@ -124,7 +126,8 @@ export function getMyMessageReactionState(
       myBreakdown: {},
     };
   }
-  const mine = summary.reactors.find((r) => r.userId === currentUserId);
+  const safeReactors = Array.isArray(summary.reactors) ? summary.reactors : [];
+  const mine = safeReactors.find((r) => r?.userId === currentUserId);
   if (!mine || mine.totalCount <= 0) {
     return {
       hasReacted: false,
@@ -137,7 +140,7 @@ export function getMyMessageReactionState(
     hasReacted: true,
     myTotalCount: mine.totalCount,
     myLastReactionType: mine.lastReactionType,
-    myBreakdown: mine.breakdown,
+    myBreakdown: mine.breakdown ?? {},
   };
 }
 
@@ -151,7 +154,7 @@ export function applyOptimisticMessageReaction(
   },
   type: MessageReactionType,
 ): MessageReactionSummary {
-  const baseReactors = summary?.reactors ?? [];
+  const baseReactors = Array.isArray(summary?.reactors) ? summary.reactors : [];
   const nowIso = new Date().toISOString();
   const existingIdx = baseReactors.findIndex((r) => r.userId === actor.id);
 
@@ -198,7 +201,7 @@ export function applyOptimisticMessageReactionRemove(
   actorId: string,
   type?: MessageReactionType,
 ): MessageReactionSummary {
-  if (!summary || summary.reactors.length === 0) {
+  if (!summary || !Array.isArray(summary.reactors) || summary.reactors.length === 0) {
     return createEmptyMessageReactionSummary();
   }
 
@@ -222,31 +225,34 @@ export function formatLastMessagePreview(message: ChatMessage): string {
   if (message.isRecalled) {
     return 'Tin nhắn đã được thu hồi';
   }
+  const attachments = Array.isArray(message.attachments)
+    ? message.attachments
+    : [];
   const trimmed = message.content?.trim() ?? '';
   if (message.type === 'TEXT') {
     return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
   }
   if (message.type === 'IMAGE') {
     if (trimmed) return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
-    return message.attachments.length > 1
-      ? `Đã gửi ${message.attachments.length} hình ảnh`
+    return attachments.length > 1
+      ? `Đã gửi ${attachments.length} hình ảnh`
       : 'Đã gửi một hình ảnh';
   }
   if (message.type === 'VIDEO') {
     if (trimmed) return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
-    return message.attachments.length > 1
-      ? `Đã gửi ${message.attachments.length} video`
+    return attachments.length > 1
+      ? `Đã gửi ${attachments.length} video`
       : 'Đã gửi một video';
   }
   if (message.type === 'AUDIO') {
     return 'Đã gửi một tin nhắn thoại';
   }
   if (message.type === 'FILE') {
-    if (message.attachments.length === 1 && message.attachments[0]?.fileName) {
-      return `Tệp đính kèm: ${message.attachments[0].fileName}`;
+    if (attachments.length === 1 && attachments[0]?.fileName) {
+      return `Tệp đính kèm: ${attachments[0].fileName}`;
     }
-    return message.attachments.length > 1
-      ? `Đã gửi ${message.attachments.length} tệp đính kèm`
+    return attachments.length > 1
+      ? `Đã gửi ${attachments.length} tệp đính kèm`
       : 'Đã gửi một tệp đính kèm';
   }
   if (message.type === 'POST') {

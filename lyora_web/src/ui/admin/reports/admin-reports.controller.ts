@@ -143,6 +143,7 @@ export function useAdminReportsController() {
     else next.set('tab', tab);
     setSearchParams(next, { replace: true });
     setSearchInput('');
+    setReasonFilter('ALL');
   };
 
   const handleRefresh = () => {

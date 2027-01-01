@@ -214,7 +214,16 @@ export default function SearchResultsView(): React.ReactElement {
         </div>
         <nav aria-label="Loại kết quả" className="mt-5 flex gap-2 overflow-x-auto">
           {tabs
-            .filter((tab) => controller.isAuthenticated || tab.id !== 'groups')
+            .filter((tab) => {
+              if (!controller.isAuthenticated && tab.id === 'groups') return false;
+              if (
+                controller.isHashtagSearch &&
+                (tab.id === 'people' || tab.id === 'groups')
+              ) {
+                return false;
+              }
+              return true;
+            })
             .map((tab) => (
             <button
               key={tab.id}

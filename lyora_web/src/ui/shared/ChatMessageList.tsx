@@ -141,12 +141,27 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     };
   }, []);
 
+  const findMessageElement = (
+    container: HTMLElement | null,
+    messageId: string,
+  ): HTMLElement | null => {
+    if (!container) return null;
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      return container.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(messageId)}"]`,
+      );
+    }
+    const items = container.querySelectorAll<HTMLElement>('[data-message-id]');
+    for (const el of items) {
+      if (el.dataset.messageId === messageId) return el;
+    }
+    return null;
+  };
+
   const handleJumpToMessage = useCallback((messageId: string) => {
     const container = scrollContainerRef.current;
     if (!container) return;
-    const target = container.querySelector<HTMLElement>(
-      `[data-message-id="${messageId}"]`,
-    );
+    const target = findMessageElement(container, messageId);
     if (!target) return;
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setHighlightedMessageId(messageId);
@@ -172,9 +187,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       externalJumpAttemptsRef.current = { id: externalJumpMessageId, count: 0 };
     }
     const container = scrollContainerRef.current;
-    const target = container?.querySelector<HTMLElement>(
-      `[data-message-id="${externalJumpMessageId}"]`,
-    );
+    const target = findMessageElement(container, externalJumpMessageId);
     if (target) {
       handleJumpToMessage(externalJumpMessageId);
       onExternalJumpHandled?.();

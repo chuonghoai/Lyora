@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  isApiError,
   useAuthStore,
   useClickOutside,
   useDebounce,
@@ -372,7 +373,15 @@ export function useAdminLayoutController() {
     ) {
       return;
     }
-    await markAllReadMutation.mutateAsync();
+    try {
+      await markAllReadMutation.mutateAsync();
+    } catch (error) {
+      toast.error(
+        isApiError(error)
+          ? error.message
+          : 'Không thể đánh dấu tất cả thông báo đã đọc. Vui lòng thử lại.',
+      );
+    }
   };
 
   const handleRetryNotifications = () => {

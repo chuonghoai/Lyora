@@ -161,17 +161,23 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
       // Fallback sang textarea phía dưới nếu clipboard API bị chặn
     }
   }
-  if (typeof document === 'undefined') return false;
+  if (typeof document === 'undefined' || !document.body) return false;
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', 'true');
   textarea.style.position = 'fixed';
   textarea.style.left = '-9999px';
   document.body.appendChild(textarea);
-  textarea.select();
-  const copied = document.execCommand('copy');
-  document.body.removeChild(textarea);
-  return copied;
+  try {
+    textarea.select();
+    return Boolean(document.execCommand('copy'));
+  } catch {
+    return false;
+  } finally {
+    if (textarea.parentNode) {
+      textarea.parentNode.removeChild(textarea);
+    }
+  }
 }
 
 function resolveDownloadExtension(attachment: MessageAttachment): string {
@@ -215,9 +221,11 @@ export async function downloadChatAttachment(
 ): Promise<void> {
   if (!attachment.url) return;
   const ext = resolveDownloadExtension(attachment);
+  const safeType = (attachment.type ?? 'file').toLowerCase();
+  const safeId = (attachment.id ?? String(Date.now())).slice(0, 8);
   const fileName =
     attachment.fileName?.trim() ||
-    `lyora-${attachment.type.toLowerCase()}-${attachment.id.slice(0, 8)}.${ext}`;
+    `lyora-${safeType}-${safeId}.${ext}`;
 
   try {
     const response = await fetch(attachment.url);

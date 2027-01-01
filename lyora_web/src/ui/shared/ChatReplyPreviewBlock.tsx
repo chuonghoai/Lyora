@@ -45,7 +45,9 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
   variant,
   isOutgoing = false,
 }) => {
-  const primaryAtt = attachments[0] ?? null;
+  const safeAttachments = Array.isArray(attachments) ? attachments : [];
+  const safeContent = (content ?? '').trim();
+  const primaryAtt = safeAttachments[0] ?? null;
   const isBubble = variant === 'bubble';
   const alignClass =
     isBubble && isOutgoing
@@ -117,9 +119,9 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
             alt={primaryAtt.fileName || 'Hình ảnh được trả lời'}
             className="h-full w-full object-cover rounded-none"
           />
-          {attachments.length > 1 && (
+          {safeAttachments.length > 1 && (
             <span className="absolute bottom-1.5 right-1.5 rounded-md bg-foreground/75 px-1.5 py-0.5 text-[11px] font-semibold text-card tabular-nums">
-              +{attachments.length - 1}
+              +{safeAttachments.length - 1}
             </span>
           )}
         </div>
@@ -155,9 +157,9 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
               />
             </span>
           </span>
-          {attachments.length > 1 && (
+          {safeAttachments.length > 1 && (
             <span className="absolute bottom-1.5 right-1.5 rounded-md bg-foreground/75 px-1.5 py-0.5 text-[11px] font-semibold text-card tabular-nums">
-              +{attachments.length - 1}
+              +{safeAttachments.length - 1}
             </span>
           )}
         </div>
@@ -312,7 +314,7 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
   return (
     <div className={`flex min-w-0 max-w-full flex-col gap-1 ${alignClass}`}>
       {headerLabel}
-      {content.trim() && (
+      {safeContent && (
         <span
           className={`max-w-full break-words whitespace-pre-wrap ${
             isBubble
@@ -320,7 +322,7 @@ export const ChatReplyPreviewBlock: React.FC<ChatReplyPreviewBlockProps> = ({
               : 'truncate text-xs text-muted'
           }`}
         >
-          {content.trim()}
+          {safeContent}
         </span>
       )}
     </div>

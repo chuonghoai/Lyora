@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Button } from '@/core';
+import { Button } from '../components/Button';
 
 interface Props {
   children: ReactNode;

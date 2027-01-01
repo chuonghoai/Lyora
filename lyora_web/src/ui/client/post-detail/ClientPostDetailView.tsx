@@ -296,6 +296,8 @@ export const ClientPostDetailView: React.FC = () => {
     }, 180);
   };
 
+  const { handleLoadMoreComments } = controller;
+
   useEffect(() => {
     if (
       !controller.post ||
@@ -310,7 +312,7 @@ export const ClientPostDetailView: React.FC = () => {
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          controller.handleLoadMoreComments();
+          handleLoadMoreComments();
         }
       },
       { rootMargin: '160px' },
@@ -319,11 +321,11 @@ export const ClientPostDetailView: React.FC = () => {
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [
-    controller,
     controller.post,
     controller.hasNextCommentsPage,
     controller.isFetchingNextComments,
     controller.comments.length,
+    handleLoadMoreComments,
   ]);
 
   const { rootComments, repliesByParentId } = useMemo(() => {
@@ -1136,7 +1138,9 @@ export const ClientPostDetailView: React.FC = () => {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
+                      if (!controller.isSubmittingComment) {
+                        e.currentTarget.form?.requestSubmit();
+                      }
                     }
                   }}
                   enableHashtag

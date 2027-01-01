@@ -288,7 +288,7 @@ export const SocialAutocompleteTextarea: React.FC<
                           )}
                         </span>
                         <span className="shrink-0 text-[11px] text-muted tabular-nums">
-                          {item.postsCount.toLocaleString('vi-VN')} bài viết
+                          {(item.postsCount ?? 0).toLocaleString('vi-VN')} bài viết
                         </span>
                       </button>
                     </li>
@@ -320,16 +320,16 @@ export const SocialAutocompleteTextarea: React.FC<
                           : 'text-foreground hover:bg-background'
                       }`}
                     >
-                      {user.avatarUrl ? (
+                          {user.avatarUrl ? (
                         <AppImage
                           src={user.avatarUrl}
-                          alt={user.fullName}
+                          alt={user.fullName ?? 'Người dùng Lyora'}
                           rounded
                           className="h-7 w-7 shrink-0 border border-border"
                         />
                       ) : (
                         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-primary-active">
-                          {user.fullName.charAt(0).toUpperCase()}
+                          {(user.fullName ?? '').trim().charAt(0).toUpperCase() || 'L'}
                         </span>
                       )}
                       <span className="min-w-0 flex-1">

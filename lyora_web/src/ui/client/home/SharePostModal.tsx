@@ -13,7 +13,7 @@ import {
   UsersIcon,
 } from './ClientIcons';
 import { PostAiModerationAlert } from './PostAiModerationAlert';
-import { PostAvatarChip } from './PostCard';
+import { PostAvatarChip } from './PostCardPrimitives';
 import { SharedPostEmbedCard } from './SharedPostEmbedCard';
 import { SharePostToFriendsModal } from './SharePostToFriendsModal';
 import { useSharePostModalController } from './share-post-modal.controller';

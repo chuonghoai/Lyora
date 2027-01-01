@@ -94,6 +94,7 @@ export function useClientPostDetailController() {
   const [replyingComment, setReplyingComment] =
     useState<ReplyingCommentTarget | null>(null);
   const commentPendingFileRef = useRef<File | null>(null);
+  const isSubmittingCommentRef = useRef(false);
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
 
   const [lightbox, setLightbox] = useState<MediaLightboxState | null>(null);
@@ -157,7 +158,8 @@ export function useClientPostDetailController() {
       } else if (lightbox) {
         setLightbox(null);
       } else if (editingPost) {
-        setEditingPost(null);
+        // PostEditModal handles Escape with its own busy/save guard
+        return;
       } else if (reactionsPopover) {
         setReactionsPopover(null);
       }
@@ -313,9 +315,11 @@ export function useClientPostDetailController() {
     if (!post) return;
     const shareUrl = `${window.location.origin}${getClientPostDetailPath(post.id)}`;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
+      if (!navigator.clipboard?.writeText) {
+        toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+        return;
       }
+      await navigator.clipboard.writeText(shareUrl);
       toast.success('Đã sao chép liên kết bài viết.');
     } catch {
       toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
@@ -406,9 +410,11 @@ export function useClientPostDetailController() {
     if (!post) return;
     const shareUrl = `${window.location.origin}${getClientPostDetailPath(post.id)}`;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
+      if (!navigator.clipboard?.writeText) {
+        toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+        return;
       }
+      await navigator.clipboard.writeText(shareUrl);
       toast.success('Đã sao chép liên kết bài viết!');
     } catch {
       toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
@@ -498,6 +504,13 @@ export function useClientPostDetailController() {
     e.preventDefault();
     if (!requireAuthForAction()) return;
     if (!post) return;
+    if (
+      isSubmittingCommentRef.current ||
+      createCommentMutation.isPending ||
+      uploadMediaMutation.isPending
+    ) {
+      return;
+    }
     const parsed = createCommentSchema.safeParse({
       content: commentDraft,
       media: commentMedia,
@@ -510,6 +523,7 @@ export function useClientPostDetailController() {
       return;
     }
 
+    isSubmittingCommentRef.current = true;
     try {
       let uploadedMedia = parsed.data.media ?? null;
       const pendingFile = commentPendingFileRef.current;
@@ -540,6 +554,8 @@ export function useClientPostDetailController() {
       toast.error(
         isApiError(err) ? err.message : 'Không thể gửi bình luận lúc này.',
       );
+    } finally {
+      isSubmittingCommentRef.current = false;
     }
   };
 
@@ -565,11 +581,17 @@ export function useClientPostDetailController() {
     setReplyingComment(null);
   };
 
+  const {
+    hasNextPage: hasNextCommentsPage,
+    isFetchingNextPage: isFetchingNextCommentsPage,
+    fetchNextPage: fetchNextCommentsPage,
+  } = commentsQuery;
+
   const handleLoadMoreComments = useCallback(() => {
-    if (commentsQuery.hasNextPage && !commentsQuery.isFetchingNextPage) {
-      void commentsQuery.fetchNextPage();
+    if (hasNextCommentsPage && !isFetchingNextCommentsPage) {
+      void fetchNextCommentsPage();
     }
-  }, [commentsQuery]);
+  }, [hasNextCommentsPage, isFetchingNextCommentsPage, fetchNextCommentsPage]);
 
   const handleOpenAppealModal = () => {
     if (!post) return;

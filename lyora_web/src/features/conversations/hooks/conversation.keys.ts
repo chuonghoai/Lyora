@@ -4,6 +4,8 @@ export const conversationKeys = {
   list: (params?: unknown) => [...conversationKeys.lists(), params] as const,
   details: () => [...conversationKeys.all, 'detail'] as const,
   detail: (id: string) => [...conversationKeys.details(), id] as const,
+  membersPrefix: (id: string) =>
+    [...conversationKeys.all, 'members', id] as const,
   members: (id: string, search = '') =>
     [...conversationKeys.all, 'members', id, search.trim()] as const,
   bans: (id: string) => [...conversationKeys.all, 'bans', id] as const,

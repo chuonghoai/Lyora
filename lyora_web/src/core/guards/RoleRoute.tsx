@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { isValidUserRole } from '@/core/storage';
 import { useAuthStore } from '@/core/store/authStore';
 import { toast } from '@/core/toast';
 import { isAdminRole, type UserRole } from '@/core/types';
@@ -21,8 +22,9 @@ export function resolveRoleAccess(params: {
   requireAuth: boolean;
 }): RoleAccessDecision {
   const { isAuthenticated, userRole, allowedRoles, requireAuth } = params;
+  const normalizedRole = isValidUserRole(userRole) ? userRole : null;
 
-  if (requireAuth && (!isAuthenticated || !userRole)) {
+  if (requireAuth && (!isAuthenticated || !normalizedRole)) {
     return {
       allowed: false,
       redirectTo: ROUTES.AUTH.LOGIN,
@@ -30,8 +32,8 @@ export function resolveRoleAccess(params: {
     };
   }
 
-  if (userRole && !allowedRoles.includes(userRole)) {
-    if (isAdminRole(userRole)) {
+  if (normalizedRole && !allowedRoles.includes(normalizedRole)) {
+    if (isAdminRole(normalizedRole)) {
       return {
         allowed: false,
         redirectTo: ROUTES.ADMIN.DASHBOARD,
@@ -82,10 +84,12 @@ export const RoleRoute: React.FC<RoleRouteProps> = ({
   });
 
   if (!decision.allowed) {
+    const safeTarget =
+      decision.redirectTo === location.pathname ? ROUTES.AUTH.LOGIN : decision.redirectTo;
     if (decision.reason === 'UNAUTHENTICATED') {
-      return <Navigate to={decision.redirectTo} state={{ from: location }} replace />;
+      return <Navigate to={safeTarget} state={{ from: location }} replace />;
     }
-    return <ForbiddenRedirect to={decision.redirectTo} warningMessage={decision.warningMessage} />;
+    return <ForbiddenRedirect to={safeTarget} warningMessage={decision.warningMessage} />;
   }
 
   return <Outlet />;

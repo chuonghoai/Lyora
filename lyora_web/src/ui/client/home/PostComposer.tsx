@@ -19,7 +19,7 @@ import { SocialAutocompleteTextarea } from '@/ui/shared/SocialAutocompleteTextar
 import { SocialRichText } from '@/ui/shared/SocialRichText';
 import { PostAiModerationAlert } from './PostAiModerationAlert';
 import { PostAiSuggestionPanel } from './PostAiSuggestionPanel';
-import { PostAudioPlayer, PostMediaGallery } from './PostCard';
+import { PostAudioPlayer, PostMediaGallery } from './PostCardPrimitives';
 
 export interface PostComposerProps {
   controller: PostFeedController;

@@ -15,7 +15,10 @@ export const REPORT_STATUS_META: Record<ReportStatus, { label: string; className
 };
 
 export const StatusChip: React.FC<{ status: ReportStatus }> = ({ status }) => {
-  const meta = REPORT_STATUS_META[status];
+  const meta = REPORT_STATUS_META[status] ?? {
+    label: status,
+    className: 'bg-background text-muted border border-border',
+  };
   return (
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${meta.className}`}
@@ -62,9 +65,10 @@ export const UserAvatar: React.FC<{ user: ReportUserSummary; size?: 'sm' | 'md' 
 
 export function describeResolution(item: AdminReportCase): string | null {
   if (!item.resolution) return null;
-  const parts = [REPORT_ACTION_LABELS[item.resolution.action ?? 'NONE']];
+  const actionKey = item.resolution.action ?? 'NONE';
+  const parts = [REPORT_ACTION_LABELS[actionKey] ?? actionKey];
   if (item.resolution.ownerLocked && item.resolution.action !== 'LOCK_USER') {
-    parts.push(REPORT_ACTION_LABELS.LOCK_USER.toLowerCase());
+    parts.push((REPORT_ACTION_LABELS.LOCK_USER ?? 'Khóa tài khoản').toLowerCase());
   }
   return parts.join(' + ');
 }

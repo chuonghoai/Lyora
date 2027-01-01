@@ -69,7 +69,7 @@ export const ChatMessageReactionsModal: React.FC<
   const availableTabs = useMemo(() => {
     if (!summary) return [];
     return CHAT_REACTION_OPTIONS.filter(
-      (opt) => (summary.breakdown[opt.type] ?? 0) > 0,
+      (opt) => (summary.breakdown?.[opt.type] ?? 0) > 0,
     );
   }, [summary]);
 
@@ -77,21 +77,21 @@ export const ChatMessageReactionsModal: React.FC<
     if (
       activeTab !== 'ALL' &&
       summary &&
-      (summary.breakdown[activeTab] ?? 0) <= 0
+      (summary.breakdown?.[activeTab] ?? 0) <= 0
     ) {
       setActiveTab('ALL');
     }
   }, [activeTab, summary]);
 
   const filteredReactors = useMemo<MessageReactorSummary[]>(() => {
-    const all = summary?.reactors ?? [];
+    const all = Array.isArray(summary?.reactors) ? summary.reactors : [];
     if (activeTab === 'ALL') return all;
     return all
-      .filter((r) => (r.breakdown[activeTab] ?? 0) > 0)
+      .filter((r) => (r?.breakdown?.[activeTab] ?? 0) > 0)
       .sort(
         (a, b) =>
-          (b.breakdown[activeTab] ?? 0) - (a.breakdown[activeTab] ?? 0) ||
-          b.lastReactedAt.localeCompare(a.lastReactedAt),
+          (b?.breakdown?.[activeTab] ?? 0) - (a?.breakdown?.[activeTab] ?? 0) ||
+          (b?.lastReactedAt ?? '').localeCompare(a?.lastReactedAt ?? ''),
       );
   }, [activeTab, summary?.reactors]);
 
@@ -160,7 +160,7 @@ export const ChatMessageReactionsModal: React.FC<
             </button>
 
             {availableTabs.map((opt) => {
-              const count = summary?.breakdown[opt.type] ?? 0;
+              const count = summary?.breakdown?.[opt.type] ?? 0;
               const isSelected = activeTab === opt.type;
               return (
                 <button
@@ -204,16 +204,18 @@ export const ChatMessageReactionsModal: React.FC<
               const isMe = Boolean(
                 currentUserId && reactor.userId === currentUserId,
               );
-              const initial = reactor.fullName.charAt(0).toUpperCase() || 'L';
+              const safeFullName = (reactor.fullName ?? '').trim() || 'Người dùng Lyora';
+              const initial = safeFullName.charAt(0).toUpperCase() || 'L';
               const reactorTypes = MESSAGE_REACTION_TYPES.filter(
-                (t) => (reactor.breakdown[t] ?? 0) > 0,
+                (t) => (reactor?.breakdown?.[t] ?? 0) > 0,
               ).sort(
-                (a, b) => (reactor.breakdown[b] ?? 0) - (reactor.breakdown[a] ?? 0),
+                (a, b) =>
+                  (reactor?.breakdown?.[b] ?? 0) - (reactor?.breakdown?.[a] ?? 0),
               );
               const displayCount =
                 activeTab === 'ALL'
                   ? reactor.totalCount
-                  : (reactor.breakdown[activeTab] ?? 0);
+                  : (reactor?.breakdown?.[activeTab] ?? 0);
 
               const canOpenProfile = Boolean(onOpenUserProfile && !isMe);
 

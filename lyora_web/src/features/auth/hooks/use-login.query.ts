@@ -6,20 +6,25 @@ import { authKeys } from './auth.keys';
 export type UseLoginMutationOptions = Omit<
   UseMutationOptions<AuthSession, unknown, LoginCredentials>,
   'mutationFn'
->;
+> & {
+  getRememberMe?: () => boolean;
+};
 
 export function useLoginMutation(options?: UseLoginMutationOptions) {
   const queryClient = useQueryClient();
+  const { getRememberMe, ...mutationOptions } = options ?? {};
 
   return useMutation({
-    ...options,
+    ...mutationOptions,
     mutationFn: async (credentials: LoginCredentials) => {
-      return authService.login(credentials);
+      return authService.login(credentials, {
+        rememberMe: getRememberMe ? getRememberMe() : true,
+      });
     },
     onSuccess: (...args) => {
       queryClient.clear();
       queryClient.invalidateQueries({ queryKey: authKeys.session() });
-      options?.onSuccess?.(...args);
+      mutationOptions.onSuccess?.(...args);
     },
   });
 }

@@ -16,6 +16,7 @@ export const AppImage: React.FC<AppImageProps> = ({
   rounded = false,
   objectFit,
   className = '',
+  onError,
   ...props
 }) => {
   const [imageSrc, setImageSrc] = useState<string>(src || fallbackSrc);
@@ -26,11 +27,12 @@ export const AppImage: React.FC<AppImageProps> = ({
     setHasError(false);
   }, [src, fallbackSrc]);
 
-  const handleError = () => {
+  const handleError = (event: React.SyntheticEvent<HTMLImageElement, Event>) => {
     if (!hasError) {
       setHasError(true);
       setImageSrc(fallbackSrc);
     }
+    onError?.(event);
   };
 
   const hasExplicitObjectFit = /\bobject-(contain|cover|fill|none|scale-down)\b/.test(
@@ -49,10 +51,10 @@ export const AppImage: React.FC<AppImageProps> = ({
     <img
       src={imageSrc}
       alt={alt}
-      onError={handleError}
       className={`${resolvedObjectFit} ${rounded ? 'rounded-full' : 'rounded-lg'} ${className}`.trim()}
       loading="lazy"
       {...props}
+      onError={handleError}
     />
   );
 };

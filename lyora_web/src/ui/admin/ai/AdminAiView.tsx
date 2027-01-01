@@ -90,7 +90,14 @@ export const AdminAiView: React.FC = () => {
       ) : (
         <>
           {/* 4-Cell Divided KPI Ledger Strip */}
-          <section aria-label="Trạng thái vận hành AI hiện hành">
+          {controller.isOverviewError ? (
+            <ErrorState
+              title="Không thể tải thống kê tổng quan AI"
+              description="Kết nối tới dữ liệu tổng quan AI gặp gián đoạn. Vui lòng thử lại."
+              onRetry={controller.handleRetryOverview}
+            />
+          ) : (
+            <section aria-label="Trạng thái vận hành AI hiện hành">
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
               <div className="p-5 space-y-1.5">
                 <p className="text-xs font-medium text-muted">
@@ -177,10 +184,19 @@ export const AdminAiView: React.FC = () => {
               </div>
             </div>
           </section>
+          )}
 
           <AdminAiInfrastructureCard controller={controller} />
 
-          <AdminAiFeatureControlPanel controller={controller} />
+          {controller.isSettingsError ? (
+            <ErrorState
+              title="Không thể tải cấu hình tính năng AI"
+              description="Không thể lấy cấu hình AI hiện hành từ máy chủ. Vui lòng thử lại."
+              onRetry={controller.handleRetrySettings}
+            />
+          ) : (
+            <AdminAiFeatureControlPanel controller={controller} />
+          )}
         </>
       )}
 

@@ -126,6 +126,8 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
   const failedJobsRef = useRef<Map<string, FailedAiSendJob>>(new Map());
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const isStartingRecordingRef = useRef<boolean>(false);
+  const recordingSessionRef = useRef<number>(0);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
   const recordDurationRef = useRef<number>(0);
@@ -145,8 +147,9 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
     const seen = new Set<string>();
     const combined: AiChatMessage[] = [];
     for (const page of orderedPages) {
-      for (const item of page.items) {
-        if (seen.has(item.id)) continue;
+      const pageItems = Array.isArray(page?.items) ? page.items : [];
+      for (const item of pageItems) {
+        if (!item || seen.has(item.id)) continue;
         seen.add(item.id);
         combined.push(item);
       }
@@ -180,6 +183,7 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
       mediaStreamRef.current = null;
     }
     mediaRecorderRef.current = null;
+    isStartingRecordingRef.current = false;
     setIsRecordingAudio(false);
     setRecordingLevels([]);
   }, []);
@@ -198,6 +202,8 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
         }
       }
       optimisticBlobUrlsRef.current.clear();
+      recordingSessionRef.current += 1;
+      isStartingRecordingRef.current = false;
       if (
         mediaRecorderRef.current &&
         mediaRecorderRef.current.state !== 'inactive'
@@ -454,7 +460,7 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
   }, []);
 
   const handleStartRecording = useCallback(async () => {
-    if (isStreaming || isRecordingAudio) return;
+    if (isStreaming || isRecordingAudio || isStartingRecordingRef.current) return;
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices?.getUserMedia ||
@@ -464,8 +470,15 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
       return;
     }
 
+    const sessionId = ++recordingSessionRef.current;
+    isStartingRecordingRef.current = true;
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (recordingSessionRef.current !== sessionId) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
 
       const mimeType = resolveRecorderMimeType();
@@ -483,6 +496,28 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
           audioChunksRef.current.push(event.data);
         }
       };
+
+      recorder.onerror = () => {
+        cancelRecordingFlagRef.current = true;
+        stopRecordingResources();
+        toast.error('Đã xảy ra lỗi khi thu âm. Vui lòng thử lại.');
+      };
+
+      stream.getTracks().forEach((track) => {
+        track.onended = () => {
+          if (mediaStreamRef.current === stream) {
+            if (
+              mediaRecorderRef.current &&
+              mediaRecorderRef.current.state !== 'inactive'
+            ) {
+              cancelRecordingFlagRef.current = true;
+              mediaRecorderRef.current.stop();
+            } else {
+              stopRecordingResources();
+            }
+          }
+        };
+      });
 
       recorder.onstop = () => {
         const wasCancelled = cancelRecordingFlagRef.current;
@@ -549,6 +584,7 @@ export function useAiRealtimeChat(options: UseAiRealtimeChatOptions) {
 
       mediaRecorderRef.current = recorder;
       recorder.start(200);
+      isStartingRecordingRef.current = false;
       setIsRecordingAudio(true);
 
       recordTimerRef.current = window.setInterval(() => {

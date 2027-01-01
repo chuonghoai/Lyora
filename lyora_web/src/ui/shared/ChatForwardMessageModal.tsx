@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppImage, Button, Input, LoadingSpinner } from '@/core';
+import { AppImage, Button, Input, LoadingSpinner, isApiError, toast } from '@/core';
 import {
   formatLastMessagePreview,
   type ChatMessage,
@@ -38,7 +38,7 @@ export interface ChatForwardMessageModalProps {
   onForwardToTarget: (
     message: ChatMessage,
     target: ForwardTargetConversation,
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
 }
 
 export const ChatForwardMessageModal: React.FC<
@@ -99,7 +99,7 @@ export const ChatForwardMessageModal: React.FC<
     if (!query) return targets;
     return targets.filter(
       (item) =>
-        item.title.toLowerCase().includes(query) ||
+        (item.title ?? '').toLowerCase().includes(query) ||
         (item.subtitle ?? '').toLowerCase().includes(query),
     );
   }, [effectiveSearch, targets]);
@@ -110,7 +110,7 @@ export const ChatForwardMessageModal: React.FC<
     if (!query) return extraTargets;
     return extraTargets.filter(
       (item) =>
-        item.title.toLowerCase().includes(query) ||
+        (item.title ?? '').toLowerCase().includes(query) ||
         (item.subtitle ?? '').toLowerCase().includes(query),
     );
   }, [effectiveSearch, extraTargets, onSearchChange]);
@@ -132,8 +132,18 @@ export const ChatForwardMessageModal: React.FC<
     if (sendingTargetKey) return;
     setSendingTargetKey(key);
     try {
-      await onForwardToTarget(message, target);
-      setSentKeys((prev) => ({ ...prev, [key]: true }));
+      const result = await onForwardToTarget(message, target);
+      if (result !== false) {
+        setSentKeys((prev) => ({ ...prev, [key]: true }));
+      }
+    } catch (error: unknown) {
+      toast.error(
+        isApiError(error)
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Không thể chuyển tiếp tin nhắn',
+      );
     } finally {
       setSendingTargetKey(null);
     }
@@ -143,7 +153,8 @@ export const ChatForwardMessageModal: React.FC<
     const key = `${target.kind ?? 'CONVERSATION'}:${target.scope}:${target.id}`;
     const isSendingThis = sendingTargetKey === key;
     const isAlreadySent = Boolean(sentKeys[key]);
-    const initial = target.title.charAt(0).toUpperCase() || 'L';
+    const safeTitle = (target.title ?? '').trim();
+    const initial = safeTitle.charAt(0).toUpperCase() || 'L';
 
     return (
       <div

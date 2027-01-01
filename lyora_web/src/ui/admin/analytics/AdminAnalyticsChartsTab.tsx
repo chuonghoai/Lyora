@@ -95,7 +95,7 @@ export const AdminAnalyticsChartsTab: React.FC<
     const enabled = featureStatusMap.get(item.feature);
     return {
       key: item.feature,
-      label: AI_FEATURE_META[item.feature].label,
+      label: AI_FEATURE_META[item.feature]?.label ?? item.feature,
       value: item.totalCalls,
       sharePct: item.sharePct,
       statusDot:
@@ -450,7 +450,7 @@ export const AdminAnalyticsChartsTab: React.FC<
                   <div className="flex flex-wrap gap-3 text-muted tabular-nums">
                     {chat.byStatus.map((item) => (
                       <span key={item.status}>
-                        {AI_CHAT_STATUS_LABELS[item.status]}:{' '}
+                        {AI_CHAT_STATUS_LABELS[item.status] ?? item.status}:{' '}
                         <strong className="text-foreground">
                           {item.count}
                         </strong>

@@ -161,7 +161,9 @@ export const ViolationWarningsView: React.FC = () => {
         ) : (
           <>
             {controller.items.map((item) => {
-              const style = ACTION_STYLES[item.action];
+              const style = ACTION_STYLES[item.action] ?? ACTION_STYLES.WARN;
+              const actionLabel =
+                VIOLATION_WARNING_ACTION_LABELS[item.action] ?? 'Cảnh cáo';
               const postStatus = postStatusLabel(item);
               const isHighlighted = controller.highlightedId === item.id;
               return (
@@ -185,7 +187,7 @@ export const ViolationWarningsView: React.FC = () => {
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-sm sm:text-base font-semibold text-foreground">
-                          {VIOLATION_WARNING_ACTION_LABELS[item.action]}
+                          {actionLabel}
                           {item.targetType === 'POST' ? ' · Bài viết' : ' · Tài khoản'}
                         </h2>
                         {!item.isRead && (

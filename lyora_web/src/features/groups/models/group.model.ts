@@ -33,11 +33,11 @@ const baseGroupObjectSchema = z.object({
     .optional(),
   avatarUrl: z.string().nullable().optional(),
   coverUrl: z.string().nullable().optional(),
-  privacy: z.enum(['PUBLIC', 'PRIVATE']).default('PUBLIC'),
+  privacy: z.enum(['PUBLIC', 'PRIVATE']).optional(),
   joinPolicy: z
     .enum(['OPEN', 'APPROVAL_REQUIRED', 'QUESTIONS_REQUIRED'])
-    .default('OPEN'),
-  requirePostApproval: z.boolean().default(false),
+    .optional(),
+  requirePostApproval: z.boolean().optional(),
   joinQuestions: z
     .array(groupJoinQuestionSchema)
     .max(3, 'Tối đa 3 câu hỏi xét duyệt')

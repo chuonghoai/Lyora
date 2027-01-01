@@ -254,9 +254,18 @@ export function useProfileController() {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (unfriendTarget) {
-        setUnfriendTarget(null);
+        if (!unfriendMutation.isPending) {
+          setUnfriendTarget(null);
+        }
       } else if (isEditModalOpen) {
-        setIsEditModalOpen(false);
+        if (
+          !updateProfileMutation.isPending &&
+          !uploadProfileImageMutation.isPending
+        ) {
+          releasePendingMediaPreviews();
+          setIsEditModalOpen(false);
+          setEditErrors({});
+        }
       } else if (isFriendMenuOpen) {
         setIsFriendMenuOpen(false);
       } else if (isProfileMoreMenuOpen) {
@@ -265,7 +274,15 @@ export function useProfileController() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [unfriendTarget, isEditModalOpen, isFriendMenuOpen, isProfileMoreMenuOpen]);
+  }, [
+    unfriendTarget,
+    unfriendMutation.isPending,
+    isEditModalOpen,
+    updateProfileMutation.isPending,
+    uploadProfileImageMutation.isPending,
+    isFriendMenuOpen,
+    isProfileMoreMenuOpen,
+  ]);
 
   const toProfileFriendSummary = (
     friend: FriendDiscoveryItem,
@@ -326,7 +343,7 @@ export function useProfileController() {
 
   const resolvedTargetAuthorId = isOwnProfile
     ? (profile?.id ?? currentUser?.id)
-    : (profile?.id ?? (userId && userId !== "me" ? userId : undefined));
+    : profile?.id;
 
   const postFeed = usePostFeedController({
     limit: 10,
@@ -503,9 +520,11 @@ export function useProfileController() {
     const path = getClientProfilePath(profile.id, currentUser?.id);
     const shareUrl = `${window.location.origin}${path}`;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
+      if (!navigator.clipboard?.writeText) {
+        toast.info("Không thể truy cập bộ nhớ tạm trên trình duyệt.");
+        return;
       }
+      await navigator.clipboard.writeText(shareUrl);
       toast.success("Đã sao chép liên kết trang cá nhân.");
     } catch {
       toast.info("Không thể truy cập bộ nhớ tạm trên trình duyệt.");

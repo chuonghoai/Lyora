@@ -75,7 +75,16 @@ export const AdminMessagesView: React.FC = () => {
         ) : ctrl.selectedConversationId || ctrl.draftDirectAdmin || ctrl.isLoadingDraftAdmin ? (
           <AdminConversationWorkspace controller={ctrl} />
         ) : (
-          <div className="flex h-full flex-1 items-center justify-center p-6">
+          <div className="flex h-full flex-1 flex-col items-center justify-center gap-4 p-6">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={ctrl.handleBackToList}
+              aria-label="Quay lại danh sách hội thoại"
+              className="md:hidden self-start"
+            >
+              Quay lại danh sách hội thoại
+            </Button>
             <EmptyState
               icon={<MessageSquareIcon className="w-6 h-6" />}
               title="Chọn một cuộc hội thoại để bắt đầu"

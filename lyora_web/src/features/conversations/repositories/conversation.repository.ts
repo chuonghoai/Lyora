@@ -117,7 +117,7 @@ export class ConversationRepository implements IConversationRepository {
     return apiClient.get<
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${id}`);
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(id)}`);
   }
 
   async createDirectConversation(
@@ -166,7 +166,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${payload.conversationId}/title`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(payload.conversationId)}/title`,
       body,
     );
   }
@@ -178,7 +178,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<AddGroupMembersResponse>,
       ApiResponse<AddGroupMembersResponse>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${payload.conversationId}/members`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(payload.conversationId)}/members`,
       { memberIds: payload.memberIds },
     );
   }
@@ -204,7 +204,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/ai-summary`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/ai-summary`,
       { enabled },
     );
   }
@@ -217,7 +217,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/ai-summary/respond`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/ai-summary/respond`,
       { accept },
     );
   }
@@ -229,7 +229,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/ai-summary/pending`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/ai-summary/pending`,
     );
   }
 
@@ -241,7 +241,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/settings`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/settings`,
       { requireJoinApproval },
     );
   }
@@ -252,7 +252,7 @@ export class ConversationRepository implements IConversationRepository {
     return apiClient.get<
       ApiResponse<GroupBanItem[]>,
       ApiResponse<GroupBanItem[]>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/bans`);
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/bans`);
   }
 
   async banGroupMember(
@@ -263,7 +263,7 @@ export class ConversationRepository implements IConversationRepository {
     return apiClient.post<
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/bans`, {
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/bans`, {
       userId,
       reason,
     });
@@ -277,7 +277,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<{ success: boolean }>,
       ApiResponse<{ success: boolean }>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/bans/${userId}`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/bans/${encodeURIComponent(userId)}`,
     );
   }
 
@@ -288,7 +288,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<ConversationJoinRequestItem[]>,
       ApiResponse<ConversationJoinRequestItem[]>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/join-requests`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/join-requests`,
     );
   }
 
@@ -300,7 +300,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<{ status: 'APPROVED' | 'PENDING_USER_CONSENT' }>,
       ApiResponse<{ status: 'APPROVED' | 'PENDING_USER_CONSENT' }>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/join-requests/${requestId}/approve`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/join-requests/${encodeURIComponent(requestId)}/approve`,
     );
   }
 
@@ -312,7 +312,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<{ success: boolean }>,
       ApiResponse<{ success: boolean }>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/join-requests/${requestId}/reject`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/join-requests/${encodeURIComponent(requestId)}/reject`,
     );
   }
 
@@ -333,7 +333,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<{ success: boolean; conversationId: string }>,
       ApiResponse<{ success: boolean; conversationId: string }>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/invitations/${requestId}/consent`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/invitations/${encodeURIComponent(requestId)}/consent`,
       { accept },
     );
   }
@@ -345,7 +345,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${payload.conversationId}/members/${payload.userId}`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(payload.conversationId)}/members/${encodeURIComponent(payload.userId)}`,
     );
   }
 
@@ -356,7 +356,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<ConversationDetail>,
       ApiResponse<ConversationDetail>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${payload.conversationId}/transfer-owner`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(payload.conversationId)}/transfer-owner`,
       { newOwnerId: payload.newOwnerId },
     );
   }
@@ -368,7 +368,7 @@ export class ConversationRepository implements IConversationRepository {
       ApiResponse<GroupActionResponse>,
       ApiResponse<GroupActionResponse>
     >(
-      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${payload.conversationId}/leave`,
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(payload.conversationId)}/leave`,
       { newOwnerId: payload.newOwnerId },
     );
   }
@@ -379,7 +379,7 @@ export class ConversationRepository implements IConversationRepository {
     return apiClient.delete<
       ApiResponse<GroupActionResponse>,
       ApiResponse<GroupActionResponse>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${payload.conversationId}`);
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(payload.conversationId)}`);
   }
 }
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppImage, Button, Input, toast } from '@/core';
 import {
   useUploadGroupImageMutation,
@@ -41,7 +41,22 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
   ]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setName('');
+    setDescription('');
+    setPrivacy('PUBLIC');
+    setJoinPolicy('OPEN');
+    setRequirePostApproval(false);
+    setAvatarUrl(null);
+    setCoverUrl(null);
+    setQuestions([{ id: 'q-1', question: '', required: true }]);
+    setErrorMessage(null);
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const isBusy = isSubmitting || uploadMutation.isPending;
 
   const handleUploadImage = async (
     file: File | undefined,
@@ -116,7 +131,7 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
       aria-modal="true"
       aria-label="Tạo hội nhóm cộng đồng mới"
       onClick={() => {
-        if (!isSubmitting) onClose();
+        if (!isBusy) onClose();
       }}
     >
       <div
@@ -132,7 +147,7 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
           </div>
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={isBusy}
             onClick={onClose}
             aria-label="Đóng hộp thoại"
             className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-background hover:text-foreground cursor-pointer"
@@ -175,7 +190,11 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   className="hidden"
-                  onChange={(e) => void handleUploadImage(e.target.files?.[0], 'cover')}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    void handleUploadImage(file, 'cover');
+                  }}
                 />
               </label>
             </div>
@@ -201,7 +220,11 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   className="hidden"
-                  onChange={(e) => void handleUploadImage(e.target.files?.[0], 'avatar')}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    void handleUploadImage(file, 'avatar');
+                  }}
                 />
               </label>
             </div>
@@ -386,7 +409,7 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
             <Button
               type="button"
               variant="outline"
-              disabled={isSubmitting}
+              disabled={isBusy}
               onClick={onClose}
             >
               Hủy
@@ -394,7 +417,7 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
             <Button
               type="submit"
               variant="primary"
-              isLoading={isSubmitting || uploadMutation.isPending}
+              isLoading={isBusy}
             >
               Tạo hội nhóm
             </Button>

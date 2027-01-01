@@ -184,10 +184,12 @@ export function useClientLayoutController() {
     () => searchParams.get("q") ?? "",
   );
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [recentSearches, setRecentSearches] = useState<string[]>(
-    () =>
-      localStorageService.getItem<string[]>(SEARCH_HISTORY_STORAGE_KEY) ?? [],
-  );
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    const raw = localStorageService.getItem<unknown>(SEARCH_HISTORY_STORAGE_KEY);
+    return Array.isArray(raw)
+      ? raw.filter((item): item is string => typeof item === "string")
+      : [];
+  });
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [accountMenuPanel, setAccountMenuPanel] =
     useState<AccountMenuPanel>("main");
@@ -558,9 +560,12 @@ export function useClientLayoutController() {
     const normalized = query.trim();
     if (normalized.length < 2) return;
     setRecentSearches((previous) => {
+      const safePrev = Array.isArray(previous)
+        ? previous.filter((item): item is string => typeof item === "string")
+        : [];
       const next = [
         normalized,
-        ...previous.filter(
+        ...safePrev.filter(
           (item) => item.toLowerCase() !== normalized.toLowerCase(),
         ),
       ].slice(0, 6);
@@ -591,7 +596,10 @@ export function useClientLayoutController() {
   };
   const handleRemoveRecentSearch = (query: string) => {
     setRecentSearches((previous) => {
-      const next = previous.filter((item) => item !== query);
+      const safePrev = Array.isArray(previous)
+        ? previous.filter((item): item is string => typeof item === "string")
+        : [];
+      const next = safePrev.filter((item) => item !== query);
       localStorageService.setItem(SEARCH_HISTORY_STORAGE_KEY, next);
       return next;
     });

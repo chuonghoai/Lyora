@@ -780,6 +780,13 @@ export default function GroupDetailView(): React.ReactElement {
 
               {controller.isLoadingRequests ? (
                 <LoadingState variant="skeleton-list" count={3} label="Đang tải yêu cầu..." />
+              ) : controller.isRequestsError ? (
+                <ErrorState
+                  compact
+                  title="Không thể tải danh sách yêu cầu gia nhập"
+                  description="Vui lòng thử lại sau giây lát."
+                  onRetry={controller.handleRetryRequests}
+                />
               ) : controller.joinRequests.length === 0 ? (
                 <EmptyState
                   compact
@@ -860,6 +867,38 @@ export default function GroupDetailView(): React.ReactElement {
                   ))}
                 </div>
               )}
+
+              {!controller.isRequestsError &&
+                controller.requestsMeta &&
+                controller.requestsMeta.totalPages > 1 && (
+                  <div className="flex items-center justify-center gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!controller.requestsMeta.hasPrevPage}
+                      onClick={() =>
+                        controller.handleChangeRequestsPage(controller.requestsPage - 1)
+                      }
+                      className="h-8 px-3 text-xs"
+                    >
+                      Trang trước
+                    </Button>
+                    <span className="text-xs text-muted tabular-nums">
+                      Trang {controller.requestsMeta.page} / {controller.requestsMeta.totalPages}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!controller.requestsMeta.hasNextPage}
+                      onClick={() =>
+                        controller.handleChangeRequestsPage(controller.requestsPage + 1)
+                      }
+                      className="h-8 px-3 text-xs"
+                    >
+                      Trang sau
+                    </Button>
+                  </div>
+                )}
             </section>
           )}
 
@@ -903,6 +942,13 @@ export default function GroupDetailView(): React.ReactElement {
 
               {controller.isLoadingPendingPosts ? (
                 <LoadingState variant="skeleton-cards" count={2} label="Đang tải bài chờ duyệt..." />
+              ) : controller.isPendingPostsError ? (
+                <ErrorState
+                  compact
+                  title="Không thể tải danh sách bài viết chờ duyệt"
+                  description="Vui lòng thử lại sau giây lát."
+                  onRetry={controller.handleRetryPendingPosts}
+                />
               ) : controller.pendingPosts.length === 0 ? (
                 <EmptyState
                   icon={<ShieldCheckIcon className="w-6 h-6" />}
@@ -924,6 +970,43 @@ export default function GroupDetailView(): React.ReactElement {
                   ))}
                 </div>
               )}
+
+              {!controller.isPendingPostsError &&
+                controller.pendingPostsMeta &&
+                controller.pendingPostsMeta.totalPages > 1 && (
+                  <div className="flex items-center justify-center gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!controller.pendingPostsMeta.hasPrevPage}
+                      onClick={() =>
+                        controller.handleChangePendingPostsPage(
+                          controller.pendingPostsPage - 1,
+                        )
+                      }
+                      className="h-8 px-3 text-xs"
+                    >
+                      Trang trước
+                    </Button>
+                    <span className="text-xs text-muted tabular-nums">
+                      Trang {controller.pendingPostsMeta.page} /{' '}
+                      {controller.pendingPostsMeta.totalPages}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!controller.pendingPostsMeta.hasNextPage}
+                      onClick={() =>
+                        controller.handleChangePendingPostsPage(
+                          controller.pendingPostsPage + 1,
+                        )
+                      }
+                      className="h-8 px-3 text-xs"
+                    >
+                      Trang sau
+                    </Button>
+                  </div>
+                )}
             </section>
           )}
 
@@ -991,6 +1074,9 @@ export default function GroupDetailView(): React.ReactElement {
         isOpen={controller.isTransferOwnerModalOpen}
         groupName={group.name}
         candidates={controller.transferOwnerCandidates}
+        isLoading={controller.isLoadingTransferCandidates}
+        isError={controller.isTransferCandidatesError}
+        onRetry={controller.handleRetryTransferCandidates}
         isSubmitting={controller.isTransferringOwner}
         onClose={controller.handleCloseTransferOwnerModal}
         onConfirmTransfer={controller.handleTransferOwnerAndContinue}

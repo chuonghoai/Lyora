@@ -422,7 +422,10 @@ const AccountAppealsList: React.FC<{ controller: ReturnType<typeof useAdminRepor
   return (
     <ul className="divide-y divide-border">
       {controller.appeals.map((appeal) => {
-        const statusMeta = APPEAL_STATUS_META[appeal.status];
+        const statusMeta = APPEAL_STATUS_META[appeal.status] ?? {
+          label: appeal.status,
+          className: 'bg-background text-muted border border-border',
+        };
         return (
           <li key={appeal.id} className="space-y-3 p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">

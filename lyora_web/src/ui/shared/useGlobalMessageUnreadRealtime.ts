@@ -130,7 +130,9 @@ export function useGlobalMessageUnreadRealtime() {
         !payload.messageId ||
         !payload.conversationId ||
         !payload.scope ||
-        !payload.reactions
+        !payload.reactions ||
+        !Array.isArray(payload.reactions.reactors) ||
+        !payload.reactions.breakdown
       ) {
         return;
       }

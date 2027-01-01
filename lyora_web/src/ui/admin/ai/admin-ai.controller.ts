@@ -334,6 +334,14 @@ export function useAdminAiController() {
     void Promise.all([settingsQuery.refetch(), overviewQuery.refetch()]);
   };
 
+  const handleRetrySettings = () => {
+    void settingsQuery.refetch();
+  };
+
+  const handleRetryOverview = () => {
+    void overviewQuery.refetch();
+  };
+
   const handleNavigateAnalytics = () => {
     navigate(ROUTES.ADMIN.ANALYTICS);
   };
@@ -351,6 +359,8 @@ export function useAdminAiController() {
     isDirty,
     isLoading: settingsQuery.isLoading || overviewQuery.isLoading,
     isError: settingsQuery.isError && overviewQuery.isError,
+    isSettingsError: settingsQuery.isError,
+    isOverviewError: overviewQuery.isError,
     isSaving: updateSettingsMutation.isPending,
     isCheckingHealth: healthCheckMutation.isPending,
     isRunningTagging: runTaggingMutation.isPending,
@@ -373,6 +383,8 @@ export function useAdminAiController() {
     handleRetryFailedTagging,
     handleRefreshAll,
     handleRetryLoad,
+    handleRetrySettings,
+    handleRetryOverview,
     handleNavigateAnalytics,
     handleNavigateAiReviewsQueue,
   };

@@ -127,7 +127,7 @@ export function useBanGroupMemberMutation() {
         queryKey: conversationKeys.bans(updated.id),
       });
       void queryClient.invalidateQueries({
-        queryKey: conversationKeys.members(updated.id),
+        queryKey: conversationKeys.membersPrefix(updated.id),
       });
       void queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
     },
@@ -182,7 +182,7 @@ export function useApproveJoinRequestMutation() {
         queryKey: conversationKeys.detail(vars.conversationId),
       });
       void queryClient.invalidateQueries({
-        queryKey: conversationKeys.members(vars.conversationId),
+        queryKey: conversationKeys.membersPrefix(vars.conversationId),
       });
       void queryClient.invalidateQueries({ queryKey: conversationKeys.lists() });
     },

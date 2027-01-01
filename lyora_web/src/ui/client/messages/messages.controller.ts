@@ -148,7 +148,9 @@ export function useMessagesController() {
   });
 
   const activeConversationQuery = useConversationDetailQuery(
-    selectedConversationId,
+    selectedConversationId && !selectedConversationId.includes('/')
+      ? selectedConversationId
+      : null,
   );
 
   const friendsQuery = useConversationFriendsQuery();
@@ -803,6 +805,7 @@ export function useMessagesController() {
       setIsAiChannelSelected(false);
       setSelectedConversationId(id);
       setSelectedSupportConversationId(null);
+      setIsInfoPanelOpen(false);
       setActiveView('detail');
       if (id === selectedConversationId && activeConversationQuery.isError) {
         void activeConversationQuery.refetch();
@@ -827,6 +830,7 @@ export function useMessagesController() {
       setIsAiChannelSelected(false);
       setSelectedSupportConversationId(id);
       setSelectedConversationId(null);
+      setIsInfoPanelOpen(false);
       setActiveView('detail');
       setSearchParams(
         (prev) => {
@@ -1161,6 +1165,7 @@ export function useMessagesController() {
           clientMessageId,
         });
         toast.success(`Đã chuyển tiếp tin nhắn tới ${target.title}`);
+        return true;
       } catch (error: unknown) {
         const msg = isApiError(error)
           ? error.message
@@ -1178,6 +1183,7 @@ export function useMessagesController() {
           },
         );
         toast.error(msg);
+        return false;
       }
     },
     [
@@ -1485,8 +1491,7 @@ export function useMessagesController() {
         });
         if (accept) {
           toast.success('Bạn đã tham gia nhóm trò chuyện');
-          setSelectedConversationId(res.conversationId);
-          setActiveView('detail');
+          handleSelectConversation(res.conversationId);
         } else {
           toast.info('Bạn đã từ chối tham gia nhóm');
         }
@@ -1496,7 +1501,7 @@ export function useMessagesController() {
         );
       }
     },
-    [respondBlockedInviteMutation],
+    [handleSelectConversation, respondBlockedInviteMutation],
   );
 
   const handleOpenTransferOwnershipModal = useCallback(

@@ -319,6 +319,7 @@ export function useAdminPostModerationReviewsQuery(
   const normalized: AdminPostModerationReviewsQueryParams = {
     page: params.page ?? 1,
     limit: params.limit ?? 10,
+    reviewId: params.reviewId?.trim() || undefined,
     status: params.status && params.status !== 'ALL' ? params.status : undefined,
     severity: params.severity,
     actionType: params.actionType,

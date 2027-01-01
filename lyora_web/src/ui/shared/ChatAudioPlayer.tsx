@@ -35,6 +35,10 @@ export const ChatAudioPlayer: React.FC<ChatAudioPlayerProps> = ({
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(initialDuration ?? 0);
+    setSpeedIdx(0);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = 1;
+    }
   }, [src, initialDuration]);
 
   const handleTogglePlay = async () => {
@@ -105,6 +109,8 @@ export const ChatAudioPlayer: React.FC<ChatAudioPlayerProps> = ({
             setDuration(d);
           }
         }}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onEnded={() => {
           setIsPlaying(false);

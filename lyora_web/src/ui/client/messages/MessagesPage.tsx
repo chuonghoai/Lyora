@@ -25,10 +25,10 @@ import { useMessagesController } from './messages.controller';
 
 export const MessagesPage: React.FC = () => {
   const controller = useMessagesController();
-  const hasAnySelection = Boolean(
+  const hasLoadedSelection = Boolean(
     controller.isAiChannelSelected ||
-      controller.selectedConversationId ||
-      controller.selectedSupportConversationId,
+      controller.activeSupportConversation ||
+      controller.activeConversation,
   );
 
   return (
@@ -108,7 +108,7 @@ export const MessagesPage: React.FC = () => {
       </div>
 
       {/* 3. Right Info Panel: Collapsible on desktop, full modal on mobile if open */}
-      {controller.isInfoPanelOpen && hasAnySelection && (
+      {controller.isInfoPanelOpen && hasLoadedSelection && (
         <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
           {controller.isAiChannelSelected ? (
             <AiConversationInfoPanel

@@ -39,7 +39,10 @@ const JoinQuestionsFetcherModal: React.FC<{
       isOpen={Boolean(groupId)}
       groupName={groupName}
       questions={detailQuery.data?.joinQuestions ?? []}
-      isSubmitting={isSubmitting || detailQuery.isLoading}
+      isLoading={detailQuery.isLoading}
+      isError={detailQuery.isError}
+      onRetry={() => void detailQuery.refetch()}
+      isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={onSubmit}
     />

@@ -183,6 +183,7 @@ export function useRealtimeConversationChat(
         audioFile?: File;
         audioDuration?: number;
         payload: SendMessageRealtimePayload;
+        draftStart?: DraftConversationStartResult;
       }
     >
   >(new Map());
@@ -194,6 +195,8 @@ export function useRealtimeConversationChat(
   // MediaRecorder refs
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const isStartingRecordingRef = useRef<boolean>(false);
+  const recordingSessionRef = useRef<number>(0);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
   const recordDurationRef = useRef<number>(0);
@@ -225,8 +228,9 @@ export function useRealtimeConversationChat(
     const seen = new Set<string>();
     const combined: ChatMessage[] = [];
     for (const page of orderedPages) {
-      for (const item of page.items) {
-        if (seen.has(item.id)) continue;
+      const pageItems = Array.isArray(page?.items) ? page.items : [];
+      for (const item of pageItems) {
+        if (!item || seen.has(item.id)) continue;
         seen.add(item.id);
         combined.push(item);
       }
@@ -252,6 +256,7 @@ export function useRealtimeConversationChat(
       mediaStreamRef.current = null;
     }
     mediaRecorderRef.current = null;
+    isStartingRecordingRef.current = false;
     setIsRecordingAudio(false);
     setRecordingLevels([]);
   }, []);
@@ -309,6 +314,8 @@ export function useRealtimeConversationChat(
       }
       setRecordedAudio(null);
 
+      recordingSessionRef.current += 1;
+      isStartingRecordingRef.current = false;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         cancelRecordingFlagRef.current = true;
         mediaRecorderRef.current.stop();
@@ -342,6 +349,8 @@ export function useRealtimeConversationChat(
         }
       }
       optimisticBlobUrlsRef.current.clear();
+      recordingSessionRef.current += 1;
+      isStartingRecordingRef.current = false;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         cancelRecordingFlagRef.current = true;
         mediaRecorderRef.current.stop();
@@ -450,7 +459,9 @@ export function useRealtimeConversationChat(
         !payload.messageId ||
         !payload.conversationId ||
         !payload.scope ||
-        !payload.reactions
+        !payload.reactions ||
+        !Array.isArray(payload.reactions.reactors) ||
+        !payload.reactions.breakdown
       ) {
         return;
       }
@@ -504,12 +515,12 @@ export function useRealtimeConversationChat(
       queryClient.setQueryData<InfiniteData<PaginatedMessages>>(
         messageKeys.list(payload.scope, payload.conversationId),
         (prev) => {
-          if (!prev) return prev;
+          if (!prev || !Array.isArray(prev.pages)) return prev;
           return {
             ...prev,
             pages: prev.pages.map((page) => ({
               ...page,
-              items: page.items.map((msg) => {
+              items: (Array.isArray(page?.items) ? page.items : []).map((msg) => {
                 let next = msg;
                 if (msg.id === payload.messageId) {
                   next = {
@@ -748,7 +759,7 @@ export function useRealtimeConversationChat(
   }, []);
 
   const handleStartRecording = useCallback(async () => {
-    if (isLocked || isRecordingAudio) return;
+    if (isLocked || isRecordingAudio || isStartingRecordingRef.current) return;
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices?.getUserMedia ||
@@ -758,8 +769,15 @@ export function useRealtimeConversationChat(
       return;
     }
 
+    const sessionId = ++recordingSessionRef.current;
+    isStartingRecordingRef.current = true;
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (recordingSessionRef.current !== sessionId) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
 
       const mimeType = resolveRecorderMimeType();
@@ -777,6 +795,28 @@ export function useRealtimeConversationChat(
           audioChunksRef.current.push(event.data);
         }
       };
+
+      recorder.onerror = () => {
+        cancelRecordingFlagRef.current = true;
+        stopRecordingResources();
+        toast.error('Đã xảy ra lỗi khi thu âm. Vui lòng thử lại.');
+      };
+
+      stream.getTracks().forEach((track) => {
+        track.onended = () => {
+          if (mediaStreamRef.current === stream) {
+            if (
+              mediaRecorderRef.current &&
+              mediaRecorderRef.current.state !== 'inactive'
+            ) {
+              cancelRecordingFlagRef.current = true;
+              mediaRecorderRef.current.stop();
+            } else {
+              stopRecordingResources();
+            }
+          }
+        };
+      });
 
       recorder.onstop = () => {
         const wasCancelled = cancelRecordingFlagRef.current;
@@ -846,6 +886,7 @@ export function useRealtimeConversationChat(
 
       mediaRecorderRef.current = recorder;
       recorder.start(200);
+      isStartingRecordingRef.current = false;
       setIsRecordingAudio(true);
 
       recordTimerRef.current = window.setInterval(() => {
@@ -1268,6 +1309,7 @@ export function useRealtimeConversationChat(
         for (const job of queuedJobs) {
           const clientMsgId = job.payload.clientMessageId;
           if (clientMsgId) {
+            failedJobsRef.current.set(clientMsgId, { ...job, draftStart });
             updateOptimisticMessage(job.scope, job.conversationId, clientMsgId, {
               deliveryStatus: 'FAILED',
               localErrorMessage: msg,
@@ -1283,6 +1325,7 @@ export function useRealtimeConversationChat(
         for (const job of queuedJobs) {
           const clientMsgId = job.payload.clientMessageId;
           if (clientMsgId) {
+            failedJobsRef.current.set(clientMsgId, { ...job, draftStart });
             updateOptimisticMessage(job.scope, job.conversationId, clientMsgId, {
               deliveryStatus: 'FAILED',
               localErrorMessage: fallbackMsg,
@@ -1347,9 +1390,48 @@ export function useRealtimeConversationChat(
           localErrorMessage: null,
         },
       );
+
+      if (job.draftStart) {
+        let realConversationId: string | null = null;
+        try {
+          realConversationId = await job.draftStart.resolveRealConversationId();
+        } catch (error: unknown) {
+          const msg = isApiError(error)
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : 'Không thể khởi tạo cuộc hội thoại. Vui lòng thử lại.';
+          updateOptimisticMessage(job.scope, job.conversationId, clientMsgId, {
+            deliveryStatus: 'FAILED',
+            localErrorMessage: msg,
+          });
+          toast.error(msg);
+          return;
+        }
+        if (!realConversationId) {
+          updateOptimisticMessage(job.scope, job.conversationId, clientMsgId, {
+            deliveryStatus: 'FAILED',
+            localErrorMessage: 'Không thể khởi tạo cuộc hội thoại. Vui lòng thử lại.',
+          });
+          return;
+        }
+        migrateConversationMessagesCache(
+          queryClient,
+          job.scope,
+          job.draftStart.tempConversationId,
+          realConversationId,
+        );
+        job.conversationId = realConversationId;
+        job.payload = {
+          ...job.payload,
+          conversationId: realConversationId,
+        };
+        delete job.draftStart;
+      }
+
       await executeOptimisticSendJob(job);
     },
-    [executeOptimisticSendJob, updateOptimisticMessage],
+    [executeOptimisticSendJob, queryClient, updateOptimisticMessage],
   );
 
   const handleRemoveFailedMessage = useCallback(
@@ -1584,6 +1666,7 @@ export function useRealtimeConversationChat(
           clientMessageId: createClientMessageId(),
         });
         toast.success(`Đã chuyển tiếp tin nhắn tới ${target.title}`);
+        return true;
       } catch (error: unknown) {
         const msg = isApiError(error)
           ? error.message
@@ -1591,6 +1674,7 @@ export function useRealtimeConversationChat(
             ? error.message
             : 'Không thể chuyển tiếp tin nhắn';
         toast.error(msg);
+        return false;
       }
     },
     [sendMutation],
@@ -1604,12 +1688,12 @@ export function useRealtimeConversationChat(
         queryClient.setQueryData<InfiniteData<PaginatedMessages>>(
           messageKeys.list(result.scope, result.conversationId),
           (prev) => {
-            if (!prev) return prev;
+            if (!prev || !Array.isArray(prev.pages)) return prev;
             return {
               ...prev,
               pages: prev.pages.map((page) => ({
                 ...page,
-                items: page.items.map((msg) => {
+                items: (Array.isArray(page?.items) ? page.items : []).map((msg) => {
                   let next = msg;
                   if (msg.id === result.messageId) {
                     next = {

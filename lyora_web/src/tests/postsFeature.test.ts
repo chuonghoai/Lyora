@@ -171,7 +171,6 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       getPostById: vi.fn().mockResolvedValue({ success: true, data: MOCK_POST }),
       getPostComments: vi.fn(),
       createPostAppeal: vi.fn(),
-      getFriends: vi.fn().mockResolvedValue({ success: true, data: [] }),
       createPost: vi.fn().mockResolvedValue({ success: true, data: MOCK_POST }),
       deletePost: vi.fn().mockResolvedValue({ success: true, data: null }),
       updatePost: vi.fn().mockResolvedValue({ success: true, data: MOCK_POST }),
@@ -228,7 +227,6 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       getPostById: vi.fn().mockRejectedValue(notFoundError),
       getPostComments: vi.fn().mockRejectedValue(notFoundError),
       createPostAppeal: vi.fn().mockRejectedValue(notFoundError),
-      getFriends: vi.fn().mockRejectedValue(notFoundError),
       createPost: vi.fn().mockRejectedValue(notFoundError),
       deletePost: vi.fn().mockRejectedValue(notFoundError),
       updatePost: vi.fn().mockRejectedValue(notFoundError),
@@ -266,7 +264,6 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
     };
 
     const service = new PostService(mockRepo);
-    await expect(service.getFriends()).rejects.toMatchObject({ statusCode: 404 });
     await expect(service.getPosts({ page: 1, limit: 5 })).rejects.toMatchObject({
       statusCode: 404,
     });
@@ -311,7 +308,6 @@ describe('Posts Feature, Schemas & Role Access Guard', () => {
       getPostById: vi.fn().mockRejectedValue(serverError),
       getPostComments: vi.fn(),
       createPostAppeal: vi.fn(),
-      getFriends: vi.fn().mockRejectedValue(serverError),
       createPost: vi.fn(),
       deletePost: vi.fn(),
       updatePost: vi.fn(),

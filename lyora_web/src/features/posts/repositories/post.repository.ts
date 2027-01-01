@@ -18,7 +18,6 @@ import type {
   CreatePostPayload,
   Post,
   PostAppealSummary,
-  PostAuthor,
   PostComment,
   PostCommentsQueryParams,
   PostMediaItem,
@@ -47,7 +46,6 @@ export interface IPostRepository {
   createPostAppeal(
     payload: CreatePostAppealPayload,
   ): Promise<ApiResponse<PostAppealSummary>>;
-  getFriends(): Promise<ApiResponse<PostAuthor[]>>;
   uploadMedia(files: File[]): Promise<ApiResponse<PostMediaItem[]>>;
   createPost(payload: CreatePostPayload): Promise<ApiResponse<Post>>;
   deletePost(postId: string): Promise<ApiResponse<null>>;
@@ -193,12 +191,6 @@ export class PostRepository implements IPostRepository {
     );
   }
 
-  async getFriends(): Promise<ApiResponse<PostAuthor[]>> {
-    return apiClient.get<ApiResponse<PostAuthor[]>, ApiResponse<PostAuthor[]>>(
-      `${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/friends`,
-    );
-  }
-
   async uploadMedia(files: File[]): Promise<ApiResponse<PostMediaItem[]>> {
     const formData = new FormData();
     files.forEach((file) => formData.append('files', file));
@@ -266,10 +258,12 @@ export class PostRepository implements IPostRepository {
       });
     }
 
+    const { mediaFiles: _ignoredMediaFiles, ...jsonPayload } = payload;
+    void _ignoredMediaFiles;
     return apiClient.post<
       ApiResponse<PostSuggestionsResult>,
       ApiResponse<PostSuggestionsResult>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/ai-suggestions`, payload, {
+    >(`${CORE_CONSTANTS.API_ENDPOINTS.POSTS}/ai-suggestions`, jsonPayload, {
       timeout: 30000,
     });
   }

@@ -354,7 +354,7 @@ export const AdminReportCaseModal: React.FC<AdminReportCaseModalProps> = ({
               <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3 border-t border-border pt-5">
                 <h3 className="text-sm font-semibold text-foreground">Xử lý vi phạm</h3>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {ACTION_OPTIONS[detail.targetType].map((option) => {
+                  {(ACTION_OPTIONS[detail.targetType] ?? []).map((option) => {
                     const selected = action === option.value;
                     const toneClass =
                       option.tone === 'danger'

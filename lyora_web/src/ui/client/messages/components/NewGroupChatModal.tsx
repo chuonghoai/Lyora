@@ -20,6 +20,16 @@ interface NewGroupChatModalProps {
   onSubmit: (title: string, memberIds: string[], idempotencyKey: string) => Promise<void> | void;
 }
 
+function generateSafeId(): string {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function removeVietnameseDiacritics(str: string): string {
   return str
     .normalize('NFD')
@@ -57,7 +67,7 @@ export const NewGroupChatModal: React.FC<NewGroupChatModalProps> = ({
   // Sinh idempotency key mới duy nhất khi mở modal
   useEffect(() => {
     if (!isOpen) return;
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(generateSafeId());
   }, [isOpen]);
 
   // Hỗ trợ đóng modal bằng Escape khi không đang gửi yêu cầu
@@ -76,7 +86,7 @@ export const NewGroupChatModal: React.FC<NewGroupChatModalProps> = ({
   const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setTitle(e.target.value);
     setErrorMsg(null);
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(generateSafeId());
   };
 
   const filteredFriends = useMemo(() => {
@@ -98,7 +108,7 @@ export const NewGroupChatModal: React.FC<NewGroupChatModalProps> = ({
 
   const toggleFriend = (id: string) => {
     setErrorMsg(null);
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(generateSafeId());
     setSelectedFriendIds((prev) => {
       if (prev.includes(id)) {
         return prev.filter((item) => item !== id);
@@ -113,7 +123,7 @@ export const NewGroupChatModal: React.FC<NewGroupChatModalProps> = ({
 
   const removeFriend = (id: string) => {
     setErrorMsg(null);
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(generateSafeId());
     setSelectedFriendIds((prev) => prev.filter((item) => item !== id));
   };
 

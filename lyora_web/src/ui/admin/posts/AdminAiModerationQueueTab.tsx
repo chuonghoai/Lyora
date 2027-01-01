@@ -395,35 +395,33 @@ export const AdminAiModerationQueueTab: React.FC<
 
                       {visualMedia.length > 0 && (
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {item.media.map((mediaItem, idx) =>
-                            mediaItem.type === 'AUDIO' ? null : (
-                              <button
-                                key={mediaItem.id ?? `${mediaItem.url}-${idx}`}
-                                type="button"
-                                onClick={() =>
-                                  controller.handleOpenLightbox(item.media, idx)
-                                }
-                                className="relative aspect-square rounded-lg border border-border bg-card overflow-hidden group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                              >
-                                {mediaItem.type === 'IMAGE' ? (
-                                  <AppImage
-                                    src={mediaItem.url}
-                                    alt={mediaItem.alt || 'Ảnh đính kèm'}
-                                    className="h-full w-full rounded-none"
-                                  />
-                                ) : (
-                                  <video
-                                    src={mediaItem.url}
-                                    className="h-full w-full object-cover"
-                                    muted
-                                  />
-                                )}
-                                <span className="absolute left-1.5 bottom-1.5 rounded bg-foreground/75 px-1.5 py-0.5 text-[10px] font-semibold text-card">
-                                  {mediaItem.type === 'IMAGE' ? 'Ảnh' : 'Video'}
-                                </span>
-                              </button>
-                            ),
-                          )}
+                          {visualMedia.map((mediaItem, idx) => (
+                            <button
+                              key={mediaItem.id ?? `${mediaItem.url}-${idx}`}
+                              type="button"
+                              onClick={() =>
+                                controller.handleOpenLightbox(visualMedia, idx)
+                              }
+                              className="relative aspect-square rounded-lg border border-border bg-card overflow-hidden group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                            >
+                              {mediaItem.type === 'IMAGE' ? (
+                                <AppImage
+                                  src={mediaItem.url}
+                                  alt={mediaItem.alt || 'Ảnh đính kèm'}
+                                  className="h-full w-full rounded-none"
+                                />
+                              ) : (
+                                <video
+                                  src={mediaItem.url}
+                                  className="h-full w-full object-cover"
+                                  muted
+                                />
+                              )}
+                              <span className="absolute left-1.5 bottom-1.5 rounded bg-foreground/75 px-1.5 py-0.5 text-[10px] font-semibold text-card">
+                                {mediaItem.type === 'IMAGE' ? 'Ảnh' : 'Video'}
+                              </span>
+                            </button>
+                          ))}
                         </div>
                       )}
 

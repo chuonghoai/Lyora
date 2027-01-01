@@ -2,7 +2,9 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   clearClientSessionArtifacts,
   clearClientSessionDataSync,
+  executeSharedTokenRefresh,
   getSessionIdFromToken,
+  getSharedAuthEpoch,
   isApiError,
   logger,
   TokenStorage,
@@ -24,8 +26,8 @@ import type {
 } from '../types/auth.types';
 
 export interface IAuthService {
-  login(credentials: LoginCredentials): Promise<AuthSession>;
-  register(credentials: RegisterCredentials): Promise<AuthSession>;
+  login(credentials: LoginCredentials, options?: { rememberMe?: boolean }): Promise<AuthSession>;
+  register(credentials: RegisterCredentials, options?: { rememberMe?: boolean }): Promise<AuthSession>;
   sendRegisterOtp(payload: SendOtpPayload): Promise<OtpSentResponse>;
   sendForgotPasswordOtp(payload: SendOtpPayload): Promise<OtpSentResponse>;
   verifyForgotPasswordOtp(payload: VerifyForgotOtpPayload): Promise<VerifyForgotOtpResponse>;
@@ -54,12 +56,34 @@ export class AuthService implements IAuthService {
     this.repository = repository;
   }
 
-  async login(credentials: LoginCredentials): Promise<AuthSession> {
+  private extractAuthPayload(response: { data?: AuthSession | null } | null | undefined): AuthSession {
+    const data = response?.data;
+    if (
+      !data ||
+      typeof data.accessToken !== 'string' ||
+      !data.accessToken.trim() ||
+      !data.user
+    ) {
+      throw new Error('Phản hồi xác thực từ máy chủ không hợp lệ. Vui lòng thử lại.');
+    }
+    return {
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken,
+      user: data.user,
+    };
+  }
+
+  async login(
+    credentials: LoginCredentials,
+    options?: { rememberMe?: boolean },
+  ): Promise<AuthSession> {
     const response = await this.repository.login(credentials);
-    const { accessToken, refreshToken, user } = response.data;
+    const { accessToken, refreshToken, user } = this.extractAuthPayload(response);
 
     this.sessionEpoch += 1;
-    TokenStorage.saveAuthSession(accessToken, refreshToken, user);
+    TokenStorage.saveAuthSession(accessToken, refreshToken, user, {
+      rememberMe: options?.rememberMe ?? true,
+    });
 
     return {
       accessToken,
@@ -68,12 +92,17 @@ export class AuthService implements IAuthService {
     };
   }
 
-  async register(credentials: RegisterCredentials): Promise<AuthSession> {
+  async register(
+    credentials: RegisterCredentials,
+    options?: { rememberMe?: boolean },
+  ): Promise<AuthSession> {
     const response = await this.repository.register(credentials);
-    const { accessToken, refreshToken, user } = response.data;
+    const { accessToken, refreshToken, user } = this.extractAuthPayload(response);
 
     this.sessionEpoch += 1;
-    TokenStorage.saveAuthSession(accessToken, refreshToken, user);
+    TokenStorage.saveAuthSession(accessToken, refreshToken, user, {
+      rememberMe: options?.rememberMe ?? true,
+    });
 
     return {
       accessToken,
@@ -135,8 +164,8 @@ export class AuthService implements IAuthService {
   }
 
   async refreshSession(force: boolean = false): Promise<AuthSession | null> {
-    const refreshToken = TokenStorage.getRefreshToken();
-    if (!refreshToken) {
+    const initialRefreshToken = TokenStorage.getRefreshToken();
+    if (!initialRefreshToken) {
       return null;
     }
 
@@ -150,27 +179,58 @@ export class AuthService implements IAuthService {
     }
 
     const epoch = this.sessionEpoch;
+    const sharedEpoch = getSharedAuthEpoch();
     this.refreshInFlight = (async () => {
       try {
-        const response = await this.repository.refreshToken(refreshToken);
-        if (epoch !== this.sessionEpoch) {
+        const refreshed = await executeSharedTokenRefresh(async (rt, activeSharedEpoch) => {
+          const response = await this.repository.refreshToken(rt);
+          if (epoch !== this.sessionEpoch || activeSharedEpoch !== getSharedAuthEpoch()) {
+            return null;
+          }
+          const payload = response?.data;
+          if (
+            !payload ||
+            typeof payload.accessToken !== 'string' ||
+            !payload.accessToken.trim()
+          ) {
+            throw new Error('Phản hồi làm mới phiên từ máy chủ không hợp lệ.');
+          }
+          return {
+            accessToken: payload.accessToken,
+            refreshToken:
+              typeof payload.refreshToken === 'string' && payload.refreshToken.trim()
+                ? payload.refreshToken
+                : rt,
+            ...(payload.user ? { user: payload.user } : {}),
+          };
+        });
+
+        if (epoch !== this.sessionEpoch || sharedEpoch !== getSharedAuthEpoch()) {
           return null;
         }
-        const { accessToken, refreshToken: nextRefreshToken, user } = response.data;
-        const resolvedRefresh = nextRefreshToken || refreshToken;
-        TokenStorage.saveAuthSession(accessToken, resolvedRefresh, user);
+        if (!refreshed) {
+          return this.getCurrentSession();
+        }
         this.lastRefreshAt = Date.now();
-
+        const user = refreshed.user ?? TokenStorage.getUser();
+        if (!user) {
+          return null;
+        }
         return {
-          accessToken,
-          refreshToken: resolvedRefresh,
+          accessToken: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken,
           user,
         };
       } catch (err) {
-        if (epoch !== this.sessionEpoch) {
+        if (epoch !== this.sessionEpoch || sharedEpoch !== getSharedAuthEpoch()) {
           return null;
         }
-        if (isApiError(err) && (err.statusCode === 401 || err.statusCode === 403)) {
+        // Only clear session if the failed refresh token is still the active token
+        if (
+          isApiError(err) &&
+          (err.statusCode === 401 || err.statusCode === 403) &&
+          TokenStorage.getRefreshToken() === initialRefreshToken
+        ) {
           this.lastRefreshAt = 0;
           clearClientSessionArtifacts();
           TokenStorage.clearAuth();

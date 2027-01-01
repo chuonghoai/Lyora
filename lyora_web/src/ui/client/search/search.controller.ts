@@ -30,8 +30,8 @@ export function useSearchController() {
     : query;
   const tabParam = searchParams.get("tab");
   const activeTab: SearchResultTab =
-    tabParam === "people" ||
-    (tabParam === "groups" && isAuthenticated) ||
+    (!isHashtagSearch && tabParam === "people") ||
+    (!isHashtagSearch && tabParam === "groups" && isAuthenticated) ||
     tabParam === "posts" ||
     tabParam === "hashtags"
       ? tabParam

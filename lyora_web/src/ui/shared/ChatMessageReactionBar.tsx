@@ -80,10 +80,15 @@ export const ChatMessageReactionBar: React.FC<ChatMessageReactionBarProps> = ({
 
   const summaryTooltip = useMemo(() => {
     if (!reactions || totalCount <= 0) return '';
-    const names = reactions.reactors
+    const reactors = Array.isArray(reactions.reactors) ? reactions.reactors : [];
+    const names = reactors
       .slice(0, 3)
-      .map((r) => (r.userId === currentUserId ? 'Bạn' : r.fullName));
-    const remaining = reactions.reactors.length - names.length;
+      .map((r) =>
+        r.userId === currentUserId
+          ? 'Bạn'
+          : (r.fullName || 'Người dùng Lyora'),
+      );
+    const remaining = reactors.length - names.length;
     if (names.length === 0) {
       return `${totalCount} cảm xúc · Nhấn để xem chi tiết`;
     }

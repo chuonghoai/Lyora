@@ -7,6 +7,10 @@ import type {
 import { TokenStorage } from '@/core/storage/tokenStorage';
 import { logger } from '@/core/utils/logger';
 
+function normalizeSocketUrl(rawUrl: string): string {
+  return rawUrl.trim().replace(/\/+$/, '');
+}
+
 export class WebSocketService {
   private socket: Socket | null = null;
   private status: WebSocketStatus = 'DISCONNECTED';
@@ -16,7 +20,7 @@ export class WebSocketService {
 
   constructor(config?: WebSocketConfig) {
     this.config = {
-      url: config?.url ?? this.resolveDefaultUrl(),
+      url: config?.url ? normalizeSocketUrl(config.url) : this.resolveDefaultUrl(),
       maxReconnectAttempts: config?.maxReconnectAttempts ?? 5,
     };
   }
@@ -31,29 +35,48 @@ export class WebSocketService {
 
   onStatusChange(listener: (status: WebSocketStatus) => void): () => void {
     this.statusListeners.push(listener);
-    listener(this.status);
+    try {
+      listener(this.status);
+    } catch (error) {
+      logger.warn('WebSocketService', 'Lỗi trong listener trạng thái kết nối:', error);
+    }
     return () => {
       this.statusListeners = this.statusListeners.filter((item) => item !== listener);
     };
   }
 
   connect(): void {
-    if (typeof window === 'undefined' || this.socket?.connected) return;
+    if (
+      typeof window === 'undefined' ||
+      (this.socket && (this.socket.connected || this.status === 'CONNECTING'))
+    ) {
+      return;
+    }
     const token = TokenStorage.getAccessToken();
     if (!token) return;
 
-    this.socket?.disconnect();
+    if (this.socket) {
+      this.socket.removeAllListeners();
+      this.socket.disconnect();
+      this.socket = null;
+    }
     this.setStatus('CONNECTING');
-    this.socket = io(`${this.config.url}/realtime`, {
+    const socket = io(`${this.config.url}/realtime`, {
       auth: (cb) => {
         cb({ token: TokenStorage.getAccessToken() ?? '' });
       },
       transports: ['websocket'],
       reconnectionAttempts: this.config.maxReconnectAttempts,
     });
-    this.socket.on('connect', () => this.setStatus('CONNECTED'));
-    this.socket.on('disconnect', () => this.setStatus('DISCONNECTED'));
-    this.socket.on('connect_error', (error) => {
+    this.socket = socket;
+    socket.on('connect', () => {
+      if (this.socket === socket) this.setStatus('CONNECTED');
+    });
+    socket.on('disconnect', () => {
+      if (this.socket === socket) this.setStatus('DISCONNECTED');
+    });
+    socket.on('connect_error', (error) => {
+      if (this.socket !== socket) return;
       logger.warn('WebSocketService', 'Kết nối realtime thất bại:', error.message);
       this.setStatus('ERROR');
     });
@@ -63,8 +86,11 @@ export class WebSocketService {
   }
 
   disconnect(): void {
-    this.socket?.disconnect();
-    this.socket = null;
+    if (this.socket) {
+      this.socket.removeAllListeners();
+      this.socket.disconnect();
+      this.socket = null;
+    }
     this.setStatus('DISCONNECTED');
   }
 
@@ -147,11 +173,15 @@ export class WebSocketService {
 
   private resolveDefaultUrl(): string {
     const configuredUrl = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_BASE_URL;
-    if (configuredUrl) return configuredUrl.replace(/\/$/, '');
+    if (configuredUrl) return normalizeSocketUrl(configuredUrl);
     if (typeof window === 'undefined' || !window.location) {
       return 'http://localhost:3000';
     }
-    return `${window.location.protocol}//${window.location.hostname}:3000`;
+    const { protocol, hostname, origin } = window.location;
+    if (protocol === 'https:' && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+      return normalizeSocketUrl(origin);
+    }
+    return `${protocol}//${hostname}:3000`;
   }
 
   private waitForConnection(): Promise<Socket> {
@@ -199,7 +229,13 @@ export class WebSocketService {
   private setStatus(status: WebSocketStatus): void {
     if (this.status === status) return;
     this.status = status;
-    this.statusListeners.forEach((listener) => listener(status));
+    this.statusListeners.forEach((listener) => {
+      try {
+        listener(status);
+      } catch (error) {
+        logger.warn('WebSocketService', 'Lỗi trong listener trạng thái kết nối:', error);
+      }
+    });
   }
 }
 

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isAdminRole, isApiError, toast, useAuthStore, useDebounce } from '@/core';
 import { useAiChatCacheActions } from '@/features/ai-chat';
 import {
   appendMessageToInfiniteCache,
-  applyConversationReadCache,
   EMPTY_MESSAGE_UNREAD_SUMMARY,
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
@@ -296,14 +295,70 @@ export function useAdminMessagesController() {
   const unreadSummaryQuery = useMessageUnreadSummaryQuery();
   const unreadSummary = unreadSummaryQuery.data ?? EMPTY_MESSAGE_UNREAD_SUMMARY;
   const markReadMutation = useMarkConversationReadMutation();
+  const markConversationRead = markReadMutation.mutate;
+  const lastAutoMarkedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      paramDraftAdminId &&
+      !selectedConversationId &&
+      !validDraftAdminId &&
+      !isLoadingDraftAdmin
+    ) {
+      setMobileView('list');
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('draftAdminId');
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
+    if (
+      validDraftAdminId &&
+      !selectedConversationId &&
+      !isLoadingDraftAdmin &&
+      !directLookupQuery.data &&
+      !draftDirectAdmin
+    ) {
+      setMobileView('list');
+    }
+  }, [
+    paramDraftAdminId,
+    validDraftAdminId,
+    selectedConversationId,
+    isLoadingDraftAdmin,
+    directLookupQuery.data,
+    draftDirectAdmin,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     if (!selectedConversationId || selectedConversationId.startsWith('temp-')) {
+      lastAutoMarkedKeyRef.current = null;
       return;
     }
     const convKey = `SUPPORT:${selectedConversationId}`;
     const unreadCount = unreadSummary.byConversation[convKey] ?? 0;
-    if (unreadCount <= 0) return;
+    if (unreadCount <= 0) {
+      // Do not clear the attempt key for the currently open conversation;
+      // optimistic cache updates set unreadCount to 0 before stale refetches arrive.
+      if (
+        lastAutoMarkedKeyRef.current &&
+        !lastAutoMarkedKeyRef.current.startsWith(`${convKey}:`)
+      ) {
+        lastAutoMarkedKeyRef.current = null;
+      }
+      return;
+    }
+
+    const attemptKey = `${convKey}:${unreadCount}`;
+    if (lastAutoMarkedKeyRef.current === attemptKey) {
+      return;
+    }
+    lastAutoMarkedKeyRef.current = attemptKey;
 
     const conversationTypeHint =
       activeConversationQuery.data?.type ??
@@ -313,13 +368,7 @@ export function useAdminMessagesController() {
       adminOnlyConversationsQuery.data?.items?.find(
         (c) => c.id === selectedConversationId,
       )?.type;
-    applyConversationReadCache(
-      queryClient,
-      'SUPPORT',
-      selectedConversationId,
-      conversationTypeHint,
-    );
-    markReadMutation.mutate({
+    markConversationRead({
       scope: 'SUPPORT',
       conversationId: selectedConversationId,
       conversationTypeHint,
@@ -330,8 +379,7 @@ export function useAdminMessagesController() {
     activeConversationQuery.data?.type,
     conversationsQuery.data?.items,
     adminOnlyConversationsQuery.data?.items,
-    queryClient,
-    markReadMutation,
+    markConversationRead,
   ]);
 
   const seedTempAdminDirectConversation = useCallback(

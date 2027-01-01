@@ -42,6 +42,12 @@ export const ChatMessageSummaryModal: React.FC<
 
   if (!isOpen || !summary) return null;
 
+  const keyPoints = Array.isArray(summary.keyPoints) ? summary.keyPoints : [];
+  const actionItems = Array.isArray(summary.actionItems) ? summary.actionItems : [];
+  const participantsSummary = Array.isArray(summary.participantsSummary)
+    ? summary.participantsSummary
+    : [];
+
   const scopeText =
     summary.summaryScope === 'UNREAD'
       ? `Tóm tắt ${summary.messageCount} tin nhắn chưa đọc (24 giờ gần đây)`
@@ -125,13 +131,13 @@ export const ChatMessageSummaryModal: React.FC<
           </section>
 
           {/* Key points */}
-          {summary.keyPoints.length > 0 && (
+          {keyPoints.length > 0 && (
             <section className="space-y-2">
               <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">
                 Các ý chính
               </h4>
               <ul className="space-y-1.5">
-                {summary.keyPoints.map((point, index) => (
+                {keyPoints.map((point, index) => (
                   <li
                     key={`${summary.id}-kp-${index}`}
                     className="flex items-start gap-2.5 text-sm leading-relaxed text-foreground"
@@ -148,13 +154,13 @@ export const ChatMessageSummaryModal: React.FC<
           )}
 
           {/* Action items */}
-          {summary.actionItems.length > 0 && (
+          {actionItems.length > 0 && (
             <section className="space-y-2 rounded-xl border border-secondary-strong/60 bg-secondary/40 p-3.5">
               <h4 className="text-xs font-semibold uppercase tracking-wide text-primary-active">
                 Việc cần làm / Câu hỏi chờ phản hồi
               </h4>
               <ul className="space-y-1.5">
-                {summary.actionItems.map((item, index) => (
+                {actionItems.map((item, index) => (
                   <li
                     key={`${summary.id}-ai-${index}`}
                     className="flex items-start gap-2.5 text-sm leading-relaxed text-foreground"
@@ -171,13 +177,13 @@ export const ChatMessageSummaryModal: React.FC<
           )}
 
           {/* Participants summary */}
-          {summary.participantsSummary.length > 0 && (
+          {participantsSummary.length > 0 && (
             <section className="space-y-2">
               <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">
                 {isGroup ? 'Tóm lược theo thành viên' : 'Tóm lược theo người gửi'}
               </h4>
               <div className="space-y-2">
-                {summary.participantsSummary.map((participant, index) => (
+                {participantsSummary.map((participant, index) => (
                   <div
                     key={`${summary.id}-ps-${index}`}
                     className="rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-sm"

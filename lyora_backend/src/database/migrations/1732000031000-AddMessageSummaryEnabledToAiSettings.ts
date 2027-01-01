@@ -1,8 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddMessageSummaryEnabledToAiSettings1732000031000
-  implements MigrationInterface
-{
+export class AddMessageSummaryEnabledToAiSettings1732000031000 implements MigrationInterface {
   name = 'AddMessageSummaryEnabledToAiSettings1732000031000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

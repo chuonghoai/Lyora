@@ -37,7 +37,6 @@ import type {
   PaginatedPostsResult,
   Post,
   PostAppealSummary,
-  PostAuthor,
   PostComment,
   PostCommentsQueryParams,
   PostMediaItem,
@@ -63,7 +62,6 @@ export interface IPostService {
     params: PostCommentsQueryParams,
   ): Promise<PaginatedPostCommentsResult>;
   createPostAppeal(payload: CreatePostAppealPayload): Promise<PostAppealSummary>;
-  getFriends(): Promise<PostAuthor[]>;
   uploadMedia(files: File[]): Promise<PostMediaItem[]>;
   createPost(payload: CreatePostPayload): Promise<Post>;
   deletePost(postId: string): Promise<void>;
@@ -227,11 +225,6 @@ export class PostService implements IPostService {
   ): Promise<PostAppealSummary> {
     const response = await this.repository.createPostAppeal(payload);
     return response.data;
-  }
-
-  async getFriends(): Promise<PostAuthor[]> {
-    const response = await this.repository.getFriends();
-    return response.data ?? [];
   }
 
   async uploadMedia(files: File[]): Promise<PostMediaItem[]> {

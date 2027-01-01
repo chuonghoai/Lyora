@@ -121,6 +121,54 @@ export interface UsePostFeedControllerOptions {
 
 const DEFAULT_COMPOSER_DRAFT_KEY = 'lyora:post-composer-draft';
 export const MAX_AUDIO_RECORDING_SECONDS = 60;
+const VALID_POST_VISIBILITIES = new Set<PostVisibility>([
+  'PUBLIC',
+  'FRIENDS',
+  'PRIVATE',
+]);
+
+function loadComposerDraft(storageKey: string): ComposerDraft | null {
+  const raw = localStorageService.getItem<unknown>(storageKey);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const candidate = raw as Record<string, unknown>;
+  if (typeof candidate.content !== 'string') {
+    return null;
+  }
+  const visibility: PostVisibility =
+    typeof candidate.visibility === 'string' &&
+    VALID_POST_VISIBILITIES.has(candidate.visibility as PostVisibility)
+      ? (candidate.visibility as PostVisibility)
+      : 'PUBLIC';
+  const taggedUsers = Array.isArray(candidate.taggedUsers)
+    ? candidate.taggedUsers.filter(
+        (item): item is ComposerTaggedUser =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as ComposerTaggedUser).id === 'string' &&
+          typeof (item as ComposerTaggedUser).fullName === 'string',
+      )
+    : [];
+  const mentions = Array.isArray(candidate.mentions)
+    ? candidate.mentions.filter(
+        (item): item is TextMentionInput =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as TextMentionInput).userId === 'string' &&
+          typeof (item as TextMentionInput).displayName === 'string' &&
+          typeof (item as TextMentionInput).offset === 'number' &&
+          typeof (item as TextMentionInput).length === 'number',
+      )
+    : [];
+
+  return {
+    content: candidate.content,
+    visibility,
+    taggedUsers,
+    mentions,
+  };
+}
 const UUID_V4_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -196,13 +244,15 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const composerDragDepthRef = useRef(0);
   const composerPendingFilesRef = useRef<Map<string, File>>(new Map());
   const commentPendingFilesRef = useRef<Map<string, File>>(new Map());
+  const isSubmittingPostRef = useRef(false);
+  const isSubmittingCommentRef = useRef(false);
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
   const [composerTaggedUsers, setComposerTaggedUsers] = useState<ComposerTaggedUser[]>([]);
   const [composerMentions, setComposerMentions] = useState<TextMentionInput[]>([]);
   const [isMentionPickerOpen, setIsMentionPickerOpen] = useState(false);
   const [isComposerPreviewOpen, setIsComposerPreviewOpen] = useState(false);
   const [hasSavedDraft, setHasSavedDraft] = useState(
-    () => (localStorageService.getItem<ComposerDraft>(draftStorageKey)?.content ?? '').trim().length > 0,
+    () => (loadComposerDraft(draftStorageKey)?.content ?? '').trim().length > 0,
   );
 
   const getComposerMediaFiles = useCallback((): File[] => {
@@ -416,7 +466,8 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
         } else if (sharesModalState) {
           setSharesModalState(null);
         } else if (editingPost) {
-          setEditingPost(null);
+          // PostEditModal handles Escape with its own busy/save guard
+          return;
         } else if (reactionsPopover) {
           setReactionsPopover(null);
         } else if (
@@ -793,22 +844,21 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       if (composerAiModerationBlock) clearComposerAiBlock();
       return;
     }
+    const prefix = composerContent && !/\s$/.test(composerContent) ? ' ' : '';
+    const token = `@${friend.fullName}`;
+    const offset = composerContent.length + prefix.length;
+    const nextContent = `${composerContent}${prefix}${token} `;
     setComposerTaggedUsers((prev) => [...prev, { id: friend.id, fullName: friend.fullName }]);
-    setComposerContent((prev) => {
-      const prefix = prev && !/\s$/.test(prev) ? ' ' : '';
-      const token = `@${friend.fullName}`;
-      const offset = prev.length + prefix.length;
-      setComposerMentions((prevMentions) => [
-        ...prevMentions,
-        {
-          userId: friend.id,
-          displayName: friend.fullName,
-          offset,
-          length: token.length,
-        },
-      ]);
-      return `${prev}${prefix}${token} `;
-    });
+    setComposerContent(nextContent);
+    setComposerMentions((prevMentions) => [
+      ...prevMentions,
+      {
+        userId: friend.id,
+        displayName: friend.fullName,
+        offset,
+        length: token.length,
+      },
+    ]);
     clearAiUndo();
     if (composerAiModerationBlock) clearComposerAiBlock();
   };
@@ -837,8 +887,9 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   }, [composerContent, composerVisibility, composerTaggedUsers, composerMentions, draftStorageKey]);
 
   const handleRestoreDraft = () => {
-    const draft = localStorageService.getItem<ComposerDraft>(draftStorageKey);
+    const draft = loadComposerDraft(draftStorageKey);
     if (!draft) {
+      localStorageService.removeItem(draftStorageKey);
       setHasSavedDraft(false);
       return;
     }
@@ -858,6 +909,13 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
 
   const handleSubmitPost = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      isSubmittingPostRef.current ||
+      createPostMutation.isPending ||
+      uploadMediaMutation.isPending
+    ) {
+      return;
+    }
     const validation = createPostSchema.safeParse({
       content: composerContent,
       visibility: composerVisibility,
@@ -871,6 +929,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       return;
     }
 
+    isSubmittingPostRef.current = true;
     try {
       const pendingFiles = composerMedia.map((item) =>
         item.id ? composerPendingFilesRef.current.get(item.id) : undefined,
@@ -957,6 +1016,8 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
           ? err.message
           : 'Không thể đăng bài viết lúc này.';
       toast.error(message);
+    } finally {
+      isSubmittingPostRef.current = false;
     }
   };
 
@@ -1115,9 +1176,11 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     if (!shareTargetPostId) return;
     const shareUrl = `${window.location.origin}${getClientPostDetailPath(shareTargetPostId)}`;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
+      if (!navigator.clipboard?.writeText) {
+        toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+        return;
       }
+      await navigator.clipboard.writeText(shareUrl);
       toast.success('Đã sao chép liên kết bài viết!');
     } catch {
       toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
@@ -1179,9 +1242,11 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const handleCopyPostLink = async (postId: string) => {
     const shareUrl = `${window.location.origin}${getClientPostDetailPath(postId)}`;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
+      if (!navigator.clipboard?.writeText) {
+        toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+        return;
       }
+      await navigator.clipboard.writeText(shareUrl);
       toast.success('Đã sao chép liên kết bài viết.');
     } catch {
       toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
@@ -1377,6 +1442,13 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
   const handleSubmitComment = async (postId: string, e: React.FormEvent) => {
     e.preventDefault();
     if (!requireAuthForAction()) return;
+    if (
+      isSubmittingCommentRef.current ||
+      createCommentMutation.isPending ||
+      uploadMediaMutation.isPending
+    ) {
+      return;
+    }
     const rawValue = commentDrafts[postId] ?? '';
     const mediaItem = commentMediaDrafts[postId] ?? null;
     const replyTarget = replyingComments[postId] ?? null;
@@ -1396,6 +1468,7 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
       return;
     }
 
+    isSubmittingCommentRef.current = true;
     try {
       let uploadedMedia = parsed.data.media ?? null;
       const pendingFile = commentPendingFilesRef.current.get(postId);
@@ -1430,6 +1503,8 @@ export function usePostFeedController(options: UsePostFeedControllerOptions) {
     } catch (err) {
       const message = isApiError(err) ? err.message : 'Không thể gửi bình luận lúc này.';
       toast.error(message);
+    } finally {
+      isSubmittingCommentRef.current = false;
     }
   };
 

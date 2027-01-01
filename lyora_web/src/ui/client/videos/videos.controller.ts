@@ -226,6 +226,7 @@ export function useVideosController() {
   const [lightbox, setLightbox] = useState<MediaLightboxState | null>(null);
 
   const commentPendingFilesRef = useRef<Map<string, File>>(new Map());
+  const isSubmittingCommentRef = useRef(false);
   const createdBlobUrlsRef = useRef<Set<string>>(new Set());
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const wheelLockUntilRef = useRef<number>(0);
@@ -374,7 +375,11 @@ export function useVideosController() {
   const reactionsModalTarget = useMemo<ReactionsModalTarget | null>(() => {
     if (!reactionsPopover || !reactionsModalPost) return null;
     if (reactionsPopover.commentId) {
-      const comment = reactionsModalPost.comments.find(
+      const commentSource =
+        reactionsModalPost.id === activePost?.id
+          ? activePostComments
+          : reactionsModalPost.comments;
+      const comment = commentSource.find(
         (c) => c.id === reactionsPopover.commentId,
       );
       if (!comment) return null;
@@ -396,7 +401,7 @@ export function useVideosController() {
       reactionCount: reactionsModalPost.reactionCount,
       reactionBreakdown: reactionsModalPost.reactionBreakdown,
     };
-  }, [reactionsPopover, reactionsModalPost]);
+  }, [reactionsPopover, reactionsModalPost, activePost?.id, activePostComments]);
 
   const isDeepLinkUnavailable = Boolean(
     requestedPostId &&
@@ -699,7 +704,12 @@ export function useVideosController() {
         return;
       }
 
-      if (reactionsPopover || isEditableElement(event.target)) {
+      if (
+        shareTargetPostId ||
+        sharesModalState ||
+        reactionsPopover ||
+        isEditableElement(event.target)
+      ) {
         return;
       }
 
@@ -733,6 +743,9 @@ export function useVideosController() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     lightbox,
+    shareTargetPostId,
+    sharesModalState,
+    sharePostMutation.isPending,
     reactionsPopover,
     resolvedActivePostId,
     posts,
@@ -801,9 +814,11 @@ export function useVideosController() {
     if (!shareTargetPostId) return;
     const shareUrl = `${window.location.origin}${ROUTES.CLIENT.VIDEOS}?post=${encodeURIComponent(shareTargetPostId)}`;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
+      if (!navigator.clipboard?.writeText) {
+        toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+        return;
       }
+      await navigator.clipboard.writeText(shareUrl);
       toast.success('Đã sao chép liên kết bài đăng video!');
     } catch {
       toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
@@ -829,9 +844,11 @@ export function useVideosController() {
   const handleCopyVideoLink = async (postId: string) => {
     const shareUrl = `${window.location.origin}${ROUTES.CLIENT.VIDEOS}?post=${encodeURIComponent(postId)}`;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
+      if (!navigator.clipboard?.writeText) {
+        toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
+        return;
       }
+      await navigator.clipboard.writeText(shareUrl);
       toast.success('Đã sao chép liên kết bài đăng video.');
     } catch {
       toast.info('Không thể truy cập bộ nhớ tạm trên trình duyệt.');
@@ -952,6 +969,13 @@ export function useVideosController() {
   const handleSubmitComment = async (postId: string, e: React.FormEvent) => {
     e.preventDefault();
     if (!requireAuthForAction()) return;
+    if (
+      isSubmittingCommentRef.current ||
+      createCommentMutation.isPending ||
+      uploadMediaMutation.isPending
+    ) {
+      return;
+    }
     const draft = commentDrafts[postId] ?? '';
     const mediaDraft = commentMediaDrafts[postId] ?? null;
     const replyTarget = replyingComments[postId] ?? null;
@@ -970,6 +994,7 @@ export function useVideosController() {
       return;
     }
 
+    isSubmittingCommentRef.current = true;
     try {
       let finalMedia = validation.data.media ?? null;
       if (mediaDraft?.id) {
@@ -1015,6 +1040,8 @@ export function useVideosController() {
           ? err.message
           : 'Không thể gửi bình luận lúc này.';
       toast.error(message);
+    } finally {
+      isSubmittingCommentRef.current = false;
     }
   };
 

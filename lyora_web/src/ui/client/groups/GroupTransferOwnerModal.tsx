@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { AppImage, Button } from '@/core';
+import React, { useEffect, useState } from 'react';
+import { AppImage, Button, EmptyState, ErrorState, LoadingState } from '@/core';
 import type { GroupMemberItem } from '@/features/groups';
 import { CloseIcon } from '../home/ClientIcons';
 
@@ -7,6 +7,9 @@ export interface GroupTransferOwnerModalProps {
   isOpen: boolean;
   groupName: string;
   candidates: GroupMemberItem[];
+  isLoading?: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
   isSubmitting: boolean;
   onClose: () => void;
   onConfirmTransfer: (targetUserId: string) => Promise<void>;
@@ -16,11 +19,24 @@ export const GroupTransferOwnerModal: React.FC<GroupTransferOwnerModalProps> = (
   isOpen,
   groupName,
   candidates,
+  isLoading = false,
+  isError = false,
+  onRetry,
   isSubmitting,
   onClose,
   onConfirmTransfer,
 }) => {
   const [selectedUserId, setSelectedUserId] = useState<string>('');
+
+  useEffect(() => {
+    if (!isOpen) {
+      setSelectedUserId('');
+      return;
+    }
+    setSelectedUserId((prev) =>
+      prev && candidates.some((c) => c.userId === prev) ? prev : '',
+    );
+  }, [isOpen, candidates]);
 
   if (!isOpen) return null;
 
@@ -59,39 +75,60 @@ export const GroupTransferOwnerModal: React.FC<GroupTransferOwnerModalProps> = (
         </div>
 
         <div className="max-h-60 overflow-y-auto space-y-1.5">
-          {candidates.map((member) => (
-            <button
-              key={member.userId}
-              type="button"
-              onClick={() => setSelectedUserId(member.userId)}
-              className={`w-full flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
-                selectedUserId === member.userId
-                  ? 'border-primary bg-secondary/40'
-                  : 'border-border bg-card hover:bg-background'
-              }`}
-            >
-              {member.user.avatarUrl ? (
-                <AppImage
-                  src={member.user.avatarUrl}
-                  alt={member.user.fullName}
-                  rounded
-                  className="h-9 w-9 shrink-0 border border-border"
-                />
-              ) : (
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-primary-active">
-                  {member.user.fullName.charAt(0).toUpperCase()}
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-foreground">
-                  {member.user.fullName}
-                </p>
-                <p className="text-[11px] text-muted">
-                  {member.role === 'ADMIN' ? 'Quản trị viên' : 'Thành viên'}
-                </p>
-              </div>
-            </button>
-          ))}
+          {isLoading ? (
+            <LoadingState
+              variant="skeleton-list"
+              count={3}
+              label="Đang tải danh sách thành viên..."
+            />
+          ) : isError ? (
+            <ErrorState
+              compact
+              title="Không thể tải danh sách thành viên"
+              description="Vui lòng thử lại sau giây lát."
+              onRetry={onRetry}
+            />
+          ) : candidates.length === 0 ? (
+            <EmptyState
+              compact
+              title="Không có thành viên phù hợp"
+              description="Chưa tìm thấy thành viên nào khác để chuyển quyền quản trị chính."
+            />
+          ) : (
+            candidates.map((member) => (
+              <button
+                key={member.userId}
+                type="button"
+                onClick={() => setSelectedUserId(member.userId)}
+                className={`w-full flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                  selectedUserId === member.userId
+                    ? 'border-primary bg-secondary/40'
+                    : 'border-border bg-card hover:bg-background'
+                }`}
+              >
+                {member.user.avatarUrl ? (
+                  <AppImage
+                    src={member.user.avatarUrl}
+                    alt={member.user.fullName}
+                    rounded
+                    className="h-9 w-9 shrink-0 border border-border"
+                  />
+                ) : (
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-primary-active">
+                    {member.user.fullName.charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {member.user.fullName}
+                  </p>
+                  <p className="text-[11px] text-muted">
+                    {member.role === 'ADMIN' ? 'Quản trị viên' : 'Thành viên'}
+                  </p>
+                </div>
+              </button>
+            ))
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
@@ -101,7 +138,7 @@ export const GroupTransferOwnerModal: React.FC<GroupTransferOwnerModalProps> = (
           <Button
             type="button"
             variant="primary"
-            disabled={!selectedUserId}
+            disabled={!selectedUserId || isLoading || isError}
             isLoading={isSubmitting}
             onClick={() => void onConfirmTransfer(selectedUserId)}
           >

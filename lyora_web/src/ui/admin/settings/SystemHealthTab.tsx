@@ -38,7 +38,14 @@ const SEVERITY_CLASSES: Record<SystemFindingSeverity, string> = {
 };
 
 const ServiceRow: React.FC<{ service: SystemServiceHealth }> = ({ service }) => {
-  const meta = SYSTEM_SERVICE_META[service.service];
+  const meta = SYSTEM_SERVICE_META[service.service] ?? {
+    label: service.service,
+    role: 'Dịch vụ hệ thống',
+  };
+  const statusClass =
+    STATUS_CLASSES[service.status] ?? 'bg-secondary text-foreground';
+  const statusLabel =
+    SYSTEM_SERVICE_STATUS_LABELS[service.status] ?? service.status;
   const isSlow = service.speed === 'SLOW';
 
   return (
@@ -47,9 +54,9 @@ const ServiceRow: React.FC<{ service: SystemServiceHealth }> = ({ service }) => 
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-foreground">{meta.label}</h3>
           <span
-            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_CLASSES[service.status]}`}
+            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${statusClass}`}
           >
-            {SYSTEM_SERVICE_STATUS_LABELS[service.status]}
+            {statusLabel}
           </span>
         </div>
         <p className="mt-1 text-xs text-muted">{meta.role}</p>
@@ -84,7 +91,9 @@ const ServiceRow: React.FC<{ service: SystemServiceHealth }> = ({ service }) => 
           <span
             className={`font-semibold ${isSlow ? 'text-warning' : 'text-foreground'}`}
           >
-            {service.speed ? SYSTEM_SPEED_LABELS[service.speed] : '—'}
+            {service.speed
+              ? (SYSTEM_SPEED_LABELS[service.speed] ?? service.speed)
+              : '—'}
           </span>
         </div>
         <div
@@ -110,9 +119,10 @@ const AssessmentResult: React.FC<{ assessment: SystemHealthAssessment }> = ({
   <div className="space-y-4">
     <div>
       <p
-        className={`text-sm font-semibold ${OVERALL_CLASSES[assessment.overallStatus]}`}
+        className={`text-sm font-semibold ${OVERALL_CLASSES[assessment.overallStatus] ?? 'text-foreground'}`}
       >
-        {SYSTEM_OVERALL_LABELS[assessment.overallStatus]}
+        {SYSTEM_OVERALL_LABELS[assessment.overallStatus] ??
+          assessment.overallStatus}
       </p>
       <p className="mt-1 max-w-prose text-sm leading-relaxed text-foreground">
         {assessment.summary}
@@ -124,14 +134,16 @@ const AssessmentResult: React.FC<{ assessment: SystemHealthAssessment }> = ({
           <li key={`${finding.service}-${index}`} className="space-y-1 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${SEVERITY_CLASSES[finding.severity]}`}
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${SEVERITY_CLASSES[finding.severity] ?? 'bg-secondary text-foreground'}`}
               >
-                {SYSTEM_FINDING_SEVERITY_LABELS[finding.severity]}
+                {SYSTEM_FINDING_SEVERITY_LABELS[finding.severity] ??
+                  finding.severity}
               </span>
               <span className="text-xs text-muted">
                 {finding.service === 'SYSTEM'
                   ? 'Toàn hệ thống'
-                  : SYSTEM_SERVICE_META[finding.service].label}
+                  : (SYSTEM_SERVICE_META[finding.service]?.label ??
+                    finding.service)}
               </span>
             </div>
             <p className="text-sm font-medium text-foreground">{finding.title}</p>
@@ -172,10 +184,11 @@ export const SystemHealthTab: React.FC<{
         <div className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2
-              className={`text-base font-semibold ${report ? OVERALL_CLASSES[report.overallStatus] : 'text-foreground'}`}
+              className={`text-base font-semibold ${report ? (OVERALL_CLASSES[report.overallStatus] ?? 'text-foreground') : 'text-foreground'}`}
             >
               {report
-                ? SYSTEM_OVERALL_LABELS[report.overallStatus]
+                ? (SYSTEM_OVERALL_LABELS[report.overallStatus] ??
+                  report.overallStatus)
                 : 'Tình trạng kết nối'}
             </h2>
             {report && (

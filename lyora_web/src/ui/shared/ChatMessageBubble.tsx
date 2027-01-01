@@ -171,6 +171,8 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
           ? `Đang tải xuống ${downloadableAttachments.length} tệp`
           : 'Đang tải xuống tệp đính kèm',
       );
+    } catch {
+      toast.error('Không thể tải xuống tệp đính kèm');
     } finally {
       setIsDownloading(false);
     }
@@ -208,8 +210,8 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
         <ChatReplyPreviewBlock
           senderName={reply.senderName}
           type={reply.type}
-          content={reply.content}
-          attachments={reply.isDeleted || reply.isRecalled ? [] : reply.attachments}
+          content={reply.content ?? ''}
+          attachments={reply.isDeleted || reply.isRecalled ? [] : (reply.attachments ?? [])}
           sharedPost={reply.isDeleted || reply.isRecalled ? null : reply.sharedPost}
           isDeleted={reply.isDeleted}
           isRecalled={reply.isRecalled}

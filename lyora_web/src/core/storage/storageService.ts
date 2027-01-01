@@ -1,7 +1,16 @@
 import type { IStorageService } from './storage.interface';
 
-class MemoryStorageService implements IStorageService {
+export interface IRawStorageService extends IStorageService {
+  getRawItem(key: string): string | null;
+}
+
+class MemoryStorageService implements IRawStorageService {
   private store = new Map<string, string>();
+
+  getRawItem(key: string): string | null {
+    const raw = this.store.get(key);
+    return raw === undefined ? null : raw;
+  }
 
   getItem<T = string>(key: string): T | null {
     const raw = this.store.get(key);
@@ -14,8 +23,16 @@ class MemoryStorageService implements IStorageService {
   }
 
   setItem<T = unknown>(key: string, value: T): void {
+    if (value === undefined) {
+      this.store.delete(key);
+      return;
+    }
     try {
       const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+      if (serialized === undefined) {
+        this.store.delete(key);
+        return;
+      }
       this.store.set(key, serialized);
     } catch (e) {
       console.error(`[MemoryStorage] Failed to set item "${key}":`, e);
@@ -35,7 +52,7 @@ class MemoryStorageService implements IStorageService {
   }
 }
 
-class WebStorageWrapper implements IStorageService {
+class WebStorageWrapper implements IRawStorageService {
   private memoryFallback: MemoryStorageService;
   private isAvailable: boolean;
   private getStorage: () => Storage | null;
@@ -68,6 +85,22 @@ class WebStorageWrapper implements IStorageService {
     return key.startsWith(this.prefix) ? key : `${this.prefix}${key}`;
   }
 
+  getRawItem(key: string): string | null {
+    const formatted = this.formatKey(key);
+    if (!this.isAvailable) {
+      return this.memoryFallback.getRawItem(formatted);
+    }
+
+    try {
+      const storage = this.getStorage();
+      const raw = storage?.getItem(formatted);
+      return raw === null || raw === undefined ? null : raw;
+    } catch (e) {
+      console.warn(`[Storage] Failed to read raw key "${formatted}", fallback to memory:`, e);
+      return this.memoryFallback.getRawItem(formatted);
+    }
+  }
+
   getItem<T = string>(key: string): T | null {
     const formatted = this.formatKey(key);
     if (!this.isAvailable) {
@@ -92,7 +125,23 @@ class WebStorageWrapper implements IStorageService {
 
   setItem<T = unknown>(key: string, value: T): void {
     const formatted = this.formatKey(key);
-    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+    if (value === undefined) {
+      this.removeItem(key);
+      return;
+    }
+
+    let serialized: string | undefined;
+    try {
+      serialized = typeof value === 'string' ? value : JSON.stringify(value);
+    } catch (e) {
+      console.warn(`[Storage] Failed to serialize key "${formatted}":`, e);
+      return;
+    }
+
+    if (serialized === undefined) {
+      this.removeItem(key);
+      return;
+    }
 
     if (!this.isAvailable) {
       this.memoryFallback.setItem(formatted, serialized);
@@ -149,18 +198,18 @@ class WebStorageWrapper implements IStorageService {
   }
 
   hasItem(key: string): boolean {
-    return this.getItem(key) !== null;
+    return this.getRawItem(key) !== null;
   }
 }
 
-export const localStorageService: IStorageService = new WebStorageWrapper(
+export const localStorageService: IRawStorageService = new WebStorageWrapper(
   () => (typeof window !== 'undefined' ? window.localStorage : null),
   'lyora:',
 );
 
-export const sessionStorageService: IStorageService = new WebStorageWrapper(
+export const sessionStorageService: IRawStorageService = new WebStorageWrapper(
   () => (typeof window !== 'undefined' ? window.sessionStorage : null),
   'lyora:',
 );
 
-export const memoryStorageService: IStorageService = new MemoryStorageService();
+export const memoryStorageService: IRawStorageService = new MemoryStorageService();

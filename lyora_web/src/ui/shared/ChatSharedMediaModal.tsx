@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppImage, LoadingSpinner } from '@/core';
+import { AppImage, LoadingSpinner, formatDate } from '@/core';
 import {
   useInfiniteConversationMediaQuery,
   type ConversationMediaFilter,
@@ -68,7 +68,14 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
   );
 
   const items: ConversationMediaItem[] = useMemo(
-    () => mediaQuery.data?.pages.flatMap((p) => p.items) ?? [],
+    () =>
+      Array.isArray(mediaQuery.data?.pages)
+        ? mediaQuery.data.pages.flatMap((p) =>
+            Array.isArray(p?.items)
+              ? p.items.filter((item): item is ConversationMediaItem => Boolean(item))
+              : [],
+          )
+        : [],
     [mediaQuery.data],
   );
 
@@ -307,7 +314,7 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
                               {item.senderName}
                             </span>
                             <span className="tabular-nums">
-                              {new Date(item.createdAt).toLocaleDateString('vi-VN')}
+                              {formatDate(item.createdAt)}
                             </span>
                           </div>
                           <ChatAudioPlayer
@@ -339,7 +346,7 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
                             </p>
                             <p className="text-[11px] text-muted">
                               {item.senderName} · {formatChatFileSize(item.size) || 'Tài liệu'} ·{' '}
-                              {new Date(item.createdAt).toLocaleDateString('vi-VN')}
+                              {formatDate(item.createdAt)}
                             </p>
                           </div>
                           <button
@@ -380,7 +387,7 @@ export const ChatSharedMediaModal: React.FC<ChatSharedMediaModalProps> = ({
                               {item.senderName}
                             </span>
                             <span className="tabular-nums">
-                              {new Date(item.createdAt).toLocaleDateString('vi-VN')}
+                              {formatDate(item.createdAt)}
                             </span>
                           </div>
                           <ChatPostEmbedCard

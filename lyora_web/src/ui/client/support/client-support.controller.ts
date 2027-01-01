@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast } from '@/core';
 import {
@@ -64,7 +64,24 @@ export function useClientSupportController() {
     useState<SupportRequestCategory>('ACCOUNT_SUPPORT');
   const [description, setDescription] = useState('');
   const [pendingMedia, setPendingMedia] = useState<PendingSupportMediaFile[]>([]);
+  const pendingMediaRef = useRef<PendingSupportMediaFile[]>([]);
+  const isSubmittingRef = useRef(false);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
+
+  useEffect(() => {
+    pendingMediaRef.current = pendingMedia;
+  }, [pendingMedia]);
+
+  useEffect(() => {
+    return () => {
+      pendingMediaRef.current.forEach((item) => {
+        if (item.previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(item.previewUrl);
+        }
+      });
+      pendingMediaRef.current = [];
+    };
+  }, []);
   const [formErrors, setFormErrors] = useState<CreateSupportRequestFormErrors>(
     {},
   );
@@ -146,6 +163,7 @@ export function useClientSupportController() {
       prev.forEach((item) => {
         if (item.previewUrl.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
       });
+      pendingMediaRef.current = [];
       return [];
     });
     setFormErrors({});
@@ -200,9 +218,11 @@ export function useClientSupportController() {
   };
 
   const handleCloseCreateModal = () => {
-    if (createRequestMutation.isPending) return;
+    if (isSubmittingRef.current || createRequestMutation.isPending || isUploadingMedia) {
+      return;
+    }
+    resetCreateForm();
     setIsCreateModalOpen(false);
-    setFormErrors({});
   };
 
   const handleTitleChange = (value: string) => {
@@ -228,7 +248,9 @@ export function useClientSupportController() {
 
   const handleSubmitCreateRequest = async (event: FormEvent) => {
     event.preventDefault();
-    if (createRequestMutation.isPending) return;
+    if (isSubmittingRef.current || createRequestMutation.isPending || isUploadingMedia) {
+      return;
+    }
 
     const parsed = createSupportRequestSchema.safeParse({
       title,
@@ -253,6 +275,7 @@ export function useClientSupportController() {
       return;
     }
 
+    isSubmittingRef.current = true;
     try {
       let uploadedAttachments = undefined;
       if (pendingMedia.length > 0) {
@@ -282,6 +305,7 @@ export function useClientSupportController() {
           : 'Không thể gửi yêu cầu hỗ trợ. Vui lòng thử lại.',
       );
     } finally {
+      isSubmittingRef.current = false;
       setIsUploadingMedia(false);
     }
   };

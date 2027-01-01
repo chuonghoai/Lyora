@@ -230,6 +230,8 @@ export function usePostEditModalController({
     uploadMediaMutation.isPending ||
     submitModerationReviewMutation.isPending;
 
+  const isSubmittingEditRef = useRef(false);
+
   const handleRequestClose = () => {
     if (isUpdatingPost) return;
     cancelAudioRecording();
@@ -238,6 +240,21 @@ export function usePostEditModalController({
     resetAiAssistant();
     onClose();
   };
+
+  useEffect(() => {
+    if (!post) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (isUpdatingPost) return;
+      cancelAudioRecording();
+      revokeLocalResources();
+      clearAiBlock();
+      resetAiRef.current();
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [post, isUpdatingPost, cancelAudioRecording, revokeLocalResources, clearAiBlock, onClose]);
 
   const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setContent(e.target.value);
@@ -481,22 +498,21 @@ export function usePostEditModalController({
       if (aiModerationBlock) clearAiBlock();
       return;
     }
+    const prefix = content && !/\s$/.test(content) ? ' ' : '';
+    const token = `@${friend.fullName}`;
+    const offset = content.length + prefix.length;
+    const nextContent = `${content}${prefix}${token} `;
     setTaggedUsers((prev) => [...prev, { id: friend.id, fullName: friend.fullName }]);
-    setContent((prev) => {
-      const prefix = prev && !/\s$/.test(prev) ? ' ' : '';
-      const token = `@${friend.fullName}`;
-      const offset = prev.length + prefix.length;
-      setMentions((prevMentions) => [
-        ...prevMentions,
-        {
-          userId: friend.id,
-          displayName: friend.fullName,
-          offset,
-          length: token.length,
-        },
-      ]);
-      return `${prev}${prefix}${token} `;
-    });
+    setContent(nextContent);
+    setMentions((prevMentions) => [
+      ...prevMentions,
+      {
+        userId: friend.id,
+        displayName: friend.fullName,
+        offset,
+        length: token.length,
+      },
+    ]);
     clearAiUndo();
     if (aiModerationBlock) clearAiBlock();
   };
@@ -513,6 +529,7 @@ export function usePostEditModalController({
   const handleSubmitEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!post) return;
+    if (isSubmittingEditRef.current || isUpdatingPost) return;
 
     const isSharedPost = Boolean(post.sharedPostId || post.sharedPost);
     const schema = isSharedPost ? updateSharedPostSchema : updatePostSchema;
@@ -529,6 +546,7 @@ export function usePostEditModalController({
       return;
     }
 
+    isSubmittingEditRef.current = true;
     try {
       const pendingFiles = media.map((item) =>
         item.id ? pendingFilesRef.current.get(item.id) : undefined,
@@ -593,6 +611,8 @@ export function usePostEditModalController({
           ? err.message
           : 'Không thể cập nhật bài viết lúc này.';
       toast.error(message);
+    } finally {
+      isSubmittingEditRef.current = false;
     }
   };
 

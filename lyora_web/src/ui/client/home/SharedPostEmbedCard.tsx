@@ -8,7 +8,7 @@ import {
   PostAvatarChip,
   PostMediaGallery,
   PostVisibilityBadge,
-} from './PostCard';
+} from './PostCardPrimitives';
 
 export interface SharedPostEmbedCardProps {
   sharedPost?: SharedPostPreview | null;

@@ -175,11 +175,11 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
   const isMobileCommentsOpen = Boolean(controller.mobileCommentsOpenMap[post.id]);
 
   const { rootComments, repliesByParentId } = useMemo(() => {
-    const ids = new Set(post.comments.map((c) => c.id));
+    const ids = new Set(visibleComments.map((c) => c.id));
     const replyMap = new Map<string, PostComment[]>();
     const roots: PostComment[] = [];
 
-    for (const comment of post.comments) {
+    for (const comment of visibleComments) {
       if (
         comment.parentId &&
         ids.has(comment.parentId) &&
@@ -193,7 +193,7 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
       }
     }
     return { rootComments: roots, repliesByParentId: replyMap };
-  }, [post.comments]);
+  }, [visibleComments]);
 
   useEffect(() => {
     return () => {
@@ -644,7 +644,9 @@ export const VideoCompanionPanel: React.FC<VideoCompanionPanelProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
+                      if (!controller.isSubmittingComment) {
+                        e.currentTarget.form?.requestSubmit();
+                      }
                     }
                   }}
                   enableHashtag

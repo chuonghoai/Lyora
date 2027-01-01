@@ -40,7 +40,7 @@ export const SharePostToFriendsModal: React.FC<
     }
     const sentinel = sentinelRef.current;
     const root = scrollContainerRef.current;
-    if (!sentinel) return;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -229,9 +229,20 @@ export const SharePostToFriendsModal: React.FC<
               {controller.hasNextPage && (
                 <div
                   ref={sentinelRef}
-                  className="flex items-center justify-center py-2"
+                  className="flex flex-col items-center justify-center gap-2 py-2"
                 >
-                  {controller.isFetchingNextPage && <LoadingSpinner size="sm" />}
+                  {controller.isFetchingNextPage ? (
+                    <LoadingSpinner size="sm" />
+                  ) : typeof IntersectionObserver === 'undefined' ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={controller.handleLoadMore}
+                      className="text-xs"
+                    >
+                      Tải thêm
+                    </Button>
+                  ) : null}
                 </div>
               )}
             </>

@@ -48,6 +48,7 @@ export function useLoginController() {
   } | null>(null);
 
   const loginMutation = useLoginMutation({
+    getRememberMe: () => formData.rememberMe,
     onSuccess: (session) => {
       setLockedAccountNotice(null);
       const { accessToken, refreshToken, user } = session;
