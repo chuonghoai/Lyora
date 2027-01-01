@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ReportModal, type ReportModalTarget } from '@/ui/shared/ReportModal';
-import { AppImage, Button, formatDate, isAdminRole } from '@/core';
+import { AppImage, Button, formatDate, HorizontalScrollTabs, isAdminRole } from '@/core';
 import {
   BanIcon,
   BriefcaseIcon,
@@ -498,9 +498,11 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
 
         {/* Thanh Tab điều hướng của Hồ sơ */}
         {!controller.isBlockedByMe && (
-          <nav
-            aria-label="Phân mục trang cá nhân"
-            className="flex items-center gap-1 overflow-x-auto pt-1"
+          <HorizontalScrollTabs
+            as="nav"
+            ariaLabel="Phân mục trang cá nhân"
+            activeKey={controller.activeTab}
+            navClassName="flex items-center gap-1 pt-1"
           >
             <button
               type="button"
@@ -570,7 +572,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 )}
               </button>
             )}
-          </nav>
+          </HorizontalScrollTabs>
         )}
       </div>
 

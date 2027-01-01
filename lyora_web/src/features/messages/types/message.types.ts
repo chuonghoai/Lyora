@@ -239,6 +239,7 @@ export interface MessageUnreadSummary {
 export interface MessageReadEvent {
   scope: MessageConversationScope;
   conversationId: string;
+  conversationType?: ChatConversationTypeTag;
   userId: string;
   readAt: string;
 }
@@ -276,7 +277,8 @@ export interface CreateConversationSummaryPayload {
 export interface ConversationUpdatedEvent {
   scope: MessageConversationScope;
   conversationId: string;
-  title: string;
-  avatarUrl: string | null;
-  updatedAt: string;
+  title?: string;
+  avatarUrl?: string | null;
+  updatedAt?: string;
+  lastMessage?: LastMessageSummary | null;
 }

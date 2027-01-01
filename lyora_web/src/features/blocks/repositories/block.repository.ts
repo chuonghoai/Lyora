@@ -16,17 +16,21 @@ export interface IBlockRepository {
   unblockUser(userId: string): Promise<ApiResponse<UnblockActionResult>>;
 }
 
+export const MAX_BLOCKED_USERS_LIMIT = 100;
+
 export class BlockRepository implements IBlockRepository {
   async getBlockedUsers(
     params: BlockedUsersQueryParams = {},
   ): Promise<ApiResponse<PaginatedBlockedUsers>> {
+    const page = Math.max(1, params.page ?? 1);
+    const limit = Math.min(MAX_BLOCKED_USERS_LIMIT, Math.max(1, params.limit ?? 20));
     return apiClient.get<
       ApiResponse<PaginatedBlockedUsers>,
       ApiResponse<PaginatedBlockedUsers>
     >(CORE_CONSTANTS.API_ENDPOINTS.BLOCKS, {
       params: {
-        page: params.page ?? 1,
-        limit: params.limit ?? 20,
+        page,
+        limit,
         ...(params.search?.trim() ? { search: params.search.trim() } : {}),
       },
     });

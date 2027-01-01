@@ -163,9 +163,9 @@ export const AdminUsersView: React.FC = () => {
       {/* Filters & Search Toolbar */}
       <section
         aria-label="Bộ lọc và tìm kiếm người dùng"
-        className="rounded-xl border border-border bg-card p-4 space-y-3"
+        className="rounded-xl border border-border bg-card p-3 sm:p-4 space-y-2.5 sm:space-y-3"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3">
           <div className="lg:col-span-5 relative">
             <SearchIcon className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -174,7 +174,7 @@ export const AdminUsersView: React.FC = () => {
               onChange={ctrl.handleSearchChange}
               placeholder="Tìm kiếm theo họ tên hoặc email..."
               aria-label="Tìm kiếm người dùng theo họ tên hoặc email"
-              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-8 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-8 text-base md:text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
             {ctrl.searchQuery && (
               <button
@@ -188,7 +188,7 @@ export const AdminUsersView: React.FC = () => {
             )}
           </div>
 
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
             <select
               aria-label="Lọc trạng thái tài khoản"
               value={ctrl.statusFilter}
@@ -197,7 +197,7 @@ export const AdminUsersView: React.FC = () => {
                   e.target.value as AdminUserStatusFilter,
                 )
               }
-              className="h-9 rounded-lg border border-border bg-card px-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="h-9 w-full rounded-lg border border-border bg-card px-2.5 sm:px-3 text-xs sm:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
             >
               <option value="ALL">Trạng thái: Tất cả</option>
               <option value="ACTIVE">Chỉ tài khoản đang hoạt động</option>
@@ -212,7 +212,7 @@ export const AdminUsersView: React.FC = () => {
                   e.target.value as AdminUserOnlineFilter,
                 )
               }
-              className="h-9 rounded-lg border border-border bg-card px-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="h-9 w-full rounded-lg border border-border bg-card px-2.5 sm:px-3 text-xs sm:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
             >
               <option value="ALL">Trực tuyến: Tất cả</option>
               <option value="ONLINE">Đang trực tuyến</option>
@@ -225,7 +225,7 @@ export const AdminUsersView: React.FC = () => {
               onChange={(e) =>
                 ctrl.handleSortOptionChange(e.target.value as AdminUserSortOption)
               }
-              className="h-9 rounded-lg border border-border bg-card px-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="col-span-2 sm:col-span-1 h-9 w-full rounded-lg border border-border bg-card px-2.5 sm:px-3 text-xs sm:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
             >
               <option value="createdAt:DESC">Sắp xếp: Mới tạo nhất</option>
               <option value="createdAt:ASC">Sắp xếp: Tạo lâu nhất</option>

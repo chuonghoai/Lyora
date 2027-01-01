@@ -337,7 +337,7 @@ export const ChatComposerBar: React.FC<ChatComposerBarProps> = ({
                 disabled={disabled || isSending}
                 placeholder={disabled ? lockedPlaceholder : placeholder}
                 aria-label="Nội dung tin nhắn"
-                className="w-full min-h-[40px] max-h-[196px] resize-none bg-transparent text-sm leading-[21px] text-foreground placeholder:text-muted focus:outline-none disabled:cursor-not-allowed disabled:text-muted/70 block"
+                className="w-full min-h-[40px] max-h-[196px] resize-none bg-transparent text-base md:text-sm leading-[22px] md:leading-[21px] text-foreground placeholder:text-muted focus:outline-none disabled:cursor-not-allowed disabled:text-muted/70 block"
               />
             </div>
           )}

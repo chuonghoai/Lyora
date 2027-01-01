@@ -36,7 +36,7 @@ export const AdminAnalyticsView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Page Title Row */}
-      <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-border px-5 pb-5">
+      <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-border px-0 md:px-5 pb-5">
         <div className="space-y-1 min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Báo cáo & Phân tích AI

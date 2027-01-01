@@ -2499,11 +2499,12 @@ export class SupportService {
       map.set(row.supportConversationId, {
         id: row.id,
         type: row.type,
-        content: row.content,
+        content: row.isRecalled ? 'Tin nhắn đã được thu hồi' : row.content,
         previewText: buildLastMessagePreviewText(
           row.type,
           row.content,
-          attachments,
+          row.isRecalled ? [] : attachments,
+          Boolean(row.isRecalled),
         ),
         senderId: row.senderId,
         senderName: row.sender?.fullName ?? 'Người dùng Lyora',
@@ -2523,6 +2524,7 @@ export class SupportService {
         conversationScope: MessageConversationScope.SUPPORT,
         supportConversationId: conversationId,
         type: In([MessageType.IMAGE, MessageType.VIDEO]),
+        isRecalled: false,
         deletedAt: IsNull(),
       },
       relations: ['sender'],

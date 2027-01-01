@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError, toast, useAuthStore } from '@/core';
-import { useBlockedUsersQuery } from '@/features/blocks';
+import { MAX_BLOCKED_USERS_LIMIT, useBlockedUsersQuery } from '@/features/blocks';
 import {
   DEFAULT_NEARBY_RADIUS_KM,
   parseSuggestionModeParam,
@@ -100,7 +100,7 @@ export function useFriendsController() {
   });
   const receivedRequestsQuery = useReceivedFriendRequestsQuery();
   const sentRequestsQuery = useSentFriendRequestsQuery();
-  const blockedUsersQuery = useBlockedUsersQuery({ page: 1, limit: 100 });
+  const blockedUsersQuery = useBlockedUsersQuery({ page: 1, limit: MAX_BLOCKED_USERS_LIMIT });
 
   const sendRequestMutation = useSendFriendRequestMutation();
   const acceptRequestMutation = useAcceptFriendRequestMutation();

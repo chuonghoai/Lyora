@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppImage, Button, LoadingSpinner } from '@/core';
-import { useInfiniteGroupMembersQuery } from '@/features/conversations';
+import {
+  useInfiniteGroupMembersQuery,
+  type ConversationMember,
+} from '@/features/conversations';
 import {
   CloseIcon,
   SearchIcon,
@@ -51,7 +54,12 @@ export const AllGroupMembersModal: React.FC<AllGroupMembersModalProps> = ({
   );
 
   const members = useMemo(
-    () => membersQuery.data?.pages.flatMap((p) => p.items) ?? [],
+    () =>
+      (membersQuery.data?.pages ?? []).flatMap((p) =>
+        Array.isArray(p?.items)
+          ? p.items.filter((m): m is ConversationMember => Boolean(m?.userId))
+          : [],
+      ),
     [membersQuery.data],
   );
   const totalItems = membersQuery.data?.pages[0]?.meta?.totalItems ?? members.length;
@@ -142,6 +150,20 @@ export const AllGroupMembersModal: React.FC<AllGroupMembersModalProps> = ({
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted">
               <LoadingSpinner size="sm" />
               <span>Đang tải danh sách thành viên...</span>
+            </div>
+          ) : membersQuery.isError ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+              <p className="text-xs text-muted">
+                Không thể tải danh sách thành viên. Vui lòng thử lại.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void membersQuery.refetch()}
+                className="h-8 px-3 text-xs"
+              >
+                Thử lại
+              </Button>
             </div>
           ) : members.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted">

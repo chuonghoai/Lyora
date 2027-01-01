@@ -431,19 +431,42 @@ export class MessageService {
     params: { q: string; page?: number; limit?: number },
   ): Promise<PaginatedMessageSearch> {
     const response = await this.repo.searchMessages(scope, conversationId, params);
-    return (
-      response.data ?? {
-        items: [],
-        meta: {
-          page: params.page ?? 1,
-          limit: params.limit ?? 20,
-          totalItems: 0,
-          totalPages: 0,
-          hasNextPage: false,
-          hasPrevPage: false,
+    const defaultMeta = {
+      page: params.page ?? 1,
+      limit: params.limit ?? 20,
+      totalItems: 0,
+      totalPages: 0,
+      hasNextPage: false,
+      hasPrevPage: false,
+    };
+    const raw = response.data as unknown;
+    if (Array.isArray(raw)) {
+      const items = raw as ChatMessage[];
+      return {
+        items,
+        meta: response.meta ?? {
+          ...defaultMeta,
+          totalItems: items.length,
+          totalPages: items.length > 0 ? 1 : 0,
         },
-      }
-    );
+      };
+    }
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      'items' in raw &&
+      Array.isArray((raw as PaginatedMessageSearch).items)
+    ) {
+      const paginated = raw as PaginatedMessageSearch;
+      return {
+        items: paginated.items,
+        meta: paginated.meta ?? response.meta ?? defaultMeta,
+      };
+    }
+    return {
+      items: [],
+      meta: response.meta ?? defaultMeta,
+    };
   }
 
   emitTypingStart(

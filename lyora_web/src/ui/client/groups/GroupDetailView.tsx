@@ -8,6 +8,7 @@ import {
   ErrorState,
   formatDate,
   formatRelativeTime,
+  HorizontalScrollTabs,
   LoadingState,
 } from '@/core';
 import { getClientProfilePath, ROUTES } from '@/routes/paths';
@@ -109,7 +110,7 @@ export default function GroupDetailView(): React.ReactElement {
               type="button"
               onClick={() => controller.handleOpenMediaEditModal('cover')}
               aria-label="Chỉnh sửa ảnh bìa nhóm"
-              className="absolute bottom-4 right-4 z-20 inline-flex items-center gap-1.5 rounded-lg border border-border bg-card/95 px-3 py-2 text-xs font-semibold text-foreground shadow-sm opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-card cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 inline-flex items-center gap-1.5 rounded-lg border border-border bg-card/95 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-semibold text-foreground shadow-sm opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/cover:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-card cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <CameraIcon className="w-4 h-4 text-primary" />
               <span>Chỉnh sửa ảnh bìa</span>
@@ -161,10 +162,10 @@ export default function GroupDetailView(): React.ReactElement {
                       onClick={() => controller.handleOpenMediaEditModal('avatar')}
                       aria-label="Chỉnh sửa ảnh đại diện nhóm"
                       title="Chỉnh sửa ảnh đại diện nhóm"
-                      className="absolute inset-1 z-20 flex flex-col items-center justify-center gap-1 rounded-xl bg-foreground/50 text-card opacity-0 group-hover/avatar:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                      className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 z-20 inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card/95 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-foreground shadow-sm opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/avatar:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-card cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                     >
-                      <CameraIcon className="w-5 h-5" />
-                      <span className="text-[11px] font-semibold">Chỉnh sửa</span>
+                      <CameraIcon className="w-3.5 h-3.5 shrink-0 text-primary" />
+                      <span>Chỉnh sửa</span>
                     </button>
                   )}
 
@@ -366,12 +367,16 @@ export default function GroupDetailView(): React.ReactElement {
           )}
 
           {/* Thanh Tab */}
-          <nav
-            aria-label="Phân mục hội nhóm"
-            className="mt-5 flex items-center gap-1 border-t border-border pt-3 overflow-x-auto"
+          <HorizontalScrollTabs
+            as="nav"
+            ariaLabel="Phân mục hội nhóm"
+            activeKey={controller.activeTab}
+            className="mt-5 border-t border-border pt-3"
+            navClassName="flex items-center gap-1"
           >
             <button
               type="button"
+              data-active={controller.activeTab === 'discussion'}
               onClick={() => controller.handleSelectTab('discussion')}
               className={`shrink-0 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 controller.activeTab === 'discussion'
@@ -384,6 +389,7 @@ export default function GroupDetailView(): React.ReactElement {
 
             <button
               type="button"
+              data-active={controller.activeTab === 'members'}
               onClick={() => controller.handleSelectTab('members')}
               className={`shrink-0 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 controller.activeTab === 'members'
@@ -398,6 +404,7 @@ export default function GroupDetailView(): React.ReactElement {
               <>
                 <button
                   type="button"
+                  data-active={controller.activeTab === 'requests'}
                   onClick={() => controller.handleSelectTab('requests')}
                   className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     controller.activeTab === 'requests'
@@ -415,6 +422,7 @@ export default function GroupDetailView(): React.ReactElement {
 
                 <button
                   type="button"
+                  data-active={controller.activeTab === 'pending-posts'}
                   onClick={() => controller.handleSelectTab('pending-posts')}
                   className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     controller.activeTab === 'pending-posts'
@@ -432,6 +440,7 @@ export default function GroupDetailView(): React.ReactElement {
 
                 <button
                   type="button"
+                  data-active={controller.activeTab === 'settings'}
                   onClick={() => controller.handleSelectTab('settings')}
                   className={`shrink-0 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     controller.activeTab === 'settings'
@@ -443,7 +452,7 @@ export default function GroupDetailView(): React.ReactElement {
                 </button>
               </>
             )}
-          </nav>
+          </HorizontalScrollTabs>
         </div>
       </section>
 

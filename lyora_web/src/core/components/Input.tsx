@@ -40,7 +40,7 @@ export const Input: React.FC<InputProps> = ({
           id={inputId}
           aria-invalid={error ? 'true' : 'false'}
           aria-describedby={describedBy}
-          className={`w-full px-3 py-2 border rounded-lg text-sm text-foreground bg-card placeholder:text-muted focus:outline-none focus:ring-2 disabled:bg-background disabled:text-muted/60 disabled:cursor-not-allowed transition-colors duration-150 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden ${
+          className={`w-full px-3 py-2 border rounded-lg text-base md:text-sm text-foreground bg-card placeholder:text-muted focus:outline-none focus:ring-2 disabled:bg-background disabled:text-muted/60 disabled:cursor-not-allowed transition-colors duration-150 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden ${
             error
               ? 'border-error focus:border-error focus:ring-error/25'
               : 'border-border focus:border-primary focus:ring-primary/40'

@@ -78,7 +78,7 @@ export const AdminPostLikesLeaderboardView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-border px-5 pb-5">
+      <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-border px-0 md:px-5 pb-5">
         <div className="space-y-2">
           <button
             type="button"

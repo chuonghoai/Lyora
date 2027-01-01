@@ -661,7 +661,12 @@ export class MessagesService implements RealtimeMessagesService {
     scope: MessageConversationScope,
     conversationId: string,
   ): Promise<MessageReadEventPayload> {
-    await this.assertConversationAccess(user, scope, conversationId, false);
+    const { conversationType } = await this.resolveConversationAccess(
+      user,
+      scope,
+      conversationId,
+      false,
+    );
     const readAt = new Date();
 
     if (scope === MessageConversationScope.SOCIAL) {
@@ -718,6 +723,7 @@ export class MessagesService implements RealtimeMessagesService {
     const eventPayload: MessageReadEventPayload = {
       scope,
       conversationId,
+      ...(conversationType ? { conversationType } : {}),
       userId: user.id,
       readAt: readAt.toISOString(),
     };
@@ -1927,7 +1933,7 @@ export class MessagesService implements RealtimeMessagesService {
     const replyToIds = [
       ...new Set(
         messages
-          .filter((m) => Boolean(m.replyToMessageId))
+          .filter((m) => !m.isRecalled && Boolean(m.replyToMessageId))
           .map((m) => m.replyToMessageId as string),
       ),
     ];
@@ -1988,7 +1994,7 @@ export class MessagesService implements RealtimeMessagesService {
           : null;
 
       let replyTo: MessageReplyPreview | null = null;
-      if (msg.replyToMessageId) {
+      if (!msg.isRecalled && msg.replyToMessageId) {
         const target = replyTargetMap.get(msg.replyToMessageId);
         if (target) {
           const targetAttachments = Array.isArray(target.attachments)
@@ -2059,8 +2065,10 @@ export class MessagesService implements RealtimeMessagesService {
         sharedPostId: msg.isRecalled ? null : (msg.sharedPostId ?? null),
         sharedPostUrl: msg.isRecalled ? null : (msg.sharedPostUrl ?? null),
         sharedPost: msg.isRecalled ? null : sharedPost,
-        replyToMessageId: msg.replyToMessageId ?? null,
-        replyTo,
+        replyToMessageId: msg.isRecalled
+          ? null
+          : (msg.replyToMessageId ?? null),
+        replyTo: msg.isRecalled ? null : replyTo,
         reactions: msg.isRecalled
           ? createEmptyMessageReactionSummary()
           : (reactionsMap.get(msg.id) ?? createEmptyMessageReactionSummary()),
@@ -2218,6 +2226,7 @@ export class MessagesService implements RealtimeMessagesService {
             attachments: [],
             sharedPostId: null,
             sharedPostUrl: null,
+            replyToMessageId: null,
           },
         );
         await manager

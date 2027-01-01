@@ -16,7 +16,7 @@ export const AdminSupportView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border px-5 pb-5">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border px-0 md:px-5 pb-5">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Hỗ trợ người dùng

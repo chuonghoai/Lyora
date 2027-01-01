@@ -21,6 +21,7 @@ import {
   migrateConversationMessagesCache,
   normalizeSharedPostPath,
   sendTextMessageSchema,
+  syncConversationLastMessageOnRecall,
   syncConversationMetaCaches,
   useConversationMessagesQuery,
   useMessagesCacheActions,
@@ -520,6 +521,8 @@ export function useRealtimeConversationChat(
                     sharedPostId: null,
                     sharedPostUrl: null,
                     sharedPost: null,
+                    replyToMessageId: null,
+                    replyTo: null,
                     reactions: createEmptyMessageReactionSummary(),
                   };
                 }
@@ -541,6 +544,12 @@ export function useRealtimeConversationChat(
             })),
           };
         },
+      );
+      syncConversationLastMessageOnRecall(
+        queryClient,
+        payload.scope,
+        payload.conversationId,
+        payload.messageId,
       );
       void invalidateConversationMedia(payload.scope, payload.conversationId);
     });
@@ -1612,6 +1621,8 @@ export function useRealtimeConversationChat(
                       sharedPostId: null,
                       sharedPostUrl: null,
                       sharedPost: null,
+                      replyToMessageId: null,
+                      replyTo: null,
                       reactions: createEmptyMessageReactionSummary(),
                     };
                   }
@@ -1633,6 +1644,12 @@ export function useRealtimeConversationChat(
               })),
             };
           },
+        );
+        syncConversationLastMessageOnRecall(
+          queryClient,
+          result.scope,
+          result.conversationId,
+          result.messageId,
         );
         void invalidateConversationMedia(result.scope, result.conversationId);
         toast.info('Đã thu hồi tin nhắn');

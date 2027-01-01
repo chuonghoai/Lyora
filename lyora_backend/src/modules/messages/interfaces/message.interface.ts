@@ -201,6 +201,7 @@ export interface MessageUnreadSummaryResponse {
 export interface MessageReadEventPayload {
   scope: MessageConversationScope;
   conversationId: string;
+  conversationType?: ChatConversationTypeTag;
   userId: string;
   readAt: string;
 }

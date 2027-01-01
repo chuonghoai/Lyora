@@ -178,17 +178,6 @@ export const GroupConversationInfoPanel: React.FC<
             badge={memberCount}
             defaultOpen={true}
           >
-            {controller && (
-              <div className="flex justify-end pb-1">
-                <button
-                  type="button"
-                  onClick={controller.handleOpenAllGroupMembersModal}
-                  className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-                >
-                  Tất cả
-                </button>
-              </div>
-            )}
             <div className="space-y-1.5 pt-1">
               {conversation.members?.map((member) => {
                 const isOwner = member.role === 'OWNER';
@@ -297,6 +286,17 @@ export const GroupConversationInfoPanel: React.FC<
                 );
               })}
             </div>
+            {controller && (
+              <div className="pt-2 mt-1.5 border-t border-border/60">
+                <button
+                  type="button"
+                  onClick={controller.handleOpenAllGroupMembersModal}
+                  className="w-full min-h-[36px] inline-flex items-center justify-center rounded-lg py-1.5 text-xs font-semibold text-primary hover:bg-secondary/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  Tất cả
+                </button>
+              </div>
+            )}
           </InfoPanelSection>
 
           <ChatSharedMediaSection

@@ -178,7 +178,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
 
   const renderReplyQuote = () => {
     const reply = message.replyTo;
-    if (!reply) return null;
+    if (isRecalled || !reply) return null;
 
     if (isReplySenderBlockedByMe) {
       return (
@@ -344,7 +344,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
       return (
         <div className={`flex max-w-full flex-col space-y-1.5 ${stackAlign}`}>
           {audioItem && (
-            <div className={`max-w-full px-3.5 py-2.5 ${bubbleTone}`}>
+            <div className={`w-[min(260px,100%)] max-w-full px-3 sm:px-3.5 py-2.5 ${bubbleTone}`}>
               <ChatAudioPlayer
                 src={audioItem.url}
                 initialDuration={audioItem.duration}
@@ -469,7 +469,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
             onClick={() => onReplyMessage(message)}
             aria-label="Trả lời tin nhắn"
             title="Trả lời"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+            className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
           >
             <ChatReplyIcon className="h-3.5 w-3.5" />
           </button>
@@ -481,20 +481,22 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
             onClick={() => onForwardMessage(message)}
             aria-label="Chia sẻ tin nhắn"
             title="Chia sẻ / Chuyển tiếp"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+            className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
           >
             <ChatForwardIcon className="h-3.5 w-3.5" />
           </button>
         )}
 
-        {hasMoreOptions && (
+        {(hasMoreOptions || onReplyMessage || onForwardMessage) && (
           <button
             type="button"
             onClick={() => setIsMenuOpen((prev) => !prev)}
             aria-label="Tùy chọn tin nhắn"
             aria-expanded={isMenuOpen}
             title="Thêm tùy chọn"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+            className={`${
+              hasMoreOptions ? 'inline-flex' : 'inline-flex md:hidden'
+            } h-8 w-8 md:h-7 md:w-7 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground transition-colors cursor-pointer`}
           >
             <ChatMoreIcon className="h-3.5 w-3.5" />
           </button>
@@ -503,10 +505,38 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
         {isMenuOpen && (
           <div
             role="menu"
-            className={`absolute bottom-full z-20 mb-1.5 min-w-[144px] rounded-xl border border-border bg-card p-1 shadow-md ${
+            className={`absolute bottom-full z-20 mb-1.5 min-w-[152px] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-card p-1 shadow-md ${
               isOutgoing ? 'right-0' : 'left-0'
             }`}
           >
+            {onReplyMessage && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  onReplyMessage(message);
+                }}
+                className="flex md:hidden w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground hover:bg-background cursor-pointer transition-colors"
+              >
+                <ChatReplyIcon className="h-3.5 w-3.5 text-muted" />
+                <span>Trả lời</span>
+              </button>
+            )}
+            {onForwardMessage && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  onForwardMessage(message);
+                }}
+                className="flex md:hidden w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground hover:bg-background cursor-pointer transition-colors"
+              >
+                <ChatForwardIcon className="h-3.5 w-3.5 text-muted" />
+                <span>Chia sẻ / Chuyển tiếp</span>
+              </button>
+            )}
             {copyableText && (
               <button
                 type="button"
@@ -556,7 +586,13 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
 
   const bubbleBodyWithStatus = (
     <div
-      className={`relative max-w-full ${hasMessageReactions ? 'mb-3.5' : ''}`}
+      className={`relative max-w-full ${
+        hasMessageReactions
+          ? 'mb-4 md:mb-3.5'
+          : showReactionBar
+            ? 'mb-4 md:mb-0'
+            : ''
+      }`}
     >
       {renderBubbleContent()}
       {showReactionBar && (
@@ -651,7 +687,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
         data-message-id={message.id}
         className={`group/msg flex justify-end ${highlightClass}`}
       >
-        <div className="flex items-center justify-end gap-1.5 min-w-0 max-w-[82%] sm:max-w-[70%] lg:max-w-[64%]">
+        <div className="flex items-center justify-end gap-1 md:gap-1.5 min-w-0 max-w-[90%] sm:max-w-[70%] lg:max-w-[64%]">
           {renderActionToolbar()}
 
           <div className="flex flex-col items-end min-w-0 max-w-full">
@@ -674,7 +710,7 @@ export const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = ({
       data-message-id={message.id}
       className={`group/msg flex justify-start ${highlightClass}`}
     >
-      <div className="flex items-start gap-2.5 min-w-0 max-w-[82%] sm:max-w-[72%] lg:max-w-[66%]">
+      <div className="flex items-start gap-2 md:gap-2.5 min-w-0 max-w-[92%] sm:max-w-[72%] lg:max-w-[66%]">
         {showSenderMeta &&
           (message.isAiAssistant ? (
             <div className="relative shrink-0 mt-0.5">

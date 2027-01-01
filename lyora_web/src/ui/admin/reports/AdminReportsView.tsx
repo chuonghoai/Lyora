@@ -6,6 +6,7 @@ import {
   ErrorState,
   formatDateTime,
   formatRelativeTime,
+  HorizontalScrollTabs,
   LoadingState,
 } from '@/core';
 import {
@@ -45,7 +46,7 @@ export const AdminReportsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border px-5 pb-5">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border px-0 md:px-5 pb-5">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Báo cáo & Kiểm duyệt</h1>
           <p className="text-sm text-muted">
@@ -64,7 +65,7 @@ export const AdminReportsView: React.FC = () => {
         </Button>
       </header>
 
-      <section aria-label="Thống kê báo cáo" className="grid grid-cols-2 lg:grid-cols-4 gap-3 px-5">
+      <section aria-label="Thống kê báo cáo" className="grid grid-cols-2 lg:grid-cols-4 gap-3 px-0 md:px-5">
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs font-medium text-muted">Bài viết chờ xử lý</p>
           <p className="mt-1 text-2xl font-bold text-warning tabular-nums">
@@ -102,8 +103,14 @@ export const AdminReportsView: React.FC = () => {
         </div>
       </section>
 
-      <section className="mx-5 rounded-2xl border border-border bg-card overflow-hidden">
-        <div role="tablist" aria-label="Loại báo cáo" className="flex gap-1 overflow-x-auto border-b border-border px-3 pt-2">
+      <section className="mx-0 md:mx-5 rounded-2xl border border-border bg-card overflow-hidden">
+        <HorizontalScrollTabs
+          role="tablist"
+          ariaLabel="Loại báo cáo"
+          activeKey={controller.activeTab}
+          className="border-b border-border"
+          navClassName="flex gap-1 px-3 pt-2"
+        >
           {TABS.map((tab) => {
             const selected = controller.activeTab === tab.id;
             return (
@@ -113,7 +120,7 @@ export const AdminReportsView: React.FC = () => {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => controller.handleSelectTab(tab.id)}
-                className={`relative inline-flex shrink-0 items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors cursor-pointer ${
+                className={`relative inline-flex shrink-0 items-center gap-2 px-4 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   selected ? 'text-primary' : 'text-muted hover:text-foreground'
                 }`}
               >
@@ -127,7 +134,7 @@ export const AdminReportsView: React.FC = () => {
               </button>
             );
           })}
-        </div>
+        </HorizontalScrollTabs>
 
         <div className="flex flex-wrap items-center gap-2.5 border-b border-border p-4 bg-background/40">
           <div className="relative flex-1 min-w-[220px]">
@@ -141,7 +148,7 @@ export const AdminReportsView: React.FC = () => {
                   ? 'Tìm theo tên, email hoặc nội dung khiếu nại...'
                   : 'Tìm theo tên, email, nội dung bài viết hoặc mô tả...'
               }
-              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-xs text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-base md:text-xs text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
           </div>
 

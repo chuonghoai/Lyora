@@ -120,7 +120,7 @@ export const CommentReactionControl: React.FC<CommentReactionControlProps> = ({
           type="button"
           onClick={() => onReact(comment.userReaction ?? 'LIKE')}
           aria-pressed={Boolean(activeReaction)}
-          className={`inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded ${
+          className={`inline-flex min-h-[32px] md:min-h-0 items-center gap-1 px-1.5 -mx-1 py-1 text-[11px] transition-colors cursor-pointer hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded ${
             activeReaction
               ? `${activeReaction.activeTextClass} font-semibold`
               : 'font-semibold text-muted hover:text-primary'

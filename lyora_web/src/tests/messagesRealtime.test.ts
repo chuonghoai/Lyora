@@ -478,6 +478,78 @@ describe('Realtime Messaging Layer & Contracts', () => {
       expect(summary?.byConversation['SOCIAL:conv-direct-1']).toBeUndefined();
     });
 
+    it('applyConversationReadCache giảm đúng badge tab Nhóm kể cả khi chưa truyền hint hoặc cache danh sách chưa có hội thoại', () => {
+      const queryClient = new QueryClient();
+      const groupId = 'conv-group-realtime-1';
+
+      // Case 1: nhận tin nhắn mới của nhóm có conversationType = 'GROUP' nhưng chưa có list cache
+      queryClient.setQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+        { ...EMPTY_MESSAGE_UNREAD_SUMMARY, byConversation: {} },
+      );
+      applyIncomingMessageUnreadCache(
+        queryClient,
+        {
+          id: 'gm-1',
+          scope: 'SOCIAL',
+          conversationId: groupId,
+          conversationType: 'GROUP',
+          senderId: 'user-other',
+          sender: {
+            id: 'user-other',
+            fullName: 'Thành viên B',
+            avatarUrl: null,
+            role: 'CLIENT',
+            isOnline: true,
+          },
+          type: 'TEXT',
+          content: 'Chào nhóm',
+          attachments: [],
+          sharedPostId: null,
+          sharedPostUrl: null,
+          sharedPost: null,
+          clientMessageId: 'cid-gm1',
+          createdAt: '2026-12-05T03:00:00.000Z',
+          updatedAt: '2026-12-05T03:00:00.000Z',
+        },
+        'me',
+        false,
+      );
+
+      applyConversationReadCache(queryClient, 'SOCIAL', groupId);
+      let summary = queryClient.getQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+      );
+      expect(summary?.group).toBe(0);
+      expect(summary?.direct).toBe(0);
+      expect(summary?.socialTotal).toBe(0);
+      expect(summary?.total).toBe(0);
+      expect(summary?.byConversation[`SOCIAL:${groupId}`]).toBeUndefined();
+
+      // Case 2: summary tải từ server có group=1, direct=0 nhưng chưa hề biết loại conv -> không được kẹt badge Nhóm
+      const unknownGroupId = 'conv-group-unknown-1';
+      queryClient.setQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+        {
+          ...EMPTY_MESSAGE_UNREAD_SUMMARY,
+          total: 1,
+          socialTotal: 1,
+          direct: 0,
+          group: 1,
+          byConversation: { [`SOCIAL:${unknownGroupId}`]: 1 },
+        },
+      );
+      applyConversationReadCache(queryClient, 'SOCIAL', unknownGroupId);
+      summary = queryClient.getQueryData<MessageUnreadSummary>(
+        messageKeys.unreadSummary(),
+      );
+      expect(summary?.group).toBe(0);
+      expect(summary?.direct).toBe(0);
+      expect(summary?.socialTotal).toBe(0);
+      expect(summary?.total).toBe(0);
+      expect(summary?.byConversation[`SOCIAL:${unknownGroupId}`]).toBeUndefined();
+    });
+
     it('migrateConversationMessagesCache di chuyển tin nhắn Render-First từ temp-* sang conversation ID thật', () => {
       const queryClient = new QueryClient();
       const tempId = 'temp-direct-123';

@@ -64,7 +64,7 @@ export const ConversationMessageSearchBar: React.FC<
         .searchMessages(scope, conversationId, { q: trimmed, page: 1, limit: 20 })
         .then((res) => {
           if (cancelled) return;
-          setResults(res.items);
+          setResults(Array.isArray(res?.items) ? res.items : []);
           setHasSearched(true);
         })
         .catch(() => {
@@ -136,7 +136,7 @@ export const ConversationMessageSearchBar: React.FC<
                 </span>
               </div>
               <p className="line-clamp-2 text-xs text-muted">
-                {renderHighlightedSnippet(msg.content, query)}
+                {renderHighlightedSnippet(msg.content ?? '', query)}
               </p>
             </button>
           ))}

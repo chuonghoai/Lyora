@@ -64,7 +64,7 @@ export interface IMessageRepository {
     scope: MessageConversationScope,
     conversationId: string,
     params: { q: string; page?: number; limit?: number },
-  ): Promise<ApiResponse<PaginatedMessageSearch>>;
+  ): Promise<ApiResponse<ChatMessage[] | PaginatedMessageSearch>>;
   emitTypingStart(scope: MessageConversationScope, conversationId: string): boolean;
   emitTypingStop(scope: MessageConversationScope, conversationId: string): boolean;
   getConversationSummaries(
@@ -232,10 +232,10 @@ export class MessageRepository implements IMessageRepository {
     scope: MessageConversationScope,
     conversationId: string,
     params: { q: string; page?: number; limit?: number },
-  ): Promise<ApiResponse<PaginatedMessageSearch>> {
+  ): Promise<ApiResponse<ChatMessage[] | PaginatedMessageSearch>> {
     return apiClient.get<
-      ApiResponse<PaginatedMessageSearch>,
-      ApiResponse<PaginatedMessageSearch>
+      ApiResponse<ChatMessage[] | PaginatedMessageSearch>,
+      ApiResponse<ChatMessage[] | PaginatedMessageSearch>
     >(
       `${this.endpoint}/${scope}/${encodeURIComponent(conversationId)}/search`,
       { params },

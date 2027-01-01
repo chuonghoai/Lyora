@@ -1,3 +1,4 @@
+import type { PaginationMeta } from '@/core';
 import {
   conversationRepository,
   type IConversationRepository,
@@ -6,6 +7,7 @@ import type {
   AddGroupMembersPayload,
   AddGroupMembersResponse,
   ConversationDetail,
+  ConversationMember,
   ConversationQueryParams,
   ConversationSummary,
   CreateDirectConversationPayload,
@@ -81,8 +83,26 @@ export class ConversationService {
     conversationId: string,
     params?: { page?: number; limit?: number; search?: string },
   ): Promise<PaginatedGroupMembers> {
+    const page = params?.page ?? 1;
+    const limit = params?.limit ?? 20;
     const response = await this.repository.getGroupMembers(conversationId, params);
-    return response.data;
+    const raw = response.data as unknown;
+    const items: ConversationMember[] = Array.isArray(raw)
+      ? raw
+      : Array.isArray((raw as { items?: unknown } | null)?.items)
+        ? (raw as { items: ConversationMember[] }).items
+        : [];
+    const meta: PaginationMeta =
+      response.meta ??
+      (raw as { meta?: PaginationMeta } | null)?.meta ?? {
+        page,
+        limit,
+        totalItems: items.length,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPrevPage: page > 1,
+      };
+    return { items, meta };
   }
 
   async updateAiSummarySetting(

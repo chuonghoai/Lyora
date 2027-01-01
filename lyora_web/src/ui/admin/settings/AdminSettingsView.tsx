@@ -18,7 +18,7 @@ export const AdminSettingsView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <header className="border-b border-border px-5 pb-5 space-y-1">
+      <header className="border-b border-border px-0 md:px-5 pb-5 space-y-1">
         <h1 className="text-2xl font-bold tracking-tight text-foreground">
           Cài đặt hệ thống
         </h1>
@@ -30,7 +30,7 @@ export const AdminSettingsView: React.FC = () => {
       <div
         role="tablist"
         aria-label="Nhóm cài đặt hệ thống"
-        className="mx-5 flex gap-1 overflow-x-auto border-b border-border"
+        className="mx-0 md:mx-5 flex gap-1 overflow-x-auto border-b border-border"
       >
         {TABS.map((tab) => (
           <button
@@ -56,7 +56,7 @@ export const AdminSettingsView: React.FC = () => {
         id="settings-panel"
         role="tabpanel"
         aria-labelledby={`settings-tab-${controller.activeTab}`}
-        className="px-5"
+        className="px-0 md:px-5"
       >
         {controller.activeTab === 'ai-activity' && (
           <AiActivityTab controller={controller} />

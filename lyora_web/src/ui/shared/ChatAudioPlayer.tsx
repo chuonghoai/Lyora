@@ -93,7 +93,7 @@ export const ChatAudioPlayer: React.FC<ChatAudioPlayerProps> = ({
 
   return (
     <div
-      className={`flex items-center gap-2.5 ${compact ? 'min-w-[190px]' : 'min-w-[225px] sm:min-w-[260px]'} ${containerCls}`}
+      className={`flex w-full max-w-full min-w-0 items-center gap-2.5 ${compact ? 'sm:min-w-[190px]' : 'sm:min-w-[260px]'} ${containerCls}`}
     >
       <audio
         ref={audioRef}

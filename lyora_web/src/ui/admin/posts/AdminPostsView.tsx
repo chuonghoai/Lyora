@@ -64,7 +64,7 @@ export const AdminPostsView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Page Title Row */}
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border px-5 pb-5">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border px-0 md:px-5 pb-5">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Quản lý bài viết
@@ -118,7 +118,7 @@ export const AdminPostsView: React.FC = () => {
           aria-label="Chỉ số tổng quan bài viết"
           aria-busy={controller.isStatsTransitioning}
         >
-          <div className="relative grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
+          <div className="relative grid grid-cols-2 xl:grid-cols-4 gap-px sm:gap-0 bg-border sm:bg-card rounded-xl border border-border sm:divide-x divide-border overflow-hidden">
             {controller.isStatsTransitioning && (
               <div
                 aria-hidden="true"
@@ -131,7 +131,7 @@ export const AdminPostsView: React.FC = () => {
               type="button"
               aria-pressed={controller.statusFilter === 'ALL'}
               onClick={() => controller.handleSelectStatusFilter('ALL')}
-              className={`relative p-5 text-left space-y-2 transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
+              className={`relative bg-card p-3.5 sm:p-5 text-left space-y-1.5 sm:space-y-2 transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
                 controller.statusFilter === 'ALL' ? 'bg-background/35' : ''
               } ${controller.isStatsTransitioning ? 'opacity-75' : ''}`}
             >
@@ -190,7 +190,7 @@ export const AdminPostsView: React.FC = () => {
               type="button"
               aria-pressed={controller.statusFilter === 'ACTIVE'}
               onClick={() => controller.handleSelectStatusFilter('ACTIVE')}
-              className={`relative p-5 text-left space-y-2 transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
+              className={`relative bg-card p-3.5 sm:p-5 text-left space-y-1.5 sm:space-y-2 transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
                 controller.statusFilter === 'ACTIVE' ? 'bg-secondary/20' : ''
               } ${controller.isStatsTransitioning ? 'opacity-75' : ''}`}
             >
@@ -219,7 +219,7 @@ export const AdminPostsView: React.FC = () => {
               type="button"
               aria-pressed={controller.statusFilter === 'HIDDEN'}
               onClick={() => controller.handleSelectStatusFilter('HIDDEN')}
-              className={`relative p-5 text-left space-y-2 sm:border-t xl:border-t-0 border-border transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
+              className={`relative bg-card p-3.5 sm:p-5 text-left space-y-1.5 sm:space-y-2 sm:border-t xl:border-t-0 border-border transition-all duration-150 cursor-pointer hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
                 controller.statusFilter === 'HIDDEN' ? 'bg-secondary/20' : ''
               } ${controller.isStatsTransitioning ? 'opacity-75' : ''}`}
             >
@@ -245,7 +245,7 @@ export const AdminPostsView: React.FC = () => {
             </button>
 
             <div
-              className={`p-5 space-y-2 sm:border-t xl:border-t-0 border-border transition-opacity duration-150 ${
+              className={`bg-card p-3.5 sm:p-5 space-y-1.5 sm:space-y-2 sm:border-t xl:border-t-0 border-border transition-opacity duration-150 ${
                 controller.isStatsTransitioning ? 'opacity-75' : ''
               }`}
             >
@@ -376,7 +376,7 @@ export const AdminPostsView: React.FC = () => {
                     role="tab"
                     aria-selected={active}
                     onClick={() => controller.handleSelectStatusFilter(opt.value)}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                    className={`inline-flex min-h-[32px] md:min-h-0 items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1.5 md:py-1 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                       active
                         ? 'bg-card text-primary border border-border shadow-xs'
                         : 'text-muted hover:text-foreground'
@@ -403,7 +403,7 @@ export const AdminPostsView: React.FC = () => {
             </div>
 
             {/* Auto-Sizing Filter Selects + Reset */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
               <select
                 name="visibility"
                 aria-label="Lọc theo phạm vi hiển thị"

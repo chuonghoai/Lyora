@@ -28,7 +28,7 @@ import {
   type ConversationSummary,
   type ConversationType,
 } from '@/features/conversations';
-import { useBlockedUsersQuery } from '@/features/blocks';
+import { MAX_BLOCKED_USERS_LIMIT, useBlockedUsersQuery } from '@/features/blocks';
 import { useInfiniteAcceptedFriendsQuery } from '@/features/friends';
 import {
   appendMessageToInfiniteCache,
@@ -151,7 +151,7 @@ export function useMessagesController() {
 
   const friendsQuery = useConversationFriendsQuery();
   const blockedUsersQuery = useBlockedUsersQuery(
-    { page: 1, limit: 100 },
+    { page: 1, limit: MAX_BLOCKED_USERS_LIMIT },
     { enabled: Boolean(currentUser) },
   );
   const blockFlow = useBlockUserFlowController();
@@ -409,8 +409,19 @@ export function useMessagesController() {
 
     const conversationTypeHint =
       activeScope === 'SOCIAL'
-        ? activeConversationQuery.data?.type
-        : activeSupportConversationQuery.data?.type;
+        ? (activeConversationQuery.data?.type ??
+            conversationsQuery.data?.find(
+              (c) => c.id === activeChatConversationId,
+            )?.type ??
+            (filterType === 'GROUP'
+              ? 'GROUP'
+              : filterType === 'DIRECT'
+                ? 'DIRECT'
+                : undefined))
+        : (activeSupportConversationQuery.data?.type ??
+            supportConversationsQuery.data?.items?.find(
+              (c) => c.id === activeChatConversationId,
+            )?.type);
 
     applyConversationReadCache(
       queryClient,
@@ -428,7 +439,10 @@ export function useMessagesController() {
     activeChatConversationId,
     unreadSummary.byConversation,
     activeConversationQuery.data?.type,
+    conversationsQuery.data,
     activeSupportConversationQuery.data?.type,
+    supportConversationsQuery.data?.items,
+    filterType,
     queryClient,
     markReadMutation,
   ]);

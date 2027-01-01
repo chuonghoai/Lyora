@@ -156,7 +156,7 @@ export const AdminPostAppealsTab: React.FC<AdminPostAppealsTabProps> = ({
               onChange={controller.handleAppealSearchChange}
               placeholder="Tìm theo nội dung khiếu nại, bài viết hoặc tác giả..."
               aria-label="Tìm kiếm khiếu nại bài viết"
-              className="h-9 w-full rounded-lg border border-border bg-background/40 pl-9 pr-8 text-sm text-foreground placeholder:text-muted focus:bg-card focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
+              className="h-9 w-full rounded-lg border border-border bg-background/40 pl-9 pr-8 text-base md:text-sm text-foreground placeholder:text-muted focus:bg-card focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
             />
             {controller.appealSearchQuery && (
               <button
@@ -263,12 +263,12 @@ export const AdminPostAppealsTab: React.FC<AdminPostAppealsTabProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0 max-w-full lg:shrink-0">
                       <Button
                         type="button"
                         variant="outline"
                         onClick={() => controller.handleOpenDetail(appeal.postId)}
-                        className="h-8 px-2.5 py-1 text-xs gap-1.5"
+                        className="min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 py-1.5 sm:py-1 text-xs gap-1.5"
                       >
                         <EyeIcon className="w-3.5 h-3.5 text-muted" />
                         <span>Xem bài viết</span>
@@ -284,7 +284,7 @@ export const AdminPostAppealsTab: React.FC<AdminPostAppealsTabProps> = ({
                         onClick={() =>
                           void controller.handleInitiateAppealOutreach(appeal)
                         }
-                        className="h-8 px-2.5 py-1 text-xs gap-1.5"
+                        className="min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 py-1.5 sm:py-1 text-xs gap-1.5"
                       >
                         {controller.initiatingOutreachAppealId !== appeal.id && (
                           <SupportHeadsetIcon className="w-3.5 h-3.5 text-primary" />
@@ -299,7 +299,7 @@ export const AdminPostAppealsTab: React.FC<AdminPostAppealsTabProps> = ({
                           onClick={() =>
                             controller.handleOpenAppealHistoryModal(appeal)
                           }
-                          className="h-8 px-2.5 py-1 text-xs"
+                          className="min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 py-1.5 sm:py-1 text-xs"
                         >
                           Xem lịch sử khiếu nại ({totalCount})
                         </Button>
@@ -314,7 +314,7 @@ export const AdminPostAppealsTab: React.FC<AdminPostAppealsTabProps> = ({
                             onClick={() =>
                               controller.handleRequestRestoreAppeal(appeal)
                             }
-                            className="h-8 px-2.5 py-1 text-xs gap-1.5 border-secondary-strong bg-secondary/50 text-primary-active hover:bg-secondary"
+                            className="min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 py-1.5 sm:py-1 text-xs gap-1.5 border-secondary-strong bg-secondary/50 text-primary-active hover:bg-secondary"
                           >
                             <RotateCcwIcon className="w-3.5 h-3.5" />
                             <span>Khôi phục bài viết</span>
@@ -327,7 +327,7 @@ export const AdminPostAppealsTab: React.FC<AdminPostAppealsTabProps> = ({
                               onClick={() =>
                                 controller.handleOpenEvidenceModal(appeal)
                               }
-                              className="h-8 px-2.5 py-1 text-xs"
+                              className="min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 py-1.5 sm:py-1 text-xs"
                             >
                               Gửi minh chứng
                             </Button>

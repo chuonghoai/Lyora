@@ -5,6 +5,7 @@ import {
   ConfirmModal,
   EmptyState,
   ErrorState,
+  HorizontalScrollTabs,
   LoadingState,
 } from '@/core';
 import {
@@ -274,13 +275,19 @@ export default function FriendsView(): React.ReactElement {
             <h1 className="px-2 pb-2 text-lg font-bold tracking-tight text-foreground">
               Bạn bè
             </h1>
-            <nav className="flex flex-row gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+            <HorizontalScrollTabs
+              as="nav"
+              ariaLabel="Các mục bạn bè"
+              activeKey={hasSearch ? 'search' : controller.activeSection}
+              navClassName="flex flex-row gap-1 pb-1 lg:flex-col lg:overflow-visible lg:pb-0"
+            >
               {sidebarItems.map((item) => {
                 const isActive = controller.activeSection === item.key && !hasSearch;
                 return (
                   <button
                     key={item.key}
                     type="button"
+                    data-active={isActive}
                     onClick={() => {
                       if (hasSearch) controller.handleClearSearch();
                       controller.handleSelectSection(item.key);
@@ -309,7 +316,7 @@ export default function FriendsView(): React.ReactElement {
                   </button>
                 );
               })}
-            </nav>
+            </HorizontalScrollTabs>
           </div>
         </aside>
 
@@ -333,7 +340,7 @@ export default function FriendsView(): React.ReactElement {
                 value={controller.searchText}
                 onChange={controller.handleSearchChange}
                 placeholder="Tìm theo tên thành viên..."
-                className="h-11 w-full rounded-xl border border-border bg-background pl-10 pr-10 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="h-11 w-full rounded-xl border border-border bg-background pl-10 pr-10 text-base md:text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
               {controller.searchText && (
                 <button

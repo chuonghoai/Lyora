@@ -87,7 +87,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           type="button"
           onClick={onOpenMobileSidebar}
           aria-label="Mở menu điều hướng"
-          className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-background transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-background transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <MenuIcon className="w-5 h-5" />
         </button>
@@ -130,7 +130,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
             aria-label="Tìm nhanh chức năng quản trị"
             aria-expanded={isSearchOpen}
             aria-controls="admin-feature-search-list"
-            className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-8 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
+            className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-8 text-base md:text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
           />
           {searchQuery && (
             <button
@@ -222,7 +222,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
             onClick={onToggleNotifications}
             aria-label="Thông báo quản trị"
             aria-expanded={isNotificationsOpen}
-            className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-background transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="relative inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-background transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <BellIcon className="w-4 h-4" />
             {unreadNotificationsCount > 0 && (
@@ -238,13 +238,13 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
               aria-label="Danh sách thông báo quản trị"
               className="absolute right-0 mt-1.5 w-[calc(100vw-1.5rem)] sm:w-[540px] md:w-[576px] rounded-xl border border-border bg-card shadow-md overflow-hidden z-40"
             >
-              <div className="px-4 py-3 border-b border-border bg-background/60 flex items-center justify-between gap-2">
+              <div className="px-4 py-3 border-b border-border bg-background/60 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-sm font-semibold text-foreground truncate">
+                  <span className="text-sm font-semibold text-foreground whitespace-nowrap">
                     Thông báo quản trị
                   </span>
                   {unreadNotificationsCount > 0 && (
-                    <span className="inline-flex items-center rounded-full border border-accent/25 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center rounded-full border border-accent/25 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
                       {unreadNotificationsCount} chưa đọc
                     </span>
                   )}
@@ -254,7 +254,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
                     type="button"
                     disabled={isMarkingAllNotificationsRead}
                     onClick={onMarkAllNotificationsRead}
-                    className="text-xs font-medium text-primary hover:text-primary-hover hover:underline cursor-pointer disabled:opacity-50 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded"
+                    className="text-xs font-medium text-primary hover:text-primary-hover hover:underline cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded"
                   >
                     Đánh dấu tất cả đã đọc
                   </button>

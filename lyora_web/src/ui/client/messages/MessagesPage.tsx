@@ -32,7 +32,7 @@ export const MessagesPage: React.FC = () => {
   );
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] w-full overflow-hidden bg-background">
+    <div className="flex h-[calc(100dvh-8rem)] md:h-[calc(100dvh-4rem)] min-h-0 w-full overflow-hidden bg-background">
       {/* 1. Left Sidebar: Hidden on mobile when viewing detail */}
       <div
         className={`${
@@ -109,7 +109,7 @@ export const MessagesPage: React.FC = () => {
 
       {/* 3. Right Info Panel: Collapsible on desktop, full modal on mobile if open */}
       {controller.isInfoPanelOpen && hasAnySelection && (
-        <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
+        <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 lg:static lg:z-auto lg:w-[360px] xl:w-[400px] shrink-0 shadow-lg lg:shadow-none bg-card">
           {controller.isAiChannelSelected ? (
             <AiConversationInfoPanel
               chat={controller.aiChat}

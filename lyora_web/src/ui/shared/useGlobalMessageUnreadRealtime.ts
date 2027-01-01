@@ -111,6 +111,7 @@ export function useGlobalMessageUnreadRealtime() {
         queryClient,
         payload.scope,
         payload.conversationId,
+        payload.conversationType,
       );
     });
 

@@ -147,7 +147,8 @@ export const AdminAnalyticsReportsTab: React.FC<
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border bg-background/50 text-muted">
@@ -267,6 +268,122 @@ export const AdminAnalyticsReportsTab: React.FC<
               </tfoot>
             </table>
           </div>
+
+          {/* Mobile Summary Cards */}
+          <ul className="md:hidden divide-y divide-border">
+            {summary.rows.slice(0, 30).map((row) => (
+              <li key={`${row.date}-${row.feature}`} className="p-4 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-foreground">
+                      {getAiFeatureLabel(row.feature)}
+                    </p>
+                    <p className="font-mono text-[11px] text-muted tabular-nums">
+                      {row.date}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                      row.successRatePct !== null && row.successRatePct < 95
+                        ? 'bg-warning/10 text-warning'
+                        : 'bg-success/10 text-success'
+                    }`}
+                  >
+                    {row.successRatePct !== null
+                      ? `Đạt ${row.successRatePct.toFixed(1)}%`
+                      : '—'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-background/50 p-2.5 text-[11px] tabular-nums">
+                  <div>
+                    <p className="text-muted">Tổng lượt</p>
+                    <p className="font-semibold text-foreground">
+                      {row.totalCalls.toLocaleString('vi-VN')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted">Thành công</p>
+                    <p className="font-semibold text-foreground">
+                      {row.successCalls.toLocaleString('vi-VN')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted">Lỗi</p>
+                    <p className={row.errorCalls > 0 ? 'font-semibold text-error' : 'font-semibold text-muted'}>
+                      {row.errorCalls.toLocaleString('vi-VN')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted">Dự phòng</p>
+                    <p className="font-medium text-foreground">
+                      {row.fallbackCalls.toLocaleString('vi-VN')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted">Độ trễ TB</p>
+                    <p className="font-medium text-foreground">
+                      {formatAiLatency(row.avgLatencyMs)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted">Token</p>
+                    <p className="font-medium text-foreground">
+                      {row.totalTokens !== null ? row.totalTokens.toLocaleString('vi-VN') : '—'}
+                    </p>
+                  </div>
+                </div>
+              </li>
+            ))}
+            <li className="p-4 bg-background/60 space-y-2 text-xs">
+              <p className="font-semibold text-foreground">
+                Tổng cộng ({summary.rows.length} dòng)
+              </p>
+              <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
+                <div>
+                  <p className="text-muted">Tổng lượt</p>
+                  <p className="font-semibold text-foreground">
+                    {summary.totals.totalCalls.toLocaleString('vi-VN')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted">Thành công</p>
+                  <p className="font-semibold text-foreground">
+                    {summary.totals.successCalls.toLocaleString('vi-VN')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted">Tỷ lệ đạt</p>
+                  <p className="font-semibold text-foreground">
+                    {summary.totals.successRatePct !== null
+                      ? `${summary.totals.successRatePct.toFixed(1)}%`
+                      : '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted">Lỗi</p>
+                  <p className="font-semibold text-foreground">
+                    {summary.totals.errorCalls.toLocaleString('vi-VN')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted">Độ trễ TB</p>
+                  <p className="font-semibold text-foreground">
+                    {formatAiLatency(summary.totals.avgLatencyMs)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted">Token</p>
+                  <p className="font-semibold text-foreground">
+                    {summary.totals.totalTokens !== null
+                      ? summary.totals.totalTokens.toLocaleString('vi-VN')
+                      : '—'}
+                  </p>
+                </div>
+              </div>
+            </li>
+          </ul>
+          </>
         )}
       </section>
 
@@ -305,7 +422,7 @@ export const AdminAnalyticsReportsTab: React.FC<
                 onChange={controller.handleLogSearchChange}
                 placeholder="Tìm theo tên, email người thực hiện, tên model hoặc mã lỗi..."
                 aria-label="Tìm kiếm nhật ký AI"
-                className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-8 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-8 text-base md:text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
               {controller.logSearchQuery && (
                 <button
@@ -412,7 +529,7 @@ export const AdminAnalyticsReportsTab: React.FC<
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-border bg-background/50 text-muted">
@@ -499,6 +616,57 @@ export const AdminAnalyticsReportsTab: React.FC<
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Detailed Logs Cards */}
+            <ul className="md:hidden divide-y divide-border">
+              {controller.logs.map((item) => (
+                <li key={item.id} className="p-4 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">
+                        {getAiFeatureLabel(item.feature)}
+                      </p>
+                      <p className="text-[11px] text-muted tabular-nums">
+                        {formatDateTime(item.createdAt)} · {formatAiLatency(item.latencyMs)}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${LOG_STATUS_BADGE_CLASSES[item.status]}`}
+                    >
+                      {getAiUsageStatusLabel(item.status)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+                    <span>
+                      Tác nhân:{' '}
+                      <strong className="font-medium text-foreground">
+                        {item.user
+                          ? item.user.fullName
+                          : item.actorRole
+                            ? AI_ACTOR_ROLE_LABELS[item.actorRole]
+                            : 'Hệ thống'}
+                      </strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      Mô hình:{' '}
+                      <span className="font-mono text-foreground">
+                        {item.modelName ?? '—'}
+                      </span>
+                      {item.isFallback && (
+                        <span className="rounded-full border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning">
+                          Dự phòng
+                        </span>
+                      )}
+                    </span>
+                  </div>
+
+                  <p className="rounded-lg border border-border bg-background/50 px-2.5 py-1.5 text-[11px] text-muted break-words">
+                    {summarizeLogMetadata(item)}
+                  </p>
+                </li>
+              ))}
+            </ul>
 
             {logsMeta && logsMeta.totalPages > 1 && (
               <div className="px-5 py-3 border-t border-border bg-background/30 flex items-center justify-between gap-3 text-xs">

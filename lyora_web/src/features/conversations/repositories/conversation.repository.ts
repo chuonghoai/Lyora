@@ -3,6 +3,7 @@ import type {
   AddGroupMembersPayload,
   AddGroupMembersResponse,
   ConversationDetail,
+  ConversationMember,
   ConversationQueryParams,
   ConversationSummary,
   CreateDirectConversationPayload,
@@ -12,7 +13,6 @@ import type {
   GroupBanItem,
   ConversationJoinRequestItem,
   LeaveGroupPayload,
-  PaginatedGroupMembers,
   PendingBlockedGroupInvitation,
   RemoveGroupMemberPayload,
   TransferGroupOwnershipPayload,
@@ -43,7 +43,7 @@ export interface IConversationRepository {
   getGroupMembers(
     conversationId: string,
     params?: { page?: number; limit?: number; search?: string },
-  ): Promise<ApiResponse<PaginatedGroupMembers>>;
+  ): Promise<ApiResponse<ConversationMember[]>>;
   updateAiSummarySetting(
     conversationId: string,
     enabled: boolean,
@@ -186,13 +186,14 @@ export class ConversationRepository implements IConversationRepository {
   async getGroupMembers(
     conversationId: string,
     params?: { page?: number; limit?: number; search?: string },
-  ): Promise<ApiResponse<PaginatedGroupMembers>> {
+  ): Promise<ApiResponse<ConversationMember[]>> {
     return apiClient.get<
-      ApiResponse<PaginatedGroupMembers>,
-      ApiResponse<PaginatedGroupMembers>
-    >(`${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${conversationId}/members`, {
-      params,
-    });
+      ApiResponse<ConversationMember[]>,
+      ApiResponse<ConversationMember[]>
+    >(
+      `${CORE_CONSTANTS.API_ENDPOINTS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/members`,
+      { params },
+    );
   }
 
   async updateAiSummarySetting(

@@ -484,7 +484,7 @@ export const PostInteractionsBlock: React.FC<{
               aria-expanded={isReactionsModalOpenForThisPost}
               aria-haspopup="dialog"
               title="Xem danh sách người đã bày tỏ cảm xúc"
-              className="inline-flex items-center gap-1.5 rounded-full py-0.5 pr-1.5 hover:bg-background transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="inline-flex min-h-[32px] md:min-h-0 items-center gap-1.5 rounded-full py-1 px-1.5 -mx-1.5 hover:bg-background transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <span className="inline-flex items-center -space-x-1">
                 {topReactions.map((item) => (
@@ -505,11 +505,11 @@ export const PostInteractionsBlock: React.FC<{
           )}
         </div>
 
-        <div className="flex items-center gap-3 tabular-nums">
+        <div className="flex items-center gap-2 sm:gap-3 tabular-nums">
           <button
             type="button"
             onClick={onStatsCommentsClick}
-            className="hover:underline hover:text-foreground cursor-pointer"
+            className="inline-flex min-h-[32px] md:min-h-0 items-center px-1.5 -mx-1.5 py-1 rounded-lg hover:underline hover:text-foreground cursor-pointer"
           >
             {post.commentCount} bình luận
           </button>
@@ -517,7 +517,7 @@ export const PostInteractionsBlock: React.FC<{
             <button
               type="button"
               onClick={() => controller.handleOpenSharesModal(post.id)}
-              className="hover:underline hover:text-foreground cursor-pointer"
+              className="inline-flex min-h-[32px] md:min-h-0 items-center px-1.5 -mx-1.5 py-1 rounded-lg hover:underline hover:text-foreground cursor-pointer"
             >
               {post.shareCount} chia sẻ
             </button>
@@ -531,7 +531,7 @@ export const PostInteractionsBlock: React.FC<{
       </div>
 
       {/* Thanh hành động 4 nút */}
-      <div className="mx-4 sm:mx-5 border-t border-border py-1.5 grid grid-cols-4 gap-1">
+      <div className="mx-2 sm:mx-5 border-t border-border py-1.5 grid grid-cols-4 gap-0.5 sm:gap-1">
         <div
           ref={likeTriggerRef}
           onMouseEnter={handleEnterDockZone}
@@ -542,7 +542,8 @@ export const PostInteractionsBlock: React.FC<{
             type="button"
             onClick={() => void controller.handleReactPost(post.id, post.userReaction ?? 'LIKE')}
             aria-pressed={Boolean(activeReaction)}
-            className={`w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium transition-all active:scale-95 cursor-pointer ${
+            aria-label={activeReaction ? activeReaction.label : 'Thích bài viết'}
+            className={`w-full min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl px-1 sm:px-2 py-2 text-[11px] sm:text-sm font-medium whitespace-nowrap transition-all active:scale-95 cursor-pointer ${
               activeReaction
                 ? `${activeReaction.activeBgClass} ${activeReaction.activeTextClass} font-semibold`
                 : 'text-muted hover:bg-background hover:text-foreground'
@@ -553,13 +554,13 @@ export const PostInteractionsBlock: React.FC<{
                 <ReactionIcon
                   key={activeReaction.type}
                   type={activeReaction.type}
-                  className="w-5 h-5 animate-emote-pop"
+                  className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 animate-emote-pop"
                 />
                 <span className="truncate">{activeReaction.label}</span>
               </>
             ) : (
               <>
-                <ThumbUpIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+                <ThumbUpIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                 <span>Thích</span>
               </>
             )}
@@ -569,32 +570,35 @@ export const PostInteractionsBlock: React.FC<{
         <button
           type="button"
           onClick={onCommentClick}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium text-muted hover:bg-background hover:text-foreground transition-colors cursor-pointer"
+          aria-label="Bình luận bài viết"
+          className="min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl px-1 sm:px-2 py-2 text-[11px] sm:text-sm font-medium whitespace-nowrap text-muted hover:bg-background hover:text-foreground transition-colors cursor-pointer"
         >
-          <CommentIcon className="w-4 h-4 sm:w-5 sm:h-5" />
-          <span>Bình luận</span>
+          <CommentIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+          <span className="hidden min-[360px]:inline">Bình luận</span>
         </button>
 
         <button
           type="button"
           onClick={() => void controller.handleSharePost(post.id)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium text-muted hover:bg-background hover:text-foreground transition-colors active:scale-95 cursor-pointer"
+          aria-label="Chia sẻ bài viết"
+          className="min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl px-1 sm:px-2 py-2 text-[11px] sm:text-sm font-medium whitespace-nowrap text-muted hover:bg-background hover:text-foreground transition-colors active:scale-95 cursor-pointer"
         >
-          <ShareIcon className="w-4 h-4 sm:w-5 sm:h-5" />
-          <span>Chia sẻ</span>
+          <ShareIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+          <span className="hidden min-[360px]:inline">Chia sẻ</span>
         </button>
 
         <button
           type="button"
           onClick={() => void controller.handleToggleBookmark(post.id)}
           aria-pressed={post.isBookmarked}
-          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-medium transition-all active:scale-95 cursor-pointer ${
+          aria-label={post.isBookmarked ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}
+          className={`min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl px-1 sm:px-2 py-2 text-[11px] sm:text-sm font-medium whitespace-nowrap transition-all active:scale-95 cursor-pointer ${
             post.isBookmarked
               ? 'bg-secondary/70 text-primary font-semibold'
               : 'text-muted hover:bg-background hover:text-foreground'
           }`}
         >
-          <BookmarkIcon className="w-4 h-4 sm:w-5 sm:h-5" filled={post.isBookmarked} />
+          <BookmarkIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" filled={post.isBookmarked} />
           <span>{post.isBookmarked ? 'Đã lưu' : 'Lưu'}</span>
         </button>
       </div>
@@ -953,7 +957,7 @@ const PostCommentItemRow: React.FC<{
         <button
           type="button"
           onClick={() => controller.handleStartReplyComment(postId, comment, inputSuffix)}
-          className="font-semibold text-muted hover:text-primary hover:underline cursor-pointer"
+          className="inline-flex min-h-[32px] md:min-h-0 items-center px-1.5 -mx-1 py-1 font-semibold text-muted hover:text-primary hover:underline cursor-pointer"
         >
           Trả lời
         </button>
@@ -961,7 +965,7 @@ const PostCommentItemRow: React.FC<{
           <button
             type="button"
             onClick={() => onRequestDelete(comment)}
-            className="font-semibold text-muted hover:text-error hover:underline cursor-pointer"
+            className="inline-flex min-h-[32px] md:min-h-0 items-center px-1.5 -mx-1 py-1 font-semibold text-muted hover:text-error hover:underline cursor-pointer"
           >
             Xóa
           </button>
